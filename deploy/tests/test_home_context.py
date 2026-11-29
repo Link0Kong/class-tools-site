@@ -1,4 +1,5 @@
 import copy
+import io
 import json
 import sys
 import threading
@@ -90,14 +91,14 @@ def test_managed_rotation_survives_expiry_and_changes_by_stable_id(tmp_path):
                                    for topic, (title, url) in PAGES.items()})
     app.atomic_write(batch, {"generatedAt": NOW.isoformat(), "expiresAt": (NOW + timedelta(hours=72)).isoformat(),
                              "entries": daily})
-    value = app.public_content(batch, NOW, defaults)
-    assert len(value["rotation"]["entries"]) == 69 and value["entries"] == daily
+    value = app.public_content(batch, NOW, defaults, library=True)
+    assert len(value["entries"]) == 12
     deleted = value["rotation"]["entries"][0]["id"]
     retained = daily[0]["id"]
     added = "manual-" + "a" * 24
 
     def change(action, key, revision=None, **fields):
-        changes, rotation = app.read_rotation(defaults, state, daily)
+        changes, rotation = app.catalogue(batch, defaults, NOW)
         result = app.rotation_change(rotation, changes, {"action": action, "id": key,
                                                           "revision": revision or rotation["revision"], **fields})
         if result["result"] == "applied":
@@ -109,14 +110,59 @@ def test_managed_rotation_survives_expiry_and_changes_by_stable_id(tmp_path):
     assert change("edit", retained, text="换个角度看看。", topic="EVERYDAY", tone="SIMPLE") == "applied"
     assert change("add", added, text="Stay curious.", topic="ENGLISH", tone="GENTLE") == "invalid"
     assert change("add", added, text="Stay curious.", translation="保持好奇。", topic="ENGLISH", tone="GENTLE") == "applied"
-    expired = app.public_content(batch, NOW + timedelta(hours=73), defaults)
+    today = app.public_content(batch, NOW, defaults, library=True)
+    edited = next(row for row in today["rotation"]["entries"] if row["id"] == retained)
+    assert edited["text"] == "换个角度看看。" and edited["generated"]
+    expired = app.public_content(batch, NOW + timedelta(hours=73), defaults, library=True)
     assert expired["entries"] == []
     rows = {row["id"]: row for row in expired["rotation"]["entries"]}
     assert deleted not in rows and daily[1]["id"] not in rows
-    assert rows[retained]["text"] == "换个角度看看。" and rows[retained]["sourceUrl"] == daily[0]["sourceUrl"]
+    assert retained not in rows
     assert rows[added]["translation"] == "保持好奇。"
     assert change("delete", added) == "applied"
     assert added not in json.loads(state.read_text(encoding="utf-8"))
+
+
+def test_half_hour_payload_and_midnight_expiry(tmp_path):
+    batch = tmp_path / "content.json"
+    defaults = Path(app.__file__).with_name("home_context") / "rotation_defaults.json"
+    app.generate_daily(tmp_path, NOW, sender([]))
+    headline = {"id": "news-" + "b" * 24, "kind": "NEWS", "text": "测试标题", "topic": "GENERAL", "tone": "SIMPLE",
+                "sourceTitle": "国家统计局", "sourceUrl": "https://www.stats.gov.cn/sj/1.html", "publishedAt": NOW.isoformat()}
+    app.atomic_write(tmp_path / "news.json", [headline])
+
+    first = app.public_content(batch, NOW, defaults)
+    same = app.public_content(batch, NOW + timedelta(minutes=29), defaults)
+    next_slot = app.public_content(batch, NOW + timedelta(minutes=30), defaults)
+    library = app.public_content(batch, NOW, defaults, library=True)
+    assert first == same and first["expiresAt"] == next_slot["generatedAt"]
+    assert first["rotation"]["revision"] != next_slot["rotation"]["revision"]
+    assert {row["kind"] for row in first["rotation"]["entries"]} == set(app.PHRASE_KINDS)
+    assert 0 < len(first["entries"]) < len(library["entries"]) == 12
+    assert all(row.get("generated") or row.get("sourceTitle") for row in first["rotation"]["entries"])
+    midnight = NOW.astimezone(app.SHANGHAI).replace(hour=0, minute=0) + timedelta(days=1)
+    day_edits = app.daily_changes_path(tmp_path, NOW)
+    app.atomic_write(day_edits, {library["entries"][0]["id"]: None})
+    assert app.public_content(batch, midnight, defaults)["entries"] == []
+    app.purge_daily(tmp_path, midnight)
+    assert not batch.exists() and not day_edits.exists() and not list(tmp_path.glob("attempt-*"))
+    assert app.public_content(batch, midnight, defaults)["rotation"]["entries"]
+
+
+def test_headline_feed_uses_current_original_source_only(monkeypatch):
+    data = b"""<rss><channel>
+      <item><title>Headline &amp; release</title><link>https://www.nasa.gov/news/item/</link>
+      <pubDate>Thu, 26 Nov 2026 14:00:00 GMT</pubDate></item>
+      <item><title>Different site</title><link>https://nasa.gov.example/news/</link>
+      <pubDate>Thu, 26 Nov 2026 14:00:00 GMT</pubDate></item>
+      <item><title>Old headline</title><link>https://www.nasa.gov/news/old/</link>
+      <pubDate>Thu, 19 Nov 2026 14:00:00 GMT</pubDate></item>
+    </channel></rss>"""
+    monkeypatch.setattr(app.OPENER, "open", lambda *_args, **_kwargs: io.BytesIO(data))
+    rows = app.feed_headlines("NASA", "https://www.nasa.gov/news-release/feed/", NOW)
+    assert len(rows) == 1
+    assert (rows[0]["text"], rows[0]["kind"], rows[0]["sourceTitle"], rows[0]["sourceUrl"]) == (
+        "Headline & release", "NEWS", "NASA", "https://www.nasa.gov/news/item/")
 
 
 @pytest.mark.parametrize("invalid", ["duplicate", "source_swap", "refused", "review_rejects", "unavailable", "no_search_match", "untrusted_url"])

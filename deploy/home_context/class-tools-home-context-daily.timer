@@ -1,8 +1,9 @@
 [Unit]
-Description=Refresh ClassTools homepage copy each morning
+Description=Refresh ClassTools homepage headlines and expire daily copy
 
 [Timer]
-OnCalendar=*-*-* 06:00:00 Asia/Shanghai
+OnCalendar=*-*-* *:00,30:00 Asia/Shanghai
+AccuracySec=1s
 Persistent=true
 
 [Install]

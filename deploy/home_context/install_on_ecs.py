@@ -154,8 +154,6 @@ def install(bundle):
         command("systemctl", "daemon-reload")
         command("systemd-analyze", "verify", str(UNIT_DIR / UNIT), str(UNIT_DIR / DAILY), str(UNIT_DIR / TIMER))
         command("systemctl", "restart", UNIT)
-        if not original and not stamp:
-            command("systemctl", "start", DAILY, check=False)
         for _ in range(8):
             try:
                 status, batch = http(PATHS[0])
@@ -179,6 +177,7 @@ def install(bundle):
             raise RuntimeError("Unexpected public weather response")
         command("systemctl", "enable", UNIT)
         command("systemctl", "enable", "--now", TIMER)
+        command("systemctl", "restart", TIMER)
     except (Exception, KeyboardInterrupt):
         for unit in (TIMER, UNIT):
             command("systemctl", "stop", unit, check=False)
@@ -196,6 +195,10 @@ def install(bundle):
         if any(path in touched for path in CONFIGS):
             command("systemctl", "reload", "caddy", check=False)
         raise
+    finally:
+        if path in files and path in saved:
+            saved[path].unlink(missing_ok=True)
+    command("systemctl", "start", DAILY, check=False)
     print(f"HOME_CONTEXT_OK content={content_status} entries={len(content['entries'])} weather={weather_status}")
     print("Backup:", backup)
     command("systemctl", "list-timers", TIMER, "--no-pager")

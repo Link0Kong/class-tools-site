@@ -1,6 +1,6 @@
-# Android 工作台内容服务
+# 工作台顶部卡片内容服务
 
-`home_context_app.py` 提供 Android 工作台使用的天气和公开文案。任务 AI 服务现有路由和请求方式沿用原有契约。
+`home_context_app.py` 提供 Android 与鸿蒙工作台使用的天气和公开文案。任务 AI 服务现有路由和请求方式沿用原有契约。
 
 ## 本地联调
 
@@ -19,11 +19,13 @@ adb -s <emulator> reverse tcp:8097 tcp:8097
 python -B web/deploy/home_context_app.py generate --state-dir android-class-tools/artifacts/home-context/published-review
 ```
 
-次日之前相同状态目录只接受一次生成尝试。两个公开主题各检索一次、各读取最多一篇来源文章，再分别调用 JSON 生成和文本审核。模型只接收公开素材及待审核文案。失败保留上次有效批次，最长使用 72 小时。
+定时任务按北京时间整点和半点刷新新闻，每天首次运行尝试生成当日趣味文案。AI 只接收公开素材和待审核短句。当天生成的原稿、对它的编辑及生成标记在次日零点的定时任务中清除，接口在跨日后立即停止返回旧 AI 文案。
 
 ## 卡片热更
 
-Android 与鸿蒙共用正式域名的 `GET /home-context/content/v1`。同一接口每天自动更新联网文案，并返回独立配置的 `englishTypography`。英文始终在上方，`large` 是默认大字号，`extraLarge` 使用更大的主句字号，中文译文保持在下方。支持配置的客户端在工作台可见且开启联网内容时最多每 15 分钟拉取一次，同一文案批次可收到字号调整。无有效缓存时使用客户端默认字号。
+Android 与鸿蒙使用 `GET /home-context/content/v1?view=period`。每批从整点或半点开始，有效期 30 分钟。设备开启联网内容后在可见工作台刷新，新批次原子替换同一份缓存，过期后改用内置文案。历史只记录条目 ID 和展示时间。天气、日出日落、当地时段、当天课表及当前课次在设备内匹配。
+
+文案包括英语句子、英语名言、中文诗词、中文趣味、互动语句和近期新闻。英语主句下方显示译文，诗词标注作者和篇名。人工文案与新闻显示来源，有链接时可打开原文。新闻使用公开 RSS 的原始标题，发布时间限最近 48 小时。AI 文案审核通过后进入轮播。字号由 `englishTypography` 独立控制，支持 `large` 和 `extraLarge`。
 
 修改字号只更新 ECS 状态目录中的 `presentation.json`，每日文案生成保留此文件，无需重新打包、重启服务或重新配置客户端。在 web 仓运行以下命令切到更大字号，切回时将最后一个参数改为 `large`。命令回读正式 HTTPS 接口，回读失败时恢复原文件。
 
@@ -33,14 +35,12 @@ python -B deploy/ecs_home_context.py --english-typography extraLarge
 
 ## 接口和部署模板
 
-电脑服务控制台的「顶部卡片句库」列出原有短句和当前每日内容。添加、编辑、删除经 ECS 云助手执行，要求现有 ECS 运维权限。编辑过的每日内容作为长期条目保存。删除用稳定 ID 排除该条目，每日生成保留管理员的修改。并发保存时，服务端核对控制台读取的版本，避免覆盖更新后的句库。
+电脑服务控制台通过 `GET /home-context/content/v1?view=library` 读取完整有效句库。添加、编辑、删除经 ECS 云助手执行，沿用现有 ECS 运维权限。保存时校验读取版本。新闻编辑仅在原新闻仍有效时生效。无查询参数的原有接口保留兼容返回。
 
-支持句库热更新的 Android 和鸿蒙在开启联网内容时使用 `rotation.entries`，约每 15 分钟检查更新。关闭联网内容或无有效缓存时使用安装包内的句库。旧客户端继续读取 `entries` 中的每日文案。
-
-- `GET /home-context/content/v1` 返回 `generatedAt`、`expiresAt`、`entries`。条目包含稳定 ID、主题、语气、正文和可信来源。
+- 文案响应返回 `generatedAt`、`expiresAt`、`entries` 和 `rotation`。`rotation.entries` 是当前请求对应的文案，条目包含稳定 ID、类型、主题和可用出处。
 - `GET /home-context/weather/v1?region=minhou` 读取指定地区的和风实时天气。地区 ID 使用 Android 内置地名表，`minhou` 固定查询北纬 26.15°、东经 119.15°。响应包含地区、有效时间、现象、温度、可用日出日落与归因。来源缺失或失效返回 503。
-- ECS 服务监听 127.0.0.1:8097。Caddy 仅转发这两条只读路径。systemd 按北京时间 06:00 触发 `class-tools-home-context-daily.service`。`qweather-api-key` 由服务器的系统凭据目录提供，天气未配置时继续提供有效文案。
+- ECS 服务监听 127.0.0.1:8097。Caddy 仅转发这两条只读路径。systemd 按北京时间整点和半点触发 `class-tools-home-context-daily.service`。`qweather-api-key` 由服务器的系统凭据目录提供，天气未配置时继续提供有效文案。
 
 在 web 仓执行 `python -B deploy/ecs_home_context.py --check-bundle` 核对部署包。经授权启用或更新时运行 `python -B deploy/ecs_home_context.py`。可以用 `--reviewed-batch` 上传仍有效的复核批次作为首批内容。脚本复用 ECS 云助手和现有服务端凭据，备份同源路由和涉及的文件，校验配置及 HTTPS 后再启用定时任务。失败时恢复备份。
 
-[DeepSeek 搜索与读取](https://api-docs.deepseek.com/guides/search/) · [DeepSeek 内容审核](https://api-docs.deepseek.com/guides/safety/) · [和风实时天气](https://dev.qweather.com/docs/api/weather/weather-current/)
+[DeepSeek 搜索与读取](https://api-docs.deepseek.com/guides/search/) · [DeepSeek 内容审核](https://api-docs.deepseek.com/guides/safety/) · [和风实时天气](https://dev.qweather.com/docs/api/weather/weather-current/) · [国家统计局 RSS](https://www.stats.gov.cn/wzgl/rss/) · [NASA RSS](https://www.nasa.gov/rss-feeds/)

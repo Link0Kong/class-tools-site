@@ -12,8 +12,12 @@ import tempfile
 import unicodedata
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from html import unescape
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,7 +36,14 @@ ROTATION_TOPICS = (
     "MORNING", "DAY", "DUSK", "NIGHT", "CLEAR_DAY", "CLEAR_NIGHT", "CLOUD", "RAIN", "HEAT",
     "COOLING", "UPCOMING", "BREAK", "ONGOING", "ENDED", "NO_CLASS", "ENGLISH", "GENERAL",
 )
-ROTATION_LIMIT = 96
+ROTATION_LIMIT = 112
+PHRASE_KINDS = ("ENGLISH_SENTENCE", "ENGLISH_QUOTE", "POETRY", "FUN", "INTERACTION", "NEWS")
+PERIOD = timedelta(minutes=30)
+NEWS_AGE = timedelta(hours=48)
+NEWS_FEEDS = (
+    ("国家统计局", "https://www.stats.gov.cn/sj/zxfb/rss.xml"),
+    ("NASA", "https://www.nasa.gov/news-release/feed/"),
+)
 FRESHNESS = timedelta(minutes=45)
 WEATHER_INTERVAL = timedelta(minutes=15)
 CONTENT_LIFETIME = timedelta(hours=72)
@@ -129,21 +140,142 @@ def read_batch(path, now):
         return None
 
 
-def read_rotation(defaults, state, daily):
-    base = json.loads(defaults.read_text(encoding="utf-8"))
+def read_changes(state):
     try:
-        changes = json.loads(state.read_text(encoding="utf-8"))
+        return json.loads(state.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        changes = {}
+        return {}
+
+
+def daily_changes_path(directory, now):
+    return directory / ("rotation-day-" + now.astimezone(SHANGHAI).date().isoformat() + ".json")
+
+
+def read_rotation(defaults, state, daily, day_state=None):
+    base = json.loads(defaults.read_text(encoding="utf-8"))
+    changes = read_changes(state)
+    if day_state is not None:
+        changes.update(read_changes(day_state))
     rows = {row["id"]: row for row in base + daily}
     for key, row in changes.items():
         if row is None:
             rows.pop(key, None)
-        else:
+        elif not key.startswith(("news-", "ai-")) or key in rows:
             rows[key] = row
     entries = list(rows.values())
     revision = hashlib.sha256(json_bytes(entries)).hexdigest()
     return changes, {"revision": revision, "entries": entries}
+
+
+def title_source(url):
+    try:
+        link = urlsplit(url)
+        if (link.scheme == "https" and link.hostname and link.path.startswith("/") and
+                link.username is None and link.port in (None, 443) and
+                len(url) <= 1024 and not any(c.isspace() or c == "\\" for c in url)):
+            return link.hostname
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def news_date(value):
+    try:
+        result = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        try:
+            result = datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            return None
+    return result if result.tzinfo else result.replace(tzinfo=SHANGHAI)
+
+
+def feed_headlines(label, url, now):
+    host = title_source(url).removeprefix("www.")
+    parser = ET.XMLPullParser(events=("end",))
+    entries = []
+    read = 0
+    request = urllib.request.Request(url, headers={"User-Agent": "ClassTools-HomeContext/2.0"})
+    with OPENER.open(request, timeout=7) as response:
+        while read < 2 * 1024 * 1024 and len(entries) < 3:
+            chunk = response.read(8192)
+            if not chunk:
+                break
+            read += len(chunk)
+            parser.feed(chunk)
+            for _, item in parser.read_events():
+                if item.tag != "item":
+                    continue
+                title = " ".join(unescape(item.findtext("title", "")).split())
+                link = item.findtext("link", "").strip()
+                stamp = news_date(item.findtext("pubDate", ""))
+                source = title_source(link)
+                item.clear()
+                if (not source or not (source == host or source.endswith("." + host)) or
+                        not single_line(title, 120) or stamp is None or not now - NEWS_AGE <= stamp <= now):
+                    continue
+                entries.append({
+                    "id": "news-" + hashlib.sha256(link.encode()).hexdigest()[:24],
+                    "text": title, "topic": "GENERAL", "tone": "SIMPLE", "kind": "NEWS",
+                    "sourceTitle": label, "sourceUrl": link, "publishedAt": stamp.isoformat(),
+                })
+                if len(entries) == 3:
+                    break
+    return entries
+
+
+def read_news(path, now):
+    try:
+        return [item for item in json.loads(path.read_text(encoding="utf-8"))
+                if now - NEWS_AGE <= parse_time(item["publishedAt"]) <= now]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def refresh_news(path, now):
+    def fetch(feed):
+        try:
+            return feed_headlines(*feed, now)
+        except (OSError, ValueError, ET.ParseError, HTTPException):
+            return None
+
+    with ThreadPoolExecutor(max_workers=len(NEWS_FEEDS)) as pool:
+        fetched = list(pool.map(fetch, NEWS_FEEDS))
+    previous = read_news(path, now)
+    headlines = [row for ((label, _), rows) in zip(NEWS_FEEDS, fetched)
+                 for row in (rows if rows is not None else previous) if row["sourceTitle"] == label]
+    atomic_write(path, headlines)
+    return len(headlines)
+
+
+def slot_start(now):
+    utc = now.astimezone(timezone.utc)
+    return utc.replace(minute=utc.minute // 30 * 30, second=0, microsecond=0)
+
+
+def daily_content(path, now):
+    value = read_batch(path, now)
+    if value and parse_time(value["generatedAt"]).astimezone(SHANGHAI).date() == now.astimezone(SHANGHAI).date():
+        return value["entries"]
+    return []
+
+
+def catalogue(batch_file, defaults, now):
+    days = [dict(row, generated=True, kind="FUN") for row in daily_content(batch_file, now)]
+    headlines = read_news(batch_file.with_name("news.json"), now)
+    return read_rotation(defaults, batch_file.with_name("rotation_changes.json"), days + headlines,
+                         daily_changes_path(batch_file.parent, now))
+
+
+def period_rotation(rows, start):
+    # Keep separate choices for the contexts the device alone knows, such as its weather and timetable.
+    groups = defaultdict(list)
+    for row in rows:
+        groups[(row["topic"], row["tone"], row.get("kind"), tuple(row.get("contexts", ())))].append(row)
+    slot = int(start.timestamp()) // int(PERIOD.total_seconds())
+    entries = [group[(slot // len(PHRASE_KINDS) + slot % len(PHRASE_KINDS)) % len(group)]
+               for group in groups.values()]
+    return {"revision": hashlib.sha256(json_bytes([slot, entries])).hexdigest(), "entries": entries}
 
 
 def json_bytes(value):
@@ -161,7 +293,7 @@ def rotation_change(rotation, changes, request):
         return {"result": "conflict"}
     action = request.get("action")
     key = request.get("id")
-    if not isinstance(key, str) or not re.fullmatch(r"(?:local-[a-z0-9_-]+|(?:ai|manual)-[a-f0-9]{24})", key):
+    if not isinstance(key, str) or not re.fullmatch(r"(?:local-[a-z0-9_-]+|(?:ai|manual|news)-[a-f0-9]{24})", key):
         return {"result": "invalid"}
     previous = next((entry for entry in rotation["entries"] if entry["id"] == key), None)
     if action == "delete" and previous:
@@ -172,19 +304,38 @@ def rotation_change(rotation, changes, request):
     elif (action == "edit" and previous) or (action == "add" and not previous and key.startswith("manual-")):
         text, topic, tone, translation = (request.get(field) for field in ("text", "topic", "tone", "translation"))
         online = previous and previous["topic"] in TOPICS
+        kind = request.get("kind") or (previous or {}).get("kind") or ("ENGLISH_SENTENCE" if topic == "ENGLISH" else "FUN")
+        source = request.get("sourceTitle", (previous or {}).get("sourceTitle")) or "班级工具站"
+        link = request.get("sourceUrl", (previous or {}).get("sourceUrl")) or None
+        english = kind in ("ENGLISH_SENTENCE", "ENGLISH_QUOTE")
         if (not single_line(text, 120) or tone not in TONES or
+                kind not in PHRASE_KINDS or english != (topic == "ENGLISH") or
+                (kind == "NEWS" and (not previous or previous.get("kind") != "NEWS")) or
+                (key.startswith("news-") and kind != "NEWS") or
+                not single_line(source, 120) or (link is not None and not title_source(link)) or
+                (kind in ("ENGLISH_QUOTE", "POETRY") and source == "班级工具站") or
                 (topic not in ROTATION_TOPICS and not (online and topic == previous["topic"])) or
                 (topic == "ENGLISH" and not single_line(translation, 120)) or
                 (topic != "ENGLISH" and translation not in (None, ""))):
             return {"result": "invalid"}
-        row = {"id": key, "text": text, "topic": topic, "tone": tone}
+        row = {"id": key, "text": text, "topic": topic, "tone": tone, "kind": kind, "sourceTitle": source}
         if topic == "ENGLISH":
             row["translation"] = translation
+        if link:
+            row["sourceUrl"] = link
         if topic in TOPICS:
             row.update(sourceTitle=previous["sourceTitle"], sourceUrl=previous["sourceUrl"])
-        permanent = sum(not entry["id"].startswith("ai-") or entry["id"] in changes
+        if previous and previous.get("generated"):
+            row["generated"] = True
+        if previous and previous.get("contexts"):
+            row["contexts"] = previous["contexts"]
+        if kind == "NEWS":
+            row.update(publishedAt=previous["publishedAt"], sourceUrl=previous["sourceUrl"],
+                       sourceTitle=previous["sourceTitle"])
+        permanent = sum(not entry["id"].startswith("news-") and
+                        (not entry["id"].startswith("ai-") or entry["id"] in changes)
                         for entry in rotation["entries"])
-        if (action == "add" or key.startswith("ai-") and key not in changes) and permanent >= ROTATION_LIMIT - 12:
+        if action == "add" and permanent >= ROTATION_LIMIT - 18:
             return {"result": "full"}
         changes[key] = row
     else:
@@ -192,13 +343,18 @@ def rotation_change(rotation, changes, request):
     return {"result": "applied"}
 
 
-def public_content(batch_file, now, defaults=None):
-    value = read_batch(batch_file, now)
-    if defaults is not None:
-        if value is None:
-            start = now.astimezone(SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0)
-            value = {"generatedAt": start.isoformat(), "expiresAt": (start + CONTENT_LIFETIME).isoformat(), "entries": []}
-        _, value["rotation"] = read_rotation(defaults, batch_file.with_name("rotation_changes.json"), value["entries"])
+def public_content(batch_file, now, defaults=None, library=False):
+    if defaults is None:
+        value = read_batch(batch_file, now)
+    else:
+        start = slot_start(now)
+        _, rotation = catalogue(batch_file, defaults, now)
+        rotation = rotation if library else period_rotation(rotation["entries"], start)
+        legacy = [row for row in rotation["entries"] if row.get("generated") and row["topic"] in TOPICS and
+                  8 <= len(row["text"].encode("utf-16-le")) // 2 <= 46]
+        value = {"generatedAt": start.isoformat(), "expiresAt": (start + PERIOD).isoformat(),
+                 "entries": legacy,
+                 "rotation": rotation}
     if value is not None:
         value["englishTypography"] = english_typography(batch_file.with_name("presentation.json"))
     return value
@@ -209,12 +365,21 @@ def manage_rotation(batch_file, defaults, request):
 
     with batch_file.with_name("rotation.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        daily = (read_batch(batch_file, datetime.now(timezone.utc)) or {}).get("entries", [])
-        state = batch_file.with_name("rotation_changes.json")
-        changes, rotation = read_rotation(defaults, state, daily)
+        now = datetime.now(timezone.utc)
+        changes, rotation = catalogue(batch_file, defaults, now)
         result = rotation_change(rotation, changes, request)
         if result["result"] == "applied":
-            atomic_write(state, changes, mode=0o644)
+            key = request["id"]
+            state = (daily_changes_path(batch_file.parent, now) if key.startswith("ai-")
+                     else batch_file.with_name("rotation_changes.json"))
+            if key.startswith("ai-") and state != daily_changes_path(batch_file.parent, datetime.now(timezone.utc)):
+                return {"result": "conflict"}
+            updated = read_changes(state)
+            if key in changes:
+                updated[key] = changes[key]
+            else:
+                updated.pop(key, None)
+            atomic_write(state, updated, mode=0o644)
         return result
 
 
@@ -349,12 +514,27 @@ def generate_daily(directory, now, send):
     entries = [entry for index, entry in enumerate(entries, 1) if index in selected]
     if {item["topic"] for item in entries} != set(TOPICS):
         raise ValueError("review_rejected")
+    midnight = now.astimezone(SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
     atomic_write(directory / "content.json", {
         "generatedAt": now.isoformat(timespec="seconds"),
-        "expiresAt": (now + CONTENT_LIFETIME).isoformat(timespec="seconds"),
+        "expiresAt": midnight.isoformat(timespec="seconds"),
         "entries": entries,
     })
     return "published"
+
+
+def purge_daily(directory, now):
+    current = "attempt-" + now.astimezone(SHANGHAI).date().isoformat()
+    for marker in directory.glob("attempt-*"):
+        if marker.name != current and re.fullmatch(r"attempt-\d{4}-\d{2}-\d{2}", marker.name):
+            marker.unlink(missing_ok=True)
+    active_changes = daily_changes_path(directory, now)
+    for path in directory.glob("rotation-day-*.json"):
+        if path != active_changes and re.fullmatch(r"rotation-day-\d{4}-\d{2}-\d{2}\.json", path.name):
+            path.unlink(missing_ok=True)
+    path = directory / "content.json"
+    if not daily_content(path, now):
+        path.unlink(missing_ok=True)
 
 
 def read_regions(path):
@@ -502,9 +682,14 @@ class HomeContextHandler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": "invalid_request"})
             return
         now = self.server.clock()
-        if target.path == CONTENT_PATH and not target.query:
+        if target.path == CONTENT_PATH and target.query in ("", "view=period", "view=library"):
             try:
-                value = public_content(self.server.batch_file, now, self.server.defaults)
+                value = public_content(self.server.batch_file, now, self.server.defaults,
+                                       library=target.query == "view=library")
+                if not target.query and value and "rotation" in value:
+                    rows = [row for row in value["rotation"]["entries"] if row.get("kind") != "NEWS"]
+                    value["rotation"] = {"entries": rows[:96], "revision": hashlib.sha256(
+                        json_bytes([value["generatedAt"], rows[:96]])).hexdigest()}
             except (OSError, ValueError, TypeError, KeyError):
                 self.send_json(503, {"error": "rotation_unavailable"})
                 return
@@ -559,6 +744,10 @@ def main():
         return 0
 
     if args.action == "generate":
+        now = datetime.now(timezone.utc)
+        args.state_dir.mkdir(parents=True, exist_ok=True)
+        purge_daily(args.state_dir, now)
+        print(f"home-context: {refresh_news(args.state_dir / 'news.json', now)} recent headlines")
         key = read_credential("deepseek-api-key") or os.environ.get("DEEPSEEK_API_KEY", "").strip()
         if not key:
             print("home-context: DeepSeek credential unavailable")
@@ -568,9 +757,9 @@ def main():
             return post_json(url, payload, {"Authorization": "Bearer " + key}, timeout, limit)
 
         try:
-            result = generate_daily(args.state_dir, datetime.now(timezone.utc), send)
+            result = generate_daily(args.state_dir, now, send)
         except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, HTTPException, RecursionError):
-            print("home-context: generation failed; previous batch retained")
+            print("home-context: generation failed; same-day content retained when available")
             return 1
         print("home-context: " + result)
         return 0
