@@ -12,7 +12,8 @@ import unicodedata
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -33,16 +34,27 @@ NEWS_TITLE_LIMIT = 36
 BATCH_SOURCE = "minhou-server-v1"
 CHANNEL_SOURCE = "server-batch-v2"
 BATCH_FILE = "minhou_batch.json"
-BATCH_SCHEMA = 4
-BATCH_SIZE = 12
+BATCH_SCHEMA = 5
+BATCH_QUOTAS = {"ENGLISH_SENTENCE": 1, "ENGLISH_QUOTE": 2, "POETRY": 2, "FUN": 3, "INTERACTION": 1, "NEWS": 1}
+BATCH_LABELS = {"ENGLISH_SENTENCE": "英语句子", "ENGLISH_QUOTE": "英语名言", "POETRY": "中文诗词",
+                "FUN": "中文趣味文案", "INTERACTION": "互动提问", "NEWS": "热点新闻"}
 GENERATED_KINDS = ("FUN", "INTERACTION")
-NEWS_LIMIT = 4
+ENGLISH_GROUPS = ("ENGLISH_SENTENCE", "ENGLISH_QUOTE")
 NEWS_FEEDS = (
+    ("中国新闻网", "https://www.chinanews.com.cn/rss/scroll-news.xml"),
     ("国家统计局", "https://www.stats.gov.cn/sj/zxfb/rss.xml"),
 )
 COPY_SOURCES = (
-    ("ENGLISH_SENTENCE", "梭罗《瓦尔登湖》", "https://standardebooks.org/ebooks/henry-david-thoreau/walden/text/reading"),
+    ("ENGLISH_SENTENCE", "梭罗《瓦尔登湖·阅读》", "https://standardebooks.org/ebooks/henry-david-thoreau/walden/text/reading"),
+    ("ENGLISH_QUOTE", "爱默生《自立》", "https://standardebooks.org/ebooks/ralph-waldo-emerson/essays/text/self-reliance"),
+    ("ENGLISH_QUOTE", "爱默生《友谊》", "https://standardebooks.org/ebooks/ralph-waldo-emerson/essays/text/friendship"),
     ("FUN", "《论语·学而》", "https://zh.wikisource.org/zh-hans/%E8%AB%96%E8%AA%9E/%E5%AD%B8%E8%80%8C%E7%AC%AC%E4%B8%80"),
+)
+POEMS_PATH = "%E5%85%A8%E5%94%90%E8%AF%97/%E5%94%90%E8%AF%97%E4%B8%89%E7%99%BE%E9%A6%96.json"
+POEMS_REPOSITORY = "chinese-poetry/chinese-poetry"
+POEMS_SOURCES = (
+    f"https://cdn.jsdelivr.net/gh/{POEMS_REPOSITORY}@master/{POEMS_PATH}",
+    f"https://raw.githubusercontent.com/{POEMS_REPOSITORY}/master/{POEMS_PATH}",
 )
 FRESHNESS = timedelta(minutes=45)
 WEATHER_INTERVAL = timedelta(minutes=15)
@@ -189,11 +201,12 @@ def fresh_news(now, since, already_published):
         except (OSError, ValueError, ET.ParseError, HTTPException):
             return []
 
-    rows = [row for feed in NEWS_FEEDS for row in fetch(feed) if row["id"] not in already_published]
+    with ThreadPoolExecutor(max_workers=len(NEWS_FEEDS)) as pool:
+        rows = [row for group in pool.map(fetch, NEWS_FEEDS) for row in group if row["id"] not in already_published]
     unique = {row["id"]: row for row in rows if (stamp := parse_time(row.get("publishedAt"))) and since <= stamp <= now}
     rows = sorted(unique.values(), key=lambda row: parse_time(row["publishedAt"]), reverse=True)
     rows = [row for row in rows if not names_weather_location(row["text"])]
-    return [dict(row, summary=row["text"]) for row in rows if valid_news_title(row["text"])][:NEWS_LIMIT]
+    return [dict(row, summary=row["text"]) for row in rows if valid_news_title(row["text"])][:BATCH_QUOTAS["NEWS"]]
 
 
 class SourceParagraphs(HTMLParser):
@@ -216,38 +229,93 @@ class SourceParagraphs(HTMLParser):
             self.paragraph = None
 
 
-def sourced_phrases(slot, previous_rows):
-    previous = {normalized(row["text"]) for row in previous_rows}
-    selected = []
-    for kind, title, url in COPY_SOURCES:
-        parser = SourceParagraphs()
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "ClassTools-HomeContext/2.0"})
-            with OPENER.open(request, timeout=5) as response:
-                parser.feed(response.read(768 * 1024).decode("utf-8"))
-        except (OSError, ValueError, HTTPException):
-            continue
-        english = kind == "ENGLISH_SENTENCE"
-        sentences = (sentence.strip() for paragraph in parser.paragraphs
-                     for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z“])" if english else r"(?<=[。！？])", paragraph))
-        candidates = set()
-        for text in sentences:
+def read_public_text(url, limit):
+    request = urllib.request.Request(url, headers={"User-Agent": "ClassTools-HomeContext/2.0"})
+    with OPENER.open(request, timeout=6) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("source_too_large")
+    return data.decode("utf-8")
+
+
+def source_row(kind, text, title, url):
+    return {"id": "source-" + digest([url, text])[:24], "kind": kind, "text": text,
+            "topic": "ENGLISH" if kind in ENGLISH_GROUPS else "GENERAL", "sourceTitle": title, "sourceUrl": url}
+
+
+def source_sentences(source, slot, previous):
+    kind, title, url = source
+    parser = SourceParagraphs()
+    try:
+        parser.feed(read_public_text(url, 768 * 1024))
+    except (OSError, ValueError, HTTPException):
+        return []
+    english = kind in ENGLISH_GROUPS
+    candidates = set()
+    for paragraph in parser.paragraphs:
+        for line in re.split(r"(?<=[.!?])\s+(?=[A-Z“])" if english else r"(?<=[。！？])", paragraph):
+            text = line.strip()
             clean = normalized(text)
             if not clean or clean in previous or names_weather_location(text) or UNSUITABLE.search(text):
                 continue
             if english:
-                if (not single_line(text, 100) or not re.fullmatch(r"[A-Z][A-Za-z ,’'—–;:!?-]+[.!?]", text)
-                        or not 7 <= len(text.split()) <= 19
+                if (not single_line(text, 110) or not re.fullmatch(r"[A-Z][A-Za-z ,’'—–;:!?-]+[.!?]", text)
+                        or not 7 <= len(text.split()) <= 20
                         or re.search(r"\b(God|Christ|kill|dead|devil|blood|slav\w*|sex\w*|war|wine)\b", text, re.I)):
                     continue
             elif (not single_line(text, 46) or len(text) < 8 or not re.search(r"[\u3400-\u9fff]", text)
                   or not text.endswith(("。", "？", "！"))):
                 continue
             candidates.add(text)
-        if candidates:
-            text = min(candidates, key=lambda value: digest([slot.isoformat(), value]))
-            selected.append({"id": "source-" + digest([url, text])[:24], "kind": kind, "text": text,
-                             "topic": "ENGLISH" if english else "GENERAL", "sourceTitle": title, "sourceUrl": url})
+    ranked = sorted(candidates, key=lambda value: digest([slot.isoformat(), value]))
+    return [source_row(kind, text, title, url) for text in ranked[:1 if kind in GENERATED_KINDS else BATCH_QUOTAS[kind]]]
+
+
+def source_poems(slot, previous):
+    for url in POEMS_SOURCES:
+        try:
+            data = json.loads(read_public_text(url, 768 * 1024))
+            if isinstance(data, list) and data:
+                break
+        except (OSError, ValueError, HTTPException):
+            pass
+    else:
+        return []
+
+    cite = f"https://github.com/{POEMS_REPOSITORY}/blob/master/{POEMS_PATH}"
+    candidates = []
+    for poem in data:
+        if not isinstance(poem, dict):
+            continue
+        author, title, lines = poem.get("author"), poem.get("title"), poem.get("paragraphs")
+        if (not single_line(author, 32) or not single_line(title, 48) or not isinstance(lines, list) or len(lines) < 2
+                or not all(isinstance(line, str) for line in lines)):
+            continue
+        text = "".join(lines[:2])
+        if (not single_line(text, 46) or not 10 <= len(text) or normalized(text) in previous
+                or not re.fullmatch(r"(?:[\u3400-\u9fff]{5,7}[，。！？；]){2,4}", text)
+                or names_weather_location(text) or UNSUITABLE.search(text)):
+            continue
+        candidates.append(source_row("POETRY", text, f"{author}《{title}》", cite))
+    return sorted(candidates, key=lambda row: digest([slot.isoformat(), row["text"]]))[:BATCH_QUOTAS["POETRY"]]
+
+
+def sourced_phrases(slot, previous_rows):
+    previous = {normalized(row["text"]) for row in previous_rows}
+    with ThreadPoolExecutor(max_workers=len(COPY_SOURCES) + 1) as pool:
+        poems = pool.submit(source_poems, slot, previous)
+        non_poems = list(pool.map(lambda source: source_sentences(source, slot, previous), COPY_SOURCES))
+        groups = [poems.result(), *non_poems]
+    counts = Counter()
+    selected = []
+    for group in groups:
+        for row in group:
+            kind = row["kind"]
+            key = normalized(row["text"])
+            if key not in previous and counts[kind] < BATCH_QUOTAS[kind]:
+                counts[kind] += 1
+                previous.add(key)
+                selected.append(row)
     return selected
 
 
@@ -280,10 +348,12 @@ def active_batch(previous, now, policy):
     rows = previous.get("entries")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return {}
-    copies = [row for row in rows if row.get("kind") in GENERATED_KINDS]
-    if (len(copies) != BATCH_SIZE
+    counts = Counter(row.get("kind") for row in rows)
+    if (any(kind not in BATCH_QUOTAS for kind in counts)
+            or any(counts[kind] != target for kind, target in BATCH_QUOTAS.items() if kind != "NEWS")
+            or counts["NEWS"] > BATCH_QUOTAS["NEWS"]
             or any(row.get("generated") is True and row.get("kind") not in GENERATED_KINDS for row in rows)
-            or any(names_weather_location(row.get(field)) for row in copies for field in ("text", "translation"))):
+            or any(names_weather_location(row.get(field)) for row in rows for field in ("text", "summary", "translation"))):
         return {}
     return previous
 
@@ -365,7 +435,7 @@ def batch_content(path, now, defaults, view):
             if not published_today(stamp, now) or stamp < start:
                 continue
         group = policy["groups"].get(row["kind"], {})
-        enabled = bool(sections["phrase"] and group.get("weight"))
+        enabled = sections["phrase"]
         library.append(dict(row, contentBatch=label, inCurrentBatch=enabled))
         if not enabled:
             continue
@@ -373,9 +443,9 @@ def batch_content(path, now, defaults, view):
         caption = row.get("translation")
         credit = row.get("sourceTitle")
         link = row.get("sourceUrl")
-        english = row["kind"] == "ENGLISH_SENTENCE"
+        english = row["kind"] in ENGLISH_GROUPS
         item = {"id": "card-" + digest(normalized(text) or text)[:24], "group": row["kind"], "text": text,
-                "weight": group["weight"], "requires": ["pref:english"] if english else [], "avoids": [],
+                "weight": 1, "requires": ["pref:english"] if english else [], "avoids": [],
                 "score": 0, "tone": "", "size": group.get("size", "auto")}
         if item["size"] == "auto":
             item["size"] = typography if english else "large"
@@ -398,7 +468,8 @@ def batch_content(path, now, defaults, view):
         result["rotation"] = {"entries": rows, "revision": digest([channel["revision"], rows])}
         result["englishTypography"] = typography
         if view == "library":
-            result["cardTypes"] = policy["groups"]
+            result["cardTypes"] = {kind: {**policy["groups"].get(kind, {}), "label": label}
+                                   for kind, label in BATCH_LABELS.items()}
             result["cardDeployment"] = {"generatedAt": generated, "expiresAt": end.isoformat(),
                                         "revision": channel["revision"], "batchLabel": label,
                                         "ready": bool(batch)}
@@ -407,13 +478,15 @@ def batch_content(path, now, defaults, view):
     return result
 
 
-def original_phrases(context, previous_rows, send, count):
+def original_phrases(context, previous_rows, send, needs):
+    if not any(needs.values()):
+        return []
     prompt = (
         "为班级工具站写一整批互不重复的短句。时间和天气只当作创作背景，文案像自然的生活短句，"
         "不要点名地点、地区、拼音、学校或地域特色。兼顾适合这个时段和天气的阅读、休息、"
         "日常观察等不同主题，允许环境信息隐含。避免把文案写成天气播报或报时。"
         "禁止臆造天气、预报、课表、新闻、活动、具体人的情况，不要换几个字复用过去的句子。"
-        "生成 24 条简体中文候选。FUN 是有意思的生活短句，INTERACTION 是适合独立阅读的互动问题。"
+        "生成 16 条简体中文候选。FUN 是有意思的生活短句，INTERACTION 是适合独立阅读的互动问题。"
         "只输出这两个类别，数量大致相同。不要引用或冒用诗人、名人、作品。"
         "每句从不同的小事切入。尽量不直接报具体钟点和气温。需要提气温时使用实况的摄氏温度"
         "或四舍五入值。别凭空写可见的星星、月亮、云量、风力或白气，不把想象描述成当前实况。"
@@ -428,14 +501,14 @@ def original_phrases(context, previous_rows, send, count):
         raise ValueError("invalid_batch")
     candidates = []
     seen = {normalized(text) for text in previous}
-    for row in raw[:24]:
+    for row in raw[:20]:
         if not isinstance(row, dict):
             continue
         kind, text = (row.get(key) for key in ("kind", "text"))
         if not isinstance(kind, str) or kind not in GENERATED_KINDS:
             continue
         if (not single_line(text, 46) or len(text) < 8 or UNSUITABLE.search(text)
-                or names_weather_location(text) or not re.search(r"[\u3400-\u9fff]", text)):
+                or names_weather_location(text) or len(re.findall(r"[\u3400-\u9fff]", text)) < 8):
             continue
         key = normalized(text)
         if not key or key in seen:
@@ -457,16 +530,9 @@ def original_phrases(context, previous_rows, send, count):
     for i, row in enumerate(candidates, 1):
         if i in accepted:
             groups[row["kind"]].append(row)
-    if len(accepted) < count:
+    if any(len(groups[kind]) < count for kind, count in needs.items()):
         raise ValueError(f"incomplete_reviewed_batch ({len(accepted)}/{len(candidates)} accepted)")
-    selected = []
-    for index in range(count):
-        for kind in GENERATED_KINDS:
-            if index < len(groups[kind]):
-                selected.append(groups[kind][index])
-                if len(selected) == count:
-                    return selected
-    return selected
+    return [row for kind, count in needs.items() for row in groups[kind][:count]]
 
 
 def generate_batch(path, defaults, clock, read_weather, send):
@@ -490,8 +556,12 @@ def generate_batch(path, defaults, clock, read_weather, send):
     current_day = local.date().isoformat()
     used_news = set(previous.get("newsIds", [])) if previous.get("newsDay") == current_day else set()
     collected = sourced_phrases(start, previous.get("entries", []))
-    collected_count = sum(row["kind"] in GENERATED_KINDS for row in collected)
-    entries = original_phrases(context, previous.get("entries", []) + collected, send, BATCH_SIZE - collected_count)
+    counts = Counter(row["kind"] for row in collected)
+    missing = [kind for kind in (*ENGLISH_GROUPS, "POETRY") if counts[kind] < BATCH_QUOTAS[kind]]
+    if missing:
+        raise ValueError("unavailable_original_sources (" + ", ".join(missing) + ")")
+    needs = {kind: BATCH_QUOTAS[kind] - counts[kind] for kind in GENERATED_KINDS}
+    entries = original_phrases(context, previous.get("entries", []) + collected, send, needs)
     headlines = fresh_news(now, start, used_news)
     ready = clock()
     if not start <= ready < end or not valid_weather(weather, ready):

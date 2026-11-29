@@ -18,20 +18,25 @@
       "weight": 1,
       "english": true
     },
+    "ENGLISH_QUOTE": {
+      "label": "英语名言",
+      "weight": 1,
+      "english": true
+    },
     "POETRY": {
-      "label": "原创诗句",
+      "label": "中文诗词",
       "weight": 1
     },
     "FUN": {
-      "label": "中文趣味",
+      "label": "中文趣味文案",
       "weight": 1
     },
     "INTERACTION": {
-      "label": "互动语句",
+      "label": "互动提问",
       "weight": 1
     },
     "NEWS": {
-      "label": "今日新闻",
+      "label": "热点新闻",
       "weight": 1
     }
   }
