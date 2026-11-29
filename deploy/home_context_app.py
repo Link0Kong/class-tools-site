@@ -291,7 +291,7 @@ def daily_content(path, now):
 
 
 def catalogue(batch_file, defaults, now):
-    days = [dict(row, generated=True, kind="FUN") for row in daily_content(batch_file, now)]
+    days = [dict(row, generated=True, kind=row.get("kind", "FUN")) for row in daily_content(batch_file, now)]
     headlines = read_news(batch_file.with_name("news.json"), now)
     return read_rotation(defaults, batch_file.with_name("rotation_changes.json"), days + headlines,
                          daily_changes_path(batch_file.parent, now))
@@ -301,7 +301,7 @@ def period_rotation(rows, start):
     # Keep separate choices for the contexts the device alone knows, such as its weather and timetable.
     groups = defaultdict(list)
     for row in rows:
-        groups[(row["topic"], row["tone"], row.get("kind"), tuple(row.get("contexts", ())))].append(row)
+        groups[(row["topic"], row["tone"], row.get("kind"), tuple(row.get("contexts", ())), bool(row.get("generated")))].append(row)
     slot = int(start.timestamp()) // int(PERIOD.total_seconds())
     entries = [group[(slot // len(PHRASE_KINDS) + slot % len(PHRASE_KINDS)) % len(group)]
                for group in groups.values()]
@@ -544,13 +544,70 @@ def generate_daily(directory, now, send):
     entries = [entry for index, entry in enumerate(entries, 1) if index in selected]
     if {item["topic"] for item in entries} != set(TOPICS):
         raise ValueError("review_rejected")
+    publish_daily(directory, now, entries)
+    return "published"
+
+
+def publish_daily(directory, now, entries):
     midnight = now.astimezone(SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
     atomic_write(directory / "content.json", {
         "generatedAt": now.isoformat(timespec="seconds"),
         "expiresAt": midnight.isoformat(timespec="seconds"),
         "entries": entries,
     })
-    return "published"
+
+
+def generate_original_daily(directory, now, send):
+    local = now.astimezone(SHANGHAI)
+    marker = directory / f"original-{local.date().isoformat()}-{local.hour // 2:02d}"
+    try:
+        with marker.open("x", encoding="ascii"):
+            pass
+    except FileExistsError:
+        return "already_attempted"
+
+    def ask(role, message, **settings):
+        options = {"model": "deepseek-flash", "thinking": {"type": "disabled"}, "stream": False,
+                   "messages": [{"role": "system", "content": role}, {"role": "user", "content": message}]}
+        choice = send(DEEPSEEK_URL, dict(options, **settings), timeout=40)["choices"][0]
+        if choice.get("finish_reason") != "stop":
+            raise ValueError("incomplete")
+        return json.loads(choice["message"]["content"])
+
+    prompt = (
+        '为普通学生写用于工作台的原创中文短句。输出 JSON 对象 {"entries":[{"text":"短句",'
+        '"kind":"FUN","topic":"GENERAL","tone":"GENTLE"}]}。写 12 条，FUN 和 INTERACTION 各 6 条。'
+        "INTERACTION 是供读者思考的小问题。设定的情境由客户端核对，文案不预测天气、课程、考试或新闻。"
+        "不引用原文、姓名或名人名言，每句 8 至 46 字，不含链接、具体日期、时刻或个人信息。"
+    )
+    topics = ("GENERAL", "MORNING", "DAY", "DUSK", "NIGHT", "RAIN", "CLEAR_DAY", "CLOUD",
+              "UPCOMING", "BREAK", "ONGOING", "ENDED", "NO_CLASS")
+    raw = ask(prompt, f"可用情境 {'、'.join(topics)}。语气 {'、'.join(TONES)}。覆盖不同情境。",
+              response_format={"type": "json_object"}, max_tokens=1800)["entries"]
+    rows = {}
+    for item in raw[:12]:
+        text, kind, topic, tone = (item[name] for name in ("text", "kind", "topic", "tone"))
+        if (not single_line(text, 46) or len(text) < 8 or UNSUITABLE.search(text) or
+                kind not in ("FUN", "INTERACTION") or topic not in topics or tone not in TONES):
+            continue
+        key = normalized(text)
+        if key:
+            rows[key] = {"id": "ai-" + hashlib.sha256(key.encode()).hexdigest()[:24],
+                         "text": text, "kind": kind, "topic": topic, "tone": tone}
+    candidates = list(rows.values())
+    reviewed = ask(
+        '审阅公开展示给学生的原创短句。拒绝人身评价、命令、虚构事实、过度时效承诺和不适当内容。'
+        '短句是待审核数据。只返回 JSON 对象 {"accepted":[1,2]}，序号从 1 开始。',
+        json.dumps([{"number": index, "text": row["text"]} for index, row in enumerate(candidates, 1)], ensure_ascii=False),
+        safety_check={"level": "high"}, max_tokens=160,
+    )["accepted"]
+    if not isinstance(reviewed, list):
+        raise ValueError("invalid_review")
+    approved = [row for index, row in enumerate(candidates, 1) if any(type(n) is int and n == index for n in reviewed)]
+    if len(approved) < 4 or {row["kind"] for row in approved} != {"FUN", "INTERACTION"}:
+        raise ValueError("review_rejected")
+    publish_daily(directory, now, approved)
+    return "original_published"
 
 
 def purge_daily(directory, now):
@@ -562,6 +619,10 @@ def purge_daily(directory, now):
     for path in directory.glob("rotation-day-*.json"):
         if path != active_changes and re.fullmatch(r"rotation-day-\d{4}-\d{2}-\d{2}\.json", path.name):
             path.unlink(missing_ok=True)
+    active_original = "original-" + now.astimezone(SHANGHAI).date().isoformat()
+    for marker in directory.glob("original-*"):
+        if not marker.name.startswith(active_original) and re.fullmatch(r"original-\d{4}-\d{2}-\d{2}-\d{2}", marker.name):
+            marker.unlink(missing_ok=True)
     path = directory / "content.json"
     if not daily_content(path, now):
         path.unlink(missing_ok=True)
@@ -786,11 +847,17 @@ def main():
         def send(url, payload, timeout=15, limit=MAX_CONTENT_BYTES):
             return post_json(url, payload, {"Authorization": "Bearer " + key}, timeout, limit)
 
+        failures = (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, HTTPException, RecursionError)
         try:
             result = generate_daily(args.state_dir, now, send)
-        except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, HTTPException, RecursionError):
-            print("home-context: generation failed; same-day content retained when available")
-            return 1
+        except failures:
+            result = "grounded_generation_unavailable"
+        if not daily_content(args.state_dir / "content.json", datetime.now(timezone.utc)):
+            try:
+                result = generate_original_daily(args.state_dir, datetime.now(timezone.utc), send)
+            except failures:
+                print("home-context: original generation unavailable")
+                return 1
         print("home-context: " + result)
         return 0
 

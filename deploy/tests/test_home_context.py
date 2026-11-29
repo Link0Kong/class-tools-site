@@ -165,6 +165,31 @@ def test_headline_feed_uses_current_original_source_only(monkeypatch):
         "Headline & release", "NEWS", "NASA", "https://www.nasa.gov/news/item/")
 
 
+def test_original_generation_needs_review_and_is_replaced_at_midnight(tmp_path):
+    calls = []
+
+    def respond(url, body, **_kwargs):
+        assert url == app.DEEPSEEK_URL
+        calls.append(body)
+        data = ({"accepted": [1, 2, 3, 4]} if body.get("safety_check") else {"entries": [
+            {"text": line, "kind": kind, "topic": "GENERAL", "tone": "GENTLE"}
+            for line, kind in zip(LINES[:4], ["FUN", "FUN", "INTERACTION", "INTERACTION"])
+        ]})
+        return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(data)}}]}
+
+    assert app.generate_original_daily(tmp_path, NOW, respond) == "original_published"
+    assert app.generate_original_daily(tmp_path, NOW, respond) == "already_attempted"
+    assert len(calls) == 2
+    batch = tmp_path / "content.json"
+    defaults = Path(app.__file__).with_name("home_context") / "rotation_defaults.json"
+    current = app.public_content(batch, NOW, defaults, library=True)
+    generated = [row for row in current["rotation"]["entries"] if row.get("generated")]
+    assert len(generated) == 4 and not current["entries"]
+    assert {row["kind"] for row in generated} == {"FUN", "INTERACTION"}
+    app.purge_daily(tmp_path, NOW + timedelta(days=1))
+    assert not batch.exists() and not list(tmp_path.glob("original-*"))
+
+
 @pytest.mark.parametrize("invalid", ["duplicate", "source_swap", "refused", "review_rejects", "unavailable", "no_search_match", "untrusted_url"])
 def test_invalid_day_retains_previous_batch(tmp_path, invalid):
     app.generate_daily(tmp_path, NOW, sender([]))

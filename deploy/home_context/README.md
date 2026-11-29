@@ -19,7 +19,7 @@ adb -s <emulator> reverse tcp:8097 tcp:8097
 python -B web/deploy/home_context_app.py generate --state-dir android-class-tools/artifacts/home-context/published-review
 ```
 
-定时任务按北京时间整点和半点刷新新闻，每天首次运行尝试生成当日趣味文案。AI 只接收公开素材和待审核短句。当天生成的原稿、对它的编辑及生成标记在次日零点的定时任务中清除，接口在跨日后立即停止返回旧 AI 文案。
+定时任务按北京时间整点和半点刷新新闻，每天首次运行尝试生成当日趣味文案。检索文案不可用时，定时任务会限频尝试生成并审核原创短句。AI 只接收公开素材、情境标签和待审核短句。当天生成的原稿、对它的编辑及生成标记在次日零点的定时任务中清除，接口在跨日后立即停止返回旧 AI 文案。
 
 ## 卡片热更
 
