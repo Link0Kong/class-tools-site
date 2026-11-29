@@ -194,6 +194,29 @@ def test_headline_feed_uses_current_original_source_only(monkeypatch):
         "Headline & release", "NEWS", "NASA", "https://www.nasa.gov/news/item/")
 
 
+def test_english_headlines_publish_only_with_translation(tmp_path):
+    defaults = Path(app.__file__).with_name("home_context") / "rotation_defaults.json"
+    row = app.headline("NASA", "A new view of the Moon", "https://nasa.gov/science/moon", NOW)
+    state = tmp_path / "news.json"
+    batch = tmp_path / "content.json"
+    app.atomic_write(state, [row])
+    assert not any(item["group"] == "NEWS" for item in app.public_card(batch, NOW, defaults)["card"]["items"])
+
+    def send(_, payload, **_options):
+        assert json.loads(payload["messages"][1]["content"]) == {row["id"]: row["text"]}
+        return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(
+            {row["id"]: "从新的角度看月球"})}}]}
+
+    app.translate_news([row], [], send)
+    unchanged = {key: item for key, item in row.items() if key != "translation"}
+    app.translate_news([unchanged], [row], None)
+    assert unchanged == row
+    app.atomic_write(state, [row])
+    item = next(item for item in app.public_card(batch, NOW, defaults)["card"]["items"] if item["group"] == "NEWS")
+    assert (item["text"], item["caption"], item["credit"], item["url"]) == (
+        row["text"], "从新的角度看月球", "NASA", row["sourceUrl"])
+
+
 def test_original_generation_needs_review_and_is_replaced_at_midnight(tmp_path):
     calls = []
 
