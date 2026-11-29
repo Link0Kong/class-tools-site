@@ -11,6 +11,10 @@
 > （18 行健康数据、`prod_mode=selfhosted`）。CloudBase 三个定时触发器已删除、函数本体保留；本机管线
 > `CLASS_CB_BASE` 已指向 ECS。回滚见 §4，CloudBase 2026-12-10 到期前有效。
 
+2026-11-29 将 21 条历史手工测试通知在 ECS 和旧版客户端直连的 CloudBase 上归档。用测试身份核验
+`class_notices_meta`、轻量签名和旧列表查询都已排除这批记录，其他可见通知内容一致。恢复归档前快照时，
+可重跑 [归档 SQL](2026-11-29_archive_notice_fixtures.sql)。SQL 按历史 ID、时间戳和正文指纹匹配。
+
 ## 0. 前置检查（切流前一天）
 
 - [ ] staging `/v1/rdb/rest-next/` 合同回归全绿（RPC/RLS/读写/性能），且用测试账号在网页 `?api=next` 真实登录成功。
