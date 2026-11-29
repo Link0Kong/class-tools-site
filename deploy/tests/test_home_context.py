@@ -139,7 +139,8 @@ def test_half_hour_payload_and_midnight_expiry(tmp_path):
     assert first["rotation"]["revision"] != next_slot["rotation"]["revision"]
     assert {row["kind"] for row in first["rotation"]["entries"]} == set(app.PHRASE_KINDS)
     assert 0 < len(first["entries"]) < len(library["entries"]) == 12
-    assert all(row.get("generated") or row.get("sourceTitle") for row in first["rotation"]["entries"])
+    assert not any(row.get("sourceTitle") == "班级工具站" for row in first["rotation"]["entries"])
+    assert next(row for row in first["rotation"]["entries"] if row["kind"] == "NEWS")["sourceTitle"] == "国家统计局"
     midnight = NOW.astimezone(app.SHANGHAI).replace(hour=0, minute=0) + timedelta(days=1)
     day_edits = app.daily_changes_path(tmp_path, NOW)
     app.atomic_write(day_edits, {library["entries"][0]["id"]: None})
@@ -155,8 +156,11 @@ def test_public_card_accepts_server_policy_and_dedupes_text_across_types(tmp_pat
     initial = app.public_card(batch, NOW, defaults)
     assert len(initial["card"]["items"]) > 60 and initial["entries"] == []
     assert len({row["group"] for row in initial["card"]["items"]}) >= 5
+    assert not any(row.get("credit") == "班级工具站" for row in initial["card"]["items"])
+    assert any(row.get("credit") == "孟浩然《春晓》" and row.get("url") for row in initial["card"]["items"])
     policy = app.card_policy(defaults, batch)
     policy["periodMinutes"] = 15
+    policy["hiddenCredits"] = []
     policy["show"]["weather"] = False
     policy["groups"]["CUSTOM"] = {"label": "自定义", "weight": 3, "size": "extraLarge"}
     app.atomic_write(tmp_path / "card_channel.json", app.validate_card_policy(policy))
@@ -171,6 +175,7 @@ def test_public_card_accepts_server_policy_and_dedupes_text_across_types(tmp_pat
     assert app.parse_time(updated["expiresAt"]) - app.parse_time(updated["generatedAt"]) == timedelta(minutes=15)
     assert custom["id"] == row["id"] and custom["size"] == "extraLarge" and custom["weight"] == 3
     assert updated["card"]["policyRevision"] != initial["card"]["policyRevision"]
+    assert any(row.get("credit") == "班级工具站" for row in updated["card"]["items"])
 
 
 def test_headline_feed_uses_current_original_source_only(monkeypatch):

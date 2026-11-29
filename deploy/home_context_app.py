@@ -326,6 +326,9 @@ def validate_card_policy(value):
             ("contextSlack", 0, 10), ("toneWeight", 0, 5))):
         raise ValueError("invalid card channel cadence or score")
     show, groups, contexts = (value.get(key) for key in ("show", "groups", "contexts"))
+    hidden = value.get("hiddenCredits", [])
+    if not isinstance(hidden, list) or len(hidden) > 24 or not all(single_line(item, 120) for item in hidden):
+        raise ValueError("invalid hidden credits")
     if not isinstance(show, dict) or any(type(show.get(key)) is not bool for key in
                                         ("phrase", "date", "greeting", "weather", "atmosphere")):
         raise ValueError("invalid card sections")
@@ -352,6 +355,11 @@ def card_policy(defaults, state):
         except (OSError, ValueError, TypeError):
             continue
     raise ValueError("missing card channel policy")
+
+
+def visible_credit(row, policy):
+    credit = row.get("sourceTitle") or "班级工具站"
+    return None if credit in policy.get("hiddenCredits", ("班级工具站",)) else credit
 
 
 def public_card(batch_file, now, defaults):
@@ -383,8 +391,9 @@ def public_card(batch_file, now, defaults):
         }
         if row.get("translation"):
             item["caption"] = row["translation"]
-        if not row.get("generated"):
-            item["credit"] = row.get("sourceTitle") or "班级工具站"
+        credit = visible_credit(row, policy)
+        if not row.get("generated") and credit:
+            item["credit"] = credit
             if title_source(row.get("sourceUrl")):
                 item["url"] = row["sourceUrl"]
         items.append(item)
@@ -469,13 +478,17 @@ def public_content(batch_file, now, defaults=None, library=False):
         _, rotation = catalogue(batch_file, defaults, now)
         rotation = rotation if library else period_rotation(
             [row for row in rotation["entries"] if not row.get("kind") or row["kind"] in PHRASE_KINDS], start)
+        policy = card_policy(defaults, batch_file)
+        if not library:
+            rows = [row if row.get("generated") or visible_credit(row, policy) else dict(row, sourceTitle="")
+                    for row in rotation["entries"]]
+            rotation = {"entries": rows, "revision": hashlib.sha256(json_bytes([rotation["revision"], rows])).hexdigest()}
         legacy = [row for row in rotation["entries"] if row.get("generated") and row["topic"] in TOPICS and
                   8 <= len(row["text"].encode("utf-16-le")) // 2 <= 46]
         value = {"generatedAt": start.isoformat(), "expiresAt": (start + PERIOD).isoformat(),
                  "entries": legacy,
                  "rotation": rotation}
         if library:
-            policy = card_policy(defaults, batch_file)
             value["cardTypes"] = policy["groups"]
             value["cardPeriodMinutes"] = policy["periodMinutes"]
     if value is not None:
