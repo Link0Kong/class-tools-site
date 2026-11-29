@@ -9,7 +9,7 @@ StateDirectory=class-tools-home-context
 StateDirectoryMode=0750
 EnvironmentFile=-/etc/class-tools/home-context-weather.env
 LoadCredential=qweather-api-key
-ExecStart=/usr/bin/python3 -B /opt/class-tools/home-context/home_context_app.py serve --state-dir /var/lib/class-tools-home-context --regions /opt/class-tools/home-context/home_regions.tsv
+ExecStart=/usr/bin/python3 -B /opt/class-tools/home-context/home_context_app.py serve --state-dir /var/lib/class-tools-home-context --regions /opt/class-tools/home-context/home_regions.tsv --rotation-defaults /opt/class-tools/home-context/rotation_defaults.json
 Restart=on-failure
 
 [Install]

@@ -33,6 +33,7 @@ def payload(regions, seed):
         "home_context_app.py": DEPLOY / "home_context_app.py",
         "task_ai_app.py": DEPLOY / "task_ai_app.py",
         "home_regions.tsv": regions,
+        "rotation_defaults.json": APP / "rotation_defaults.json",
     }
     for name in ("api.service", "daily.service", "daily.timer"):
         unit = "class-tools-home-context-" + name

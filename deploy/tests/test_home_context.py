@@ -80,6 +80,45 @@ def test_daily_public_material_only_atomic_validated_output_and_attempt_limit(tm
     assert app.read_batch(tmp_path / "content.json", NOW + timedelta(days=1))["entries"] == batch["entries"]
 
 
+def test_managed_rotation_survives_expiry_and_changes_by_stable_id(tmp_path):
+    defaults = Path(app.__file__).with_name("home_context") / "rotation_defaults.json"
+    state = tmp_path / "rotation_changes.json"
+    batch = tmp_path / "content.json"
+    daily = app.normalize_entries({"entries": generated_entries()},
+                                  {topic.lower(): {"sourceId": topic.lower(), "url": url,
+                                                   "title": title, "material": "Reference material"}
+                                   for topic, (title, url) in PAGES.items()})
+    app.atomic_write(batch, {"generatedAt": NOW.isoformat(), "expiresAt": (NOW + timedelta(hours=72)).isoformat(),
+                             "entries": daily})
+    value = app.public_content(batch, NOW, defaults)
+    assert len(value["rotation"]["entries"]) == 69 and value["entries"] == daily
+    deleted = value["rotation"]["entries"][0]["id"]
+    retained = daily[0]["id"]
+    added = "manual-" + "a" * 24
+
+    def change(action, key, revision=None, **fields):
+        changes, rotation = app.read_rotation(defaults, state, daily)
+        result = app.rotation_change(rotation, changes, {"action": action, "id": key,
+                                                          "revision": revision or rotation["revision"], **fields})
+        if result["result"] == "applied":
+            app.atomic_write(state, changes)
+        return result["result"]
+
+    assert change("delete", deleted) == "applied"
+    assert change("delete", daily[1]["id"], revision=value["rotation"]["revision"]) == "conflict"
+    assert change("edit", retained, text="换个角度看看。", topic="EVERYDAY", tone="SIMPLE") == "applied"
+    assert change("add", added, text="Stay curious.", topic="ENGLISH", tone="GENTLE") == "invalid"
+    assert change("add", added, text="Stay curious.", translation="保持好奇。", topic="ENGLISH", tone="GENTLE") == "applied"
+    expired = app.public_content(batch, NOW + timedelta(hours=73), defaults)
+    assert expired["entries"] == []
+    rows = {row["id"]: row for row in expired["rotation"]["entries"]}
+    assert deleted not in rows and daily[1]["id"] not in rows
+    assert rows[retained]["text"] == "换个角度看看。" and rows[retained]["sourceUrl"] == daily[0]["sourceUrl"]
+    assert rows[added]["translation"] == "保持好奇。"
+    assert change("delete", added) == "applied"
+    assert added not in json.loads(state.read_text(encoding="utf-8"))
+
+
 @pytest.mark.parametrize("invalid", ["duplicate", "source_swap", "refused", "review_rejects", "unavailable", "no_search_match", "untrusted_url"])
 def test_invalid_day_retains_previous_batch(tmp_path, invalid):
     app.generate_daily(tmp_path, NOW, sender([]))

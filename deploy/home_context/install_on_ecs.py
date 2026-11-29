@@ -57,7 +57,8 @@ def dates(raw):
         start = datetime.fromisoformat(data["generatedAt"].replace("Z", "+00:00"))
         expiry = datetime.fromisoformat(data["expiresAt"].replace("Z", "+00:00"))
         now = datetime.now(timezone.utc)
-        if start <= now < expiry and expiry - start <= timedelta(hours=72) and data["entries"]:
+        if start <= now < expiry and expiry - start <= timedelta(hours=72) and (
+                data["entries"] or "rotation" in data):
             return start, expiry
     except (AttributeError, KeyError, TypeError, ValueError):
         pass
@@ -106,6 +107,7 @@ def install(bundle):
         APP / "home_context_app.py": bundle["home_context_app.py"],
         APP / "task_ai_app.py": bundle["task_ai_app.py"],
         APP / "home_regions.tsv": bundle["home_regions.tsv"],
+        APP / "rotation_defaults.json": bundle["rotation_defaults.json"],
         UNIT_DIR / UNIT: bundle[UNIT],
         UNIT_DIR / DAILY: bundle[DAILY],
         UNIT_DIR / TIMER: bundle[TIMER],
@@ -153,7 +155,7 @@ def install(bundle):
         command("systemd-analyze", "verify", str(UNIT_DIR / UNIT), str(UNIT_DIR / DAILY), str(UNIT_DIR / TIMER))
         command("systemctl", "restart", UNIT)
         if not original and not stamp:
-            command("systemctl", "start", DAILY)
+            command("systemctl", "start", DAILY, check=False)
         for _ in range(8):
             try:
                 status, batch = http(PATHS[0])
@@ -170,7 +172,7 @@ def install(bundle):
             command("systemctl", "reload", "caddy")
         content_status, content = http(PATHS[0], secure=True)
         weather_status, weather = http(PATHS[1] + "?region=minhou", secure=True)
-        if content_status != 200 or not dates(json.dumps(content)):
+        if content_status != 200 or not dates(json.dumps(content)) or not content.get("rotation", {}).get("revision"):
             raise RuntimeError("Unexpected public content response")
         if not ((weather_status == 200 and weather.get("regionId") == "minhou") or
                 (weather_status == 503 and weather.get("error") == "unavailable")):

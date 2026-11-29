@@ -33,6 +33,10 @@ python -B deploy/ecs_home_context.py --english-typography extraLarge
 
 ## 接口和部署模板
 
+电脑服务控制台的「顶部卡片句库」列出原有短句和当前每日内容。添加、编辑、删除经 ECS 云助手执行，要求现有 ECS 运维权限。编辑过的每日内容作为长期条目保存。删除用稳定 ID 排除该条目，每日生成保留管理员的修改。并发保存时，服务端核对控制台读取的版本，避免覆盖更新后的句库。
+
+支持句库热更新的 Android 和鸿蒙在开启联网内容时使用 `rotation.entries`，约每 15 分钟检查更新。关闭联网内容或无有效缓存时使用安装包内的句库。旧客户端继续读取 `entries` 中的每日文案。
+
 - `GET /home-context/content/v1` 返回 `generatedAt`、`expiresAt`、`entries`。条目包含稳定 ID、主题、语气、正文和可信来源。
 - `GET /home-context/weather/v1?region=minhou` 读取指定地区的和风实时天气。地区 ID 使用 Android 内置地名表，`minhou` 固定查询北纬 26.15°、东经 119.15°。响应包含地区、有效时间、现象、温度、可用日出日落与归因。来源缺失或失效返回 503。
 - ECS 服务监听 127.0.0.1:8097。Caddy 仅转发这两条只读路径。systemd 按北京时间 06:00 触发 `class-tools-home-context-daily.service`。`qweather-api-key` 由服务器的系统凭据目录提供，天气未配置时继续提供有效文案。

@@ -1,6 +1,7 @@
 """Daily public homepage copy and a read-only adapter for Android."""
 
 import argparse
+import base64
 import gzip
 import hashlib
 import json
@@ -27,6 +28,11 @@ FETCH_URL = "https://api.deepseek.com/v1/tools/fetch"
 CONTENT_PATH = "/home-context/content/v1"
 WEATHER_PATH = "/home-context/weather/v1"
 MAX_CONTENT_BYTES = 64 * 1024
+ROTATION_TOPICS = (
+    "MORNING", "DAY", "DUSK", "NIGHT", "CLEAR_DAY", "CLEAR_NIGHT", "CLOUD", "RAIN", "HEAT",
+    "COOLING", "UPCOMING", "BREAK", "ONGOING", "ENDED", "NO_CLASS", "ENGLISH", "GENERAL",
+)
+ROTATION_LIMIT = 96
 FRESHNESS = timedelta(minutes=45)
 WEATHER_INTERVAL = timedelta(minutes=15)
 CONTENT_LIFETIME = timedelta(hours=72)
@@ -91,7 +97,7 @@ def normalized(text):
                    if character.isalnum())
 
 
-def atomic_write(path, value):
+def atomic_write(path, value, mode=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
         staged = Path(output.name)
@@ -102,6 +108,8 @@ def atomic_write(path, value):
             staged.unlink(missing_ok=True)
             raise
     try:
+        if mode is not None:
+            staged.chmod(mode)
         os.replace(staged, path)
     finally:
         staged.unlink(missing_ok=True)
@@ -119,6 +127,95 @@ def read_batch(path, now):
         return value if isinstance(value["entries"], list) and value["entries"] else None
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
+
+
+def read_rotation(defaults, state, daily):
+    base = json.loads(defaults.read_text(encoding="utf-8"))
+    try:
+        changes = json.loads(state.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        changes = {}
+    rows = {row["id"]: row for row in base + daily}
+    for key, row in changes.items():
+        if row is None:
+            rows.pop(key, None)
+        else:
+            rows[key] = row
+    entries = list(rows.values())
+    revision = hashlib.sha256(json_bytes(entries)).hexdigest()
+    return changes, {"revision": revision, "entries": entries}
+
+
+def json_bytes(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def single_line(value, limit):
+    return (isinstance(value, str) and value == value.strip() and
+            0 < len(value.encode("utf-16-le")) // 2 <= limit and
+            not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value))
+
+
+def rotation_change(rotation, changes, request):
+    if request.get("revision") != rotation["revision"]:
+        return {"result": "conflict"}
+    action = request.get("action")
+    key = request.get("id")
+    if not isinstance(key, str) or not re.fullmatch(r"(?:local-[a-z0-9_-]+|(?:ai|manual)-[a-f0-9]{24})", key):
+        return {"result": "invalid"}
+    previous = next((entry for entry in rotation["entries"] if entry["id"] == key), None)
+    if action == "delete" and previous:
+        if key.startswith("manual-"):
+            changes.pop(key)
+        else:
+            changes[key] = None
+    elif (action == "edit" and previous) or (action == "add" and not previous and key.startswith("manual-")):
+        text, topic, tone, translation = (request.get(field) for field in ("text", "topic", "tone", "translation"))
+        online = previous and previous["topic"] in TOPICS
+        if (not single_line(text, 120) or tone not in TONES or
+                (topic not in ROTATION_TOPICS and not (online and topic == previous["topic"])) or
+                (topic == "ENGLISH" and not single_line(translation, 120)) or
+                (topic != "ENGLISH" and translation not in (None, ""))):
+            return {"result": "invalid"}
+        row = {"id": key, "text": text, "topic": topic, "tone": tone}
+        if topic == "ENGLISH":
+            row["translation"] = translation
+        if topic in TOPICS:
+            row.update(sourceTitle=previous["sourceTitle"], sourceUrl=previous["sourceUrl"])
+        permanent = sum(not entry["id"].startswith("ai-") or entry["id"] in changes
+                        for entry in rotation["entries"])
+        if (action == "add" or key.startswith("ai-") and key not in changes) and permanent >= ROTATION_LIMIT - 12:
+            return {"result": "full"}
+        changes[key] = row
+    else:
+        return {"result": "invalid"}
+    return {"result": "applied"}
+
+
+def public_content(batch_file, now, defaults=None):
+    value = read_batch(batch_file, now)
+    if defaults is not None:
+        if value is None:
+            start = now.astimezone(SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0)
+            value = {"generatedAt": start.isoformat(), "expiresAt": (start + CONTENT_LIFETIME).isoformat(), "entries": []}
+        _, value["rotation"] = read_rotation(defaults, batch_file.with_name("rotation_changes.json"), value["entries"])
+    if value is not None:
+        value["englishTypography"] = english_typography(batch_file.with_name("presentation.json"))
+    return value
+
+
+def manage_rotation(batch_file, defaults, request):
+    import fcntl
+
+    with batch_file.with_name("rotation.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        daily = (read_batch(batch_file, datetime.now(timezone.utc)) or {}).get("entries", [])
+        state = batch_file.with_name("rotation_changes.json")
+        changes, rotation = read_rotation(defaults, state, daily)
+        result = rotation_change(rotation, changes, request)
+        if result["result"] == "applied":
+            atomic_write(state, changes, mode=0o644)
+        return result
 
 
 def english_typography(path):
@@ -386,9 +483,10 @@ class WeatherAdapter:
 
 
 class HomeContextServer(ThreadingHTTPServer):
-    def __init__(self, address, batch_file, weather, clock=lambda: datetime.now(timezone.utc)):
+    def __init__(self, address, batch_file, weather, clock=lambda: datetime.now(timezone.utc), defaults=None):
         super().__init__(address, HomeContextHandler)
         self.batch_file = batch_file
+        self.defaults = defaults
         self.weather = weather
         self.clock = clock
 
@@ -405,9 +503,11 @@ class HomeContextHandler(BaseHTTPRequestHandler):
             return
         now = self.server.clock()
         if target.path == CONTENT_PATH and not target.query:
-            value = read_batch(self.server.batch_file, now)
-            if value is not None:
-                value["englishTypography"] = english_typography(self.server.batch_file.with_name("presentation.json"))
+            try:
+                value = public_content(self.server.batch_file, now, self.server.defaults)
+            except (OSError, ValueError, TypeError, KeyError):
+                self.send_json(503, {"error": "rotation_unavailable"})
+                return
         elif target.path == WEATHER_PATH:
             params = parse_qs(target.query, max_num_fields=4) if target.query.count("&") < 4 else {}
             regions = params.get("region", ())
@@ -424,7 +524,7 @@ class HomeContextHandler(BaseHTTPRequestHandler):
             self.send_json(200, value)
 
     def send_json(self, status, payload):
-        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        body = json_bytes(payload)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -438,11 +538,25 @@ class HomeContextHandler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("generate", "serve"))
+    parser.add_argument("action", choices=("generate", "serve", "edit-rotation"))
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--regions", type=Path)
+    parser.add_argument("--rotation-defaults", type=Path)
+    parser.add_argument("--request")
     parser.add_argument("--port", type=int, default=8097)
     args = parser.parse_args()
+    if args.action == "edit-rotation":
+        if args.rotation_defaults is None or not args.request or len(args.request) > 4096:
+            parser.error("expected rotation defaults and a bounded request")
+        try:
+            request = json.loads(base64.b64decode(args.request, validate=True))
+            if not isinstance(request, dict):
+                raise ValueError("expected an object")
+            result = manage_rotation(args.state_dir / "content.json", args.rotation_defaults, request)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            result = {"result": "invalid"}
+        print(json.dumps(result))
+        return 0
 
     if args.action == "generate":
         key = read_credential("deepseek-api-key") or os.environ.get("DEEPSEEK_API_KEY", "").strip()
@@ -469,7 +583,7 @@ def main():
         print("home-context: invalid QWeather host; weather unavailable")
         provider = None
     with HomeContextServer(("127.0.0.1", args.port), args.state_dir / "content.json",
-                           WeatherAdapter(read_regions(args.regions), provider)) as server:
+                           WeatherAdapter(read_regions(args.regions), provider), defaults=args.rotation_defaults) as server:
         print(f"home-context: listening on localhost:{server.server_port}", flush=True)
         server.serve_forever()
     return 0
