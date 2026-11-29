@@ -7,7 +7,7 @@
 从工作区根目录启动本机 HTTP 服务。`--state-dir` 指向存放本地文案批次的目录。可先使用空目录验收离线降级。
 
 ```powershell
-python -B web/deploy/home_context_app.py serve --state-dir android-class-tools/artifacts/home-context/published-review --regions android-class-tools/app/src/main/assets/home_regions.tsv
+python -B web/deploy/home_context_app.py serve --state-dir android-class-tools/artifacts/home-context/published-review --regions android-class-tools/app/src/main/assets/home_regions.tsv --rotation-defaults web/deploy/home_context/rotation_defaults.json
 adb -s <emulator> reverse tcp:8097 tcp:8097
 ```
 
