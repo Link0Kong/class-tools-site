@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
+from html.parser import HTMLParser
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,8 +40,9 @@ ROTATION_TOPICS = (
 ROTATION_LIMIT = 112
 PHRASE_KINDS = ("ENGLISH_SENTENCE", "ENGLISH_QUOTE", "POETRY", "FUN", "INTERACTION", "NEWS")
 PERIOD = timedelta(minutes=30)
-NEWS_AGE = timedelta(hours=48)
+NEWS_AGE = timedelta(hours=72)
 NEWS_FEEDS = (
+    ("中国科学院", "https://www.cas.cn/yw/"),
     ("国家统计局", "https://www.stats.gov.cn/sj/zxfb/rss.xml"),
     ("NASA", "https://www.nasa.gov/news-release/feed/"),
 )
@@ -190,6 +192,38 @@ def news_date(value):
     return result if result.tzinfo else result.replace(tzinfo=SHANGHAI)
 
 
+def headline(label, title, link, stamp):
+    return {"id": "news-" + hashlib.sha256(link.encode()).hexdigest()[:24],
+            "text": title, "topic": "GENERAL", "tone": "SIMPLE", "kind": "NEWS",
+            "sourceTitle": label, "sourceUrl": link, "publishedAt": stamp.isoformat()}
+
+
+def academy_headlines(label, url, now):
+    class ResearchLinks(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.entries = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag != "a" or len(self.entries) >= 3:
+                return
+            attrs = dict(attrs)
+            match = re.fullmatch(r"(?:https:)?//www\.cas\.cn/(?:\.\./)*(syky/\d{6}/t(\d{8})_\d+\.shtml)",
+                                 attrs.get("href") or "")
+            title = attrs.get("title") or ""
+            if not match or not single_line(title, 120):
+                return
+            day = datetime.strptime(match[2], "%Y%m%d").replace(tzinfo=SHANGHAI)
+            if (now - NEWS_AGE).astimezone(SHANGHAI).date() <= day.date() <= now.astimezone(SHANGHAI).date():
+                self.entries.append(headline(label, title, "https://www.cas.cn/" + match[1], day))
+
+    request = urllib.request.Request(url, headers={"User-Agent": "ClassTools-HomeContext/2.0"})
+    with OPENER.open(request, timeout=7) as response:
+        parser = ResearchLinks()
+        parser.feed(response.read(512 * 1024).decode("utf-8", errors="replace"))
+    return parser.entries
+
+
 def feed_headlines(label, url, now):
     host = title_source(url).removeprefix("www.")
     parser = ET.XMLPullParser(events=("end",))
@@ -214,11 +248,7 @@ def feed_headlines(label, url, now):
                 if (not source or not (source == host or source.endswith("." + host)) or
                         not single_line(title, 120) or stamp is None or not now - NEWS_AGE <= stamp <= now):
                     continue
-                entries.append({
-                    "id": "news-" + hashlib.sha256(link.encode()).hexdigest()[:24],
-                    "text": title, "topic": "GENERAL", "tone": "SIMPLE", "kind": "NEWS",
-                    "sourceTitle": label, "sourceUrl": link, "publishedAt": stamp.isoformat(),
-                })
+                entries.append(headline(label, title, link, stamp))
                 if len(entries) == 3:
                     break
     return entries
@@ -235,7 +265,7 @@ def read_news(path, now):
 def refresh_news(path, now):
     def fetch(feed):
         try:
-            return feed_headlines(*feed, now)
+            return (academy_headlines if feed[0] == "中国科学院" else feed_headlines)(*feed, now)
         except (OSError, ValueError, ET.ParseError, HTTPException):
             return None
 
@@ -335,7 +365,7 @@ def rotation_change(rotation, changes, request):
         permanent = sum(not entry["id"].startswith("news-") and
                         (not entry["id"].startswith("ai-") or entry["id"] in changes)
                         for entry in rotation["entries"])
-        if action == "add" and permanent >= ROTATION_LIMIT - 18:
+        if action == "add" and permanent >= ROTATION_LIMIT - 12 - len(NEWS_FEEDS) * 3:
             return {"result": "full"}
         changes[key] = row
     else:
