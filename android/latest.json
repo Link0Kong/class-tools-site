@@ -1,10 +1,10 @@
 {
-  "versionCode": 197,
-  "versionName": "1.0.1-beta111",
-  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta111-vc197.apk",
-  "notes": "顶部卡片随机换句，移除语气设置。新闻显示简短中文标题，可打开原文。天气图标支持更多天气和点击反馈，电费同期对比补充比较基准与数据不足提示。",
+  "versionCode": 198,
+  "versionName": "1.0.1-beta112",
+  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta112-vc198.apk",
+  "notes": "顶部卡片由服务器整批投放，六类按 1:2:2:3:1:1 配比。AI 仅生成中文趣味与互动，英文及诗词保留原文出处，新闻不足时留空。",
   "force": false,
   "channel": "beta",
-  "sha256": "46a1d543180bf195ce8660e41ce68170a9fe37a273440f4d2c4e7dc22279ed50",
+  "sha256": "ddca43b0b8e2a8c28c062f4803098920402289f4794f239dba52fad5916520e4",
   "sizeBytes": 7402286
 }

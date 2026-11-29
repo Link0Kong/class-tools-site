@@ -18,16 +18,13 @@ NOW = datetime(2026, 11, 29, 14, tzinfo=timezone.utc)
 DEFAULTS = Path(app.__file__).with_name("home_context") / "card_channel.json"
 
 
-def required_source_fixture(now):
+def required_source_fixture(now, limits):
     stamp = now.strftime("%H%M")
-    values = (
-        ("ENGLISH_SENTENCE", f"A quiet line to read at night {stamp}."),
-        ("ENGLISH_QUOTE", f"An exact published quotation available at {stamp}."),
-        ("ENGLISH_QUOTE", f"Another exact published quotation at {stamp}."),
-        ("POETRY", f"云深松影静，夜色入窗明。{stamp}"),
-        ("POETRY", f"落叶随风起，流光过暮庭。{stamp}"),
-    )
-    return [app.source_row(kind, text, "测试原作", "https://fixture.invalid/text") for kind, text in values]
+    captions = {"ENGLISH_SENTENCE": "A quiet line to read at night",
+                "ENGLISH_QUOTE": "An exact published quotation",
+                "POETRY": "云深松影静，夜色入窗明。"}
+    return [app.source_row(kind, f"{caption} {stamp}-{i}.", "测试原作", "https://fixture.invalid/text")
+            for kind, caption in captions.items() for i in range(limits[kind])]
 
 
 SOURCE_SELECTOR = app.sourced_phrases
@@ -35,7 +32,7 @@ SOURCE_SELECTOR = app.sourced_phrases
 
 @pytest.fixture(autouse=True)
 def use_test_text_sources(monkeypatch):
-    monkeypatch.setattr(app, "sourced_phrases", lambda slot, previous: required_source_fixture(slot))
+    monkeypatch.setattr(app, "sourced_phrases", lambda slot, previous, limits: required_source_fixture(slot, limits))
 
 
 def minhou(now):
@@ -50,13 +47,13 @@ def fake_model(records, prefix="", reviewed=True):
         records.append(message)
         if payload.get("safety_check"):
             assert "response_format" not in payload
-            result = {"accepted": list(range(1, 17)) if reviewed else [1, 2]}
+            result = {"accepted": list(range(1, 33)) if reviewed else [1, 2]}
         elif "context" in message:
             assert not {"regionId", "location"} & message["context"].keys()
             result = {"entries": [
                 {"kind": kind, "text": f"{prefix}小雨的夜晚适合观察窗边第{i}个雨点。"}
-                for kind, offset in (("FUN", 0), ("INTERACTION", 8))
-                for i in range(offset, offset + 8)
+                for kind, offset, count in (("FUN", 0, 22), ("INTERACTION", 22, 10))
+                for i in range(offset, offset + count)
             ]}
         else:
             raise AssertionError("AI must not handle feeds or collected quotes")
@@ -82,13 +79,12 @@ def test_only_a_complete_min_hou_batch_is_deployed(tmp_path, monkeypatch):
     assert value["card"]["source"] == app.CHANNEL_SOURCE
     assert value["card"]["revision"] == library["cardDeployment"]["revision"] and library["cardDeployment"]["ready"]
     assert value["batchContext"]["conditionText"] == "小雨"
-    assert len(value["card"]["items"]) == len(library["rotation"]["entries"]) == 9
+    assert len(value["card"]["items"]) == len(library["rotation"]["entries"]) == 36
     assert all(row["inCurrentBatch"] and row["contentBatch"] == "11-29 22:00 批次"
                for row in library["rotation"]["entries"])
     assert all(not row["avoids"] and row["requires"] == (["pref:english"] if row["group"] in app.ENGLISH_GROUPS else [])
                for row in value["card"]["items"])
-    assert Counter(row["group"] for row in value["card"]["items"]) == {
-        kind: count for kind, count in app.BATCH_QUOTAS.items() if kind != "NEWS"}
+    assert Counter(row["group"] for row in value["card"]["items"]) == Counter(app.batch_quota(0))
     assert app.batch_content(path, NOW + timedelta(minutes=30), DEFAULTS, "channel")["card"]["items"] == []
     assert app.batch_content(path, NOW + timedelta(minutes=30), DEFAULTS, "library")["rotation"]["entries"] == []
 
@@ -127,25 +123,28 @@ def test_news_is_only_from_today_and_never_reused_in_the_next_batch(tmp_path, mo
     path = tmp_path / app.BATCH_FILE
     assert app.generate_batch(path, DEFAULTS, lambda: NOW, lambda: minhou(NOW), fake_model([])) == "published"
     first = app.batch_content(path, NOW, DEFAULTS, "channel")
-    assert Counter(item["group"] for item in first["card"]["items"]) == app.BATCH_QUOTAS
+    assert Counter(item["group"] for item in first["card"]["items"]) == Counter(app.batch_quota(1))
     news = next(item for item in first["card"]["items"] if item["group"] == "NEWS")
     assert news["text"] == same["text"] and news["url"] == same["sourceUrl"]
     next_slot = NOW + timedelta(minutes=30)
     assert app.generate_batch(path, DEFAULTS, lambda: next_slot, lambda: minhou(next_slot), fake_model([], prefix="第二批")) == "published"
     renewed = app.batch_content(path, next_slot, DEFAULTS, "channel")
-    assert len(renewed["card"]["items"]) == 9 and all(row["group"] != "NEWS" for row in renewed["card"]["items"])
+    assert len(renewed["card"]["items"]) == 36 and all(row["group"] != "NEWS" for row in renewed["card"]["items"])
     assert set(item["id"] for item in first["card"]["items"]).isdisjoint(item["id"] for item in renewed["card"]["items"])
 
 
 def test_sourced_english_is_exact_and_only_chinese_fun_or_interactions_go_to_the_model(tmp_path, monkeypatch):
     pages = {
-        "https://english.invalid/book": "<p>A gentle wind whispers softly through the empty garden.</p>",
-        "https://english.invalid/quote": "<p>Some great ideas are found in the smallest details.</p><p>All careful readers pay attention to ordinary things.</p>",
+        "https://english.invalid/book": "".join(f"<p>A gentle wind whispers softly through the {word} garden.</p>"
+                                               for word in ("empty", "little", "quiet", "old")),
+        "https://english.invalid/quote": "".join(f"<p>Some great ideas are found in the {word} details.</p>"
+                                                for word in ("smallest", "ordinary", "tiniest", "unexpected",
+                                                             "simplest", "unnoticed", "everyday", "subtle")),
         "https://chinese.invalid/book": "<p>一本书能把新的问题带进寻常日子。</p>",
     }
     monkeypatch.setattr(app, "sourced_phrases", SOURCE_SELECTOR)
-    monkeypatch.setattr(app, "source_poems", lambda slot, previous: [row for row in required_source_fixture(slot)
-                                                                     if row["kind"] == "POETRY"])
+    monkeypatch.setattr(app, "source_poems", lambda slot, previous, limit: [
+        row for row in required_source_fixture(slot, app.batch_quota(0)) if row["kind"] == "POETRY"][:limit])
     monkeypatch.setattr(app, "COPY_SOURCES", (
         ("ENGLISH_SENTENCE", "Published book", "https://english.invalid/book"),
         ("ENGLISH_QUOTE", "Published essay", "https://english.invalid/quote"),
@@ -158,12 +157,31 @@ def test_sourced_english_is_exact_and_only_chinese_fun_or_interactions_go_to_the
     assert app.generate_batch(path, DEFAULTS, lambda: NOW, lambda: minhou(NOW), fake_model(records)) == "published"
     rows = app.batch_content(path, NOW, DEFAULTS, "library")["rotation"]["entries"]
     english = next(row for row in rows if row["kind"] == "ENGLISH_SENTENCE")
-    assert english["text"] == "A gentle wind whispers softly through the empty garden."
+    assert f'<p>{english["text"]}</p>' in pages["https://english.invalid/book"]
     assert english["sourceUrl"] == "https://english.invalid/book" and not english.get("generated")
     assert all(english["text"] not in str(message) for message in records)
-    assert len([row for row in rows if row.get("generated")]) == 3
+    assert len([row for row in rows if row.get("generated")]) == 15
     assert all(row["kind"] in {"FUN", "INTERACTION"} for row in rows if row.get("generated"))
     assert any(row["kind"] == "FUN" and not row.get("generated") and row["sourceUrl"] for row in rows)
+
+
+def test_model_retries_empty_json_and_accepts_a_fenced_review():
+    replies = iter(["   ", "```json\n{\"accepted\":[1]}\n```"])
+    def send(*args, **kwargs):
+        return {"choices": [{"finish_reason": "stop", "message": {"content": next(replies)}}]}
+    assert app.model_json(send, "审核条目", {}, review=True) == {"accepted": [1]}
+
+
+@pytest.mark.parametrize(("fresh", "counts"), [
+    (0, (4, 8, 8, 12, 4, 0)),
+    (1, (4, 8, 8, 12, 4, 1)),
+    (2, (4, 8, 8, 12, 4, 2)),
+    (3, (3, 6, 6, 9, 3, 3)),
+])
+def test_batch_has_at_least_thirty_fresh_items(fresh, counts):
+    plan = app.batch_quota(fresh)
+    assert tuple(plan.values()) == counts
+    assert sum(plan.values()) >= 30
 
 
 def test_missing_non_news_source_waits_without_filling_another_category(tmp_path, monkeypatch):
