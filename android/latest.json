@@ -1,10 +1,10 @@
 {
-  "versionCode": 198,
-  "versionName": "1.0.1-beta112",
-  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta112-vc198.apk",
-  "notes": "顶部卡片由服务器整批投放，六类按 1:2:2:3:1:1 配比。AI 仅生成中文趣味与互动，英文及诗词保留原文出处，新闻不足时留空。",
+  "versionCode": 199,
+  "versionName": "1.0.1-beta113",
+  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta113-vc199.apk",
+  "notes": "工作台主句在重新打开应用、下拉刷新或每个十分钟刻度时更换。修复服务器换批期间句子缺失的问题。",
   "force": false,
   "channel": "beta",
-  "sha256": "ddca43b0b8e2a8c28c062f4803098920402289f4794f239dba52fad5916520e4",
-  "sizeBytes": 7402286
+  "sha256": "18cf243cfc5f791c59a6e077fe2d3032df1b9472c6e926ff1c1be75518e43932",
+  "sizeBytes": 7402282
 }

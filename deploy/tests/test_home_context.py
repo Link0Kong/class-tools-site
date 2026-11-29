@@ -179,6 +179,18 @@ def test_incomplete_queued_weather_does_not_replace_the_active_slot(tmp_path, mo
     assert app.batch_content(path, NOW + timedelta(minutes=30), DEFAULTS, "channel")["card"]["items"] == []
 
 
+def test_original_poetry_sources_deduplicate_before_applying_batch_quota(monkeypatch):
+    poems = [
+        {"author": "甲", "title": "甲", "paragraphs": ["明月松间照，", "清泉石上流。"]},
+        {"author": "乙", "title": "乙", "paragraphs": ["空山新雨后，", "天气晚来秋。"]},
+    ]
+    poems.sort(key=lambda poem: app.digest([NOW.isoformat(), "".join(poem["paragraphs"])]))
+    repeated = dict(poems[0], title="不同作品名")
+    monkeypatch.setattr(app, "read_public_text", lambda *_args, **_kwargs: json.dumps(poems + [repeated]))
+    rows = app.source_poems(NOW, set(), 2)
+    assert len(rows) == len({row["text"] for row in rows}) == 2
+
+
 def test_sourced_english_is_exact_and_only_chinese_fun_or_interactions_go_to_the_model(tmp_path, monkeypatch):
     pages = {
         "https://english.invalid/book": "".join(f"<p>A gentle wind whispers softly through the {word} garden.</p>"

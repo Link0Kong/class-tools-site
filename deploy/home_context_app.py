@@ -277,7 +277,7 @@ def source_sentences(source, slot, previous, limits):
     except (OSError, ValueError, HTTPException):
         return []
     english = kind in ENGLISH_GROUPS
-    candidates = set()
+    candidates = {}
     for paragraph in parser.paragraphs:
         for line in re.split(r"(?<=[.!?])\s+(?=[A-Z“])" if english else r"(?<=[。！？])", paragraph):
             text = line.strip()
@@ -292,8 +292,8 @@ def source_sentences(source, slot, previous, limits):
             elif (not single_line(text, 46) or len(text) < 8 or not re.search(r"[\u3400-\u9fff]", text)
                   or not text.endswith(("。", "？", "！"))):
                 continue
-            candidates.add(text)
-    ranked = sorted(candidates, key=lambda value: digest([slot.isoformat(), value]))
+            candidates.setdefault(clean, text)
+    ranked = sorted(candidates.values(), key=lambda value: digest([slot.isoformat(), value]))
     return [source_row(kind, text, title, url) for text in ranked[:1 if kind in GENERATED_KINDS else limits[kind]]]
 
 
@@ -309,7 +309,7 @@ def source_poems(slot, previous, limit):
         return []
 
     cite = f"https://github.com/{POEMS_REPOSITORY}/blob/master/{POEMS_PATH}"
-    candidates = []
+    candidates = {}
     for poem in data:
         if not isinstance(poem, dict):
             continue
@@ -318,12 +318,13 @@ def source_poems(slot, previous, limit):
                 or not all(isinstance(line, str) for line in lines)):
             continue
         text = "".join(lines[:2])
-        if (not single_line(text, 46) or not 10 <= len(text) or normalized(text) in previous
+        clean = normalized(text)
+        if (not single_line(text, 46) or not 10 <= len(text) or clean in previous
                 or not re.fullmatch(r"(?:[\u3400-\u9fff]{5,7}[，。！？；]){2,4}", text)
                 or names_weather_location(text) or UNSUITABLE.search(text)):
             continue
-        candidates.append(source_row("POETRY", text, f"{author}《{title}》", cite))
-    return sorted(candidates, key=lambda row: digest([slot.isoformat(), row["text"]]))[:limit]
+        candidates.setdefault(clean, source_row("POETRY", text, f"{author}《{title}》", cite))
+    return sorted(candidates.values(), key=lambda row: digest([slot.isoformat(), row["text"]]))[:limit]
 
 
 def sourced_phrases(slot, previous_rows, limits):
