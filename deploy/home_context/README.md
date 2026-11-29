@@ -23,7 +23,15 @@ python -B web/deploy/home_context_app.py generate --state-dir android-class-tool
 
 ## 卡片热更
 
-Android 与鸿蒙使用 `GET /home-context/content/v1?view=period`。每批从整点或半点开始，有效期 30 分钟。设备开启联网内容后在可见工作台刷新，新批次原子替换同一份缓存，过期后改用内置文案。历史只记录条目 ID 和展示时间。天气、日出日落、当地时段、当天课表及当前课次在设备内匹配。
+Android 与鸿蒙使用 `GET /home-context/content/v1?view=channel`。客户端从频道接收批次、候选、关联情境、显示区块和刷新间隔。默认半小时换批。同一批混合可用的不同类型，用户下拉刷新或重新打开应用时本地换句。未展示过的主句优先，候选用完后从最早展示的主句开始复用。同一主句跨类型共用一个去重标识。新批次原子替换同一份缓存，历史只存去重标识和展示时间。
+
+服务端默认配置位于 [card_channel.json](card_channel.json)。`periodMinutes` 控制换批，`pollSeconds` 控制可见工作台检查更新的间隔，`show` 控制显示区块，`groups` 管理类型与权重，`contexts` 和 `contextSlack` 管理情境匹配。类型权重为 0 时停播。可增加符合当前渲染协议的类型，控制台会读取新增类型。天气、日出日落、时段、当天课表和当前课次由设备提供本地匹配依据。
+
+编辑完整配置后，在 web 仓发布到 ECS。命令校验并回读新配置，出现错误时恢复上一份。修改配置无需重新构建客户端或重启服务。
+
+~~~powershell
+python -B deploy/ecs_home_context.py --card-channel deploy/home_context/card_channel.json
+~~~
 
 文案包括英语句子、英语名言、中文诗词、中文趣味、互动语句和近期新闻。英语主句下方显示译文，诗词标注作者和篇名。人工文案与新闻显示来源，有链接时可打开原文。新闻使用中国科学院科研动态及国家统计局、NASA 订阅的近三日原始标题。AI 文案审核通过后进入轮播。字号由 `englishTypography` 独立控制，支持 `large` 和 `extraLarge`。
 
@@ -37,7 +45,7 @@ python -B deploy/ecs_home_context.py --english-typography extraLarge
 
 电脑服务控制台通过 `GET /home-context/content/v1?view=library` 读取完整有效句库。添加、编辑、删除经 ECS 云助手执行，沿用现有 ECS 运维权限。保存时校验读取版本。新闻编辑仅在原新闻仍有效时生效。无查询参数的原有接口保留兼容返回。
 
-- 文案响应返回 `generatedAt`、`expiresAt`、`entries` 和 `rotation`。`rotation.entries` 是当前请求对应的文案，条目包含稳定 ID、类型、主题和可用出处。
+- 频道响应包含 `generatedAt`、`expiresAt` 和 `card`。`card.items` 包含去重标识、类型、文本、出处以及匹配条件。原有 `view=period` 和管理接口继续提供兼容响应。
 - `GET /home-context/weather/v1?region=minhou` 读取指定地区的和风实时天气。地区 ID 使用 Android 内置地名表，`minhou` 固定查询北纬 26.15°、东经 119.15°。响应包含地区、有效时间、现象、温度、可用日出日落与归因。来源缺失或失效返回 503。
 - ECS 服务监听 127.0.0.1:8097。Caddy 仅转发这两条只读路径。systemd 按北京时间整点和半点触发 `class-tools-home-context-daily.service`。`qweather-api-key` 由服务器的系统凭据目录提供，天气未配置时继续提供有效文案。
 

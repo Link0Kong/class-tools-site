@@ -312,13 +312,100 @@ def json_bytes(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
+def validate_card_policy(value):
+    def number(item, minimum, maximum):
+        return type(item) is int and minimum <= item <= maximum
+
+    def fact(item):
+        return isinstance(item, str) and re.fullmatch(r"[a-z]{1,16}:[A-Za-z0-9_]{1,30}", item)
+
+    if not isinstance(value, dict) or len(json_bytes(value)) > 8000:
+        raise ValueError("invalid card channel size")
+    if not all(number(value.get(key), low, high) for key, low, high in (
+            ("periodMinutes", 5, 120), ("pollSeconds", 30, 900), ("recentHours", 1, 168),
+            ("contextSlack", 0, 10), ("toneWeight", 0, 5))):
+        raise ValueError("invalid card channel cadence or score")
+    show, groups, contexts = (value.get(key) for key in ("show", "groups", "contexts"))
+    if not isinstance(show, dict) or any(type(show.get(key)) is not bool for key in
+                                        ("phrase", "date", "greeting", "weather", "atmosphere")):
+        raise ValueError("invalid card sections")
+    if not isinstance(groups, dict) or not 1 <= len(groups) <= 24 or not isinstance(contexts, dict) or len(contexts) > 40:
+        raise ValueError("invalid card groups or contexts")
+    for key, rule in groups.items():
+        if (not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", key) or not isinstance(rule, dict) or
+                not single_line(rule.get("label"), 24) or not number(rule.get("weight"), 0, 10) or
+                type(rule.get("english", False)) is not bool or rule.get("size", "auto") not in ("auto", "large", "extraLarge") or
+                not isinstance(rule.get("avoid", []), list) or len(rule.get("avoid", [])) > 32 or
+                not all(fact(item) for item in rule.get("avoid", []))):
+            raise ValueError("invalid card group")
+    for key, rule in contexts.items():
+        if (not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", key) or not isinstance(rule, dict) or
+                not fact(rule.get("fact")) or not number(rule.get("score"), 0, 10)):
+            raise ValueError("invalid card context")
+    return value
+
+
+def card_policy(defaults, state):
+    for path in (state.with_name("card_channel.json"), defaults.with_name("card_channel.json")):
+        try:
+            return validate_card_policy(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            continue
+    raise ValueError("missing card channel policy")
+
+
+def public_card(batch_file, now, defaults):
+    policy = card_policy(defaults, batch_file)
+    _, library = catalogue(batch_file, defaults, now)
+    duration = policy["periodMinutes"] * 60
+    slot = int(now.timestamp()) // duration
+    start = datetime.fromtimestamp(slot * duration, timezone.utc)
+    typography = english_typography(batch_file.with_name("presentation.json"))
+    items = []
+    for row in library["entries"]:
+        kind = row.get("kind") or ("ENGLISH_SENTENCE" if row["topic"] == "ENGLISH" else "FUN")
+        group = policy["groups"].get(kind)
+        if not group or not group["weight"]:
+            continue
+        labels = [row["topic"], *row.get("contexts", [])]
+        rules = [policy["contexts"][key] for key in labels if key in policy["contexts"]]
+        requires = list(dict.fromkeys(rule["fact"] for rule in rules))
+        if group.get("english"):
+            requires.append("pref:english")
+        size = group.get("size", "auto")
+        item = {
+            "id": "card-" + hashlib.sha256((normalized(row["text"]) or row["text"]).encode("utf-8")).hexdigest()[:24],
+            "group": kind, "weight": group["weight"], "text": row["text"],
+            "requires": requires, "avoids": group.get("avoid", []),
+            "score": sum(rule["score"] for rule in rules),
+            "tone": "tone:" + row["tone"],
+            "size": (typography if group.get("english") else "large") if size == "auto" else size,
+        }
+        if row.get("translation"):
+            item["caption"] = row["translation"]
+        if not row.get("generated"):
+            item["credit"] = row.get("sourceTitle") or "班级工具站"
+            if title_source(row.get("sourceUrl")):
+                item["url"] = row["sourceUrl"]
+        items.append(item)
+    channel = {key: policy[key] for key in ("pollSeconds", "recentHours", "contextSlack", "toneWeight", "show")}
+    channel["items"] = items
+    channel["policyRevision"] = hashlib.sha256(json_bytes(policy)).hexdigest()
+    channel["revision"] = hashlib.sha256(json_bytes([slot, channel])).hexdigest()
+    result = {"generatedAt": start.isoformat(), "expiresAt": (start + timedelta(seconds=duration)).isoformat(),
+              "entries": [], "card": channel}
+    if len(json_bytes(result)) > MAX_CONTENT_BYTES:
+        raise ValueError("card channel payload exceeds client capacity")
+    return result
+
+
 def single_line(value, limit):
     return (isinstance(value, str) and value == value.strip() and
             0 < len(value.encode("utf-16-le")) // 2 <= limit and
             not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value))
 
 
-def rotation_change(rotation, changes, request):
+def rotation_change(rotation, changes, request, groups=None):
     if request.get("revision") != rotation["revision"]:
         return {"result": "conflict"}
     action = request.get("action")
@@ -337,9 +424,10 @@ def rotation_change(rotation, changes, request):
         kind = request.get("kind") or (previous or {}).get("kind") or ("ENGLISH_SENTENCE" if topic == "ENGLISH" else "FUN")
         source = request.get("sourceTitle", (previous or {}).get("sourceTitle")) or "班级工具站"
         link = request.get("sourceUrl", (previous or {}).get("sourceUrl")) or None
-        english = kind in ("ENGLISH_SENTENCE", "ENGLISH_QUOTE")
+        english = (groups.get(kind, {}).get("english", False) if groups is not None else
+                   kind in ("ENGLISH_SENTENCE", "ENGLISH_QUOTE"))
         if (not single_line(text, 120) or tone not in TONES or
-                kind not in PHRASE_KINDS or english != (topic == "ENGLISH") or
+                kind not in (groups if groups is not None else PHRASE_KINDS) or english != (topic == "ENGLISH") or
                 (kind == "NEWS" and (not previous or previous.get("kind") != "NEWS")) or
                 (key.startswith("news-") and kind != "NEWS") or
                 not single_line(source, 120) or (link is not None and not title_source(link)) or
@@ -379,12 +467,17 @@ def public_content(batch_file, now, defaults=None, library=False):
     else:
         start = slot_start(now)
         _, rotation = catalogue(batch_file, defaults, now)
-        rotation = rotation if library else period_rotation(rotation["entries"], start)
+        rotation = rotation if library else period_rotation(
+            [row for row in rotation["entries"] if not row.get("kind") or row["kind"] in PHRASE_KINDS], start)
         legacy = [row for row in rotation["entries"] if row.get("generated") and row["topic"] in TOPICS and
                   8 <= len(row["text"].encode("utf-16-le")) // 2 <= 46]
         value = {"generatedAt": start.isoformat(), "expiresAt": (start + PERIOD).isoformat(),
                  "entries": legacy,
                  "rotation": rotation}
+        if library:
+            policy = card_policy(defaults, batch_file)
+            value["cardTypes"] = policy["groups"]
+            value["cardPeriodMinutes"] = policy["periodMinutes"]
     if value is not None:
         value["englishTypography"] = english_typography(batch_file.with_name("presentation.json"))
     return value
@@ -397,7 +490,7 @@ def manage_rotation(batch_file, defaults, request):
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = datetime.now(timezone.utc)
         changes, rotation = catalogue(batch_file, defaults, now)
-        result = rotation_change(rotation, changes, request)
+        result = rotation_change(rotation, changes, request, card_policy(defaults, batch_file)["groups"])
         if result["result"] == "applied":
             key = request["id"]
             state = (daily_changes_path(batch_file.parent, now) if key.startswith("ai-")
@@ -773,10 +866,13 @@ class HomeContextHandler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": "invalid_request"})
             return
         now = self.server.clock()
-        if target.path == CONTENT_PATH and target.query in ("", "view=period", "view=library"):
+        if target.path == CONTENT_PATH and target.query in ("", "view=period", "view=library", "view=channel"):
             try:
-                value = public_content(self.server.batch_file, now, self.server.defaults,
-                                       library=target.query == "view=library")
+                if target.query == "view=channel" and self.server.defaults is not None:
+                    value = public_card(self.server.batch_file, now, self.server.defaults)
+                else:
+                    value = public_content(self.server.batch_file, now, self.server.defaults,
+                                           library=target.query == "view=library")
                 if not target.query and value and "rotation" in value:
                     rows = [row for row in value["rotation"]["entries"] if row.get("kind") != "NEWS"]
                     value["rotation"] = {"entries": rows[:96], "revision": hashlib.sha256(

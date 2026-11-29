@@ -149,6 +149,30 @@ def test_half_hour_payload_and_midnight_expiry(tmp_path):
     assert app.public_content(batch, midnight, defaults)["rotation"]["entries"]
 
 
+def test_public_card_accepts_server_policy_and_dedupes_text_across_types(tmp_path):
+    defaults = Path(app.__file__).with_name("home_context") / "rotation_defaults.json"
+    batch = tmp_path / "content.json"
+    initial = app.public_card(batch, NOW, defaults)
+    assert len(initial["card"]["items"]) > 60 and initial["entries"] == []
+    assert len({row["group"] for row in initial["card"]["items"]}) >= 5
+    policy = app.card_policy(defaults, batch)
+    policy["periodMinutes"] = 15
+    policy["show"]["weather"] = False
+    policy["groups"]["CUSTOM"] = {"label": "自定义", "weight": 3, "size": "extraLarge"}
+    app.atomic_write(tmp_path / "card_channel.json", app.validate_card_policy(policy))
+    row = next(row for row in initial["card"]["items"] if row["group"] == "FUN")
+    app.atomic_write(tmp_path / "rotation_changes.json", {"manual-" + "a" * 24: {
+        "id": "manual-" + "a" * 24, "kind": "CUSTOM", "text": row["text"], "topic": "GENERAL",
+        "tone": "GENTLE", "sourceTitle": "测试作者",
+    }})
+    updated = app.public_card(batch, NOW, defaults)
+    custom = next(row for row in updated["card"]["items"] if row["group"] == "CUSTOM")
+    assert updated["card"]["show"]["weather"] is False
+    assert app.parse_time(updated["expiresAt"]) - app.parse_time(updated["generatedAt"]) == timedelta(minutes=15)
+    assert custom["id"] == row["id"] and custom["size"] == "extraLarge" and custom["weight"] == 3
+    assert updated["card"]["policyRevision"] != initial["card"]["policyRevision"]
+
+
 def test_headline_feed_uses_current_original_source_only(monkeypatch):
     data = b"""<rss><channel>
       <item><title>Headline &amp; release</title><link>https://www.nasa.gov/news/item/</link>

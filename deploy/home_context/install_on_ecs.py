@@ -58,7 +58,7 @@ def dates(raw):
         expiry = datetime.fromisoformat(data["expiresAt"].replace("Z", "+00:00"))
         now = datetime.now(timezone.utc)
         if start <= now < expiry and expiry - start <= timedelta(hours=72) and (
-                data["entries"] or "rotation" in data):
+                data["entries"] or "rotation" in data or "card" in data):
             return start, expiry
     except (AttributeError, KeyError, TypeError, ValueError):
         pass
@@ -108,6 +108,7 @@ def install(bundle):
         APP / "task_ai_app.py": bundle["task_ai_app.py"],
         APP / "home_regions.tsv": bundle["home_regions.tsv"],
         APP / "rotation_defaults.json": bundle["rotation_defaults.json"],
+        APP / "card_channel.json": bundle["card_channel.json"],
         UNIT_DIR / UNIT: bundle[UNIT],
         UNIT_DIR / DAILY: bundle[DAILY],
         UNIT_DIR / TIMER: bundle[TIMER],
@@ -172,6 +173,9 @@ def install(bundle):
         weather_status, weather = http(PATHS[1] + "?region=minhou", secure=True)
         if content_status != 200 or not dates(json.dumps(content)) or not content.get("rotation", {}).get("revision"):
             raise RuntimeError("Unexpected public content response")
+        status, channel = http(PATHS[0] + "?view=channel", secure=True)
+        if status != 200 or not dates(json.dumps(channel)) or not channel.get("card", {}).get("revision"):
+            raise RuntimeError("Unexpected card channel response")
         if not ((weather_status == 200 and weather.get("regionId") == "minhou") or
                 (weather_status == 503 and weather.get("error") == "unavailable")):
             raise RuntimeError("Unexpected public weather response")
@@ -221,9 +225,38 @@ def publish_presentation(value):
     print(f"HOME_CONTEXT_PRESENTATION_OK englishTypography={value}")
 
 
+def publish_card_channel(encoded):
+    import fcntl
+
+    sys.path.insert(0, str(APP))
+    from home_context_app import json_bytes, validate_card_policy
+
+    raw = json_bytes(validate_card_policy(json.loads(base64.b64decode(encoded, validate=True))))
+    expected = hashlib.sha256(raw).hexdigest()
+    path = STATE / "card_channel.json"
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        original = path.read_bytes() if path.is_file() else None
+        write(path, raw)
+        try:
+            status, batch = http(PATHS[0] + "?view=channel", secure=True)
+            if status != 200 or batch.get("card", {}).get("policyRevision") != expected:
+                raise RuntimeError("Public card channel did not return the updated policy")
+        except (Exception, KeyboardInterrupt):
+            if original is not None:
+                write(path, original)
+            else:
+                path.unlink(missing_ok=True)
+            raise
+    print("HOME_CONTEXT_CARD_POLICY_OK " + expected)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--english-typography":
         publish_presentation(sys.argv[2])
+        raise SystemExit(0)
+    if sys.argv[1] == "--card-channel":
+        publish_card_channel(sys.argv[2])
         raise SystemExit(0)
     stage = Path(sys.argv[1])
     expected = sys.argv[2]

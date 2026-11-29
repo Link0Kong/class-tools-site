@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import ecs_site
-from home_context_app import ENGLISH_TYPOGRAPHY
+from home_context_app import ENGLISH_TYPOGRAPHY, json_bytes, validate_card_policy
 
 
 DEPLOY = Path(__file__).resolve().parent
@@ -21,8 +21,8 @@ INSTALLED = APP / "install_on_ecs.py"
 PART_SIZE = 10_000
 
 
-def remote(script, label, timeout):
-    status, code, output = ecs_site.run_script(script, timeout=timeout, wait=timeout + 45, label=label)
+def remote(script, label, timeout, compress=False):
+    status, code, output = ecs_site.run_script(script, timeout=timeout, wait=timeout + 45, label=label, compress=compress)
     if status != "Success" or str(code) != "0":
         raise RuntimeError(f"{label}: {status} ({code})\n{output or ''}")
     return output
@@ -34,6 +34,7 @@ def payload(regions, seed):
         "task_ai_app.py": DEPLOY / "task_ai_app.py",
         "home_regions.tsv": regions,
         "rotation_defaults.json": APP / "rotation_defaults.json",
+        "card_channel.json": APP / "card_channel.json",
     }
     for name in ("api.service", "daily.service", "daily.timer"):
         unit = "class-tools-home-context-" + name
@@ -51,12 +52,21 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-bundle", action="store_true")
     mode.add_argument("--english-typography", choices=ENGLISH_TYPOGRAPHY)
+    mode.add_argument("--card-channel", type=Path)
     args = parser.parse_args()
     if args.english_typography:
         installer = INSTALLED.read_text(encoding="utf-8")
         script = (f"python3 -B - --english-typography {args.english_typography} <<'HOME_CONTEXT_INSTALL'\n"
                   f"{installer}\nHOME_CONTEXT_INSTALL\n")
         print(remote(script, "home-context-presentation", 30) or "")
+        return 0
+    if args.card_channel:
+        raw = json_bytes(validate_card_policy(json.loads(args.card_channel.read_text(encoding="utf-8"))))
+        encoded = base64.b64encode(raw).decode("ascii")
+        installer = INSTALLED.read_text(encoding="utf-8")
+        script = (f"python3 -B - --card-channel '{encoded}' <<'HOME_CONTEXT_INSTALL'\n"
+                  f"{installer}\nHOME_CONTEXT_INSTALL\n")
+        print(remote(script, "home-context-card-channel", 30, compress=True) or "")
         return 0
     archive = payload(args.regions, args.reviewed_batch)
     digest = hashlib.sha256(archive).hexdigest()
