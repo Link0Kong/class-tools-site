@@ -25,7 +25,7 @@ python -B web/deploy/home_context_app.py generate --state-dir android-class-tool
 
 Android 与鸿蒙使用 `GET /home-context/content/v1?view=channel`。服务端默认半小时换批。客户端仅在下拉刷新或重新进入首页时选句，停留首页时保持当前主句。未展示过的主句优先，候选用完后从最早展示的主句开始复用。同一主句跨类型共用一个去重标识。新批次原子替换同一份缓存，历史只存去重标识和展示时间。
 
-服务端默认配置位于 [card_channel.json](card_channel.json)。`periodMinutes` 控制换批，`pollSeconds` 控制可见工作台检查更新的间隔，`show` 控制显示区块，`groups` 管理类型与权重，`contexts` 和 `contextSlack` 管理情境匹配。类型权重为 0 时停播。可增加符合当前渲染协议的类型，控制台会读取新增类型。天气、日出日落、时段、当天课表和当前课次由设备提供本地匹配依据。
+服务端默认配置位于 [card_channel.json](card_channel.json)。`periodMinutes` 控制换批，`pollSeconds` 控制有效批次的请求间隔，`show` 控制显示区块，`groups` 管理类型与权重，`contexts` 和 `contextSlack` 管理情境匹配。类型权重为 0 时停播。可增加符合当前渲染协议的类型，控制台会读取新增类型。天气、日出日落、时段、当天课表和当前课次由设备提供本地匹配依据。
 
 用 `hiddenCredits` 隐藏指定的来源小字，默认隐藏「班级工具站」。编辑完整配置后，在 web 仓发布到 ECS。命令校验并回读新配置，出现错误时恢复上一份。修改配置无需重新构建客户端或重启服务。
 
