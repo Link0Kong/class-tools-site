@@ -22,7 +22,10 @@ PART_SIZE = 10_000
 
 
 def remote(script, label, timeout, compress=False):
-    status, code, output = ecs_site.run_script(script, timeout=timeout, wait=timeout + 45, label=label, compress=compress)
+    if compress:
+        packed = base64.b64encode(gzip.compress(script.encode("utf-8"), mtime=0)).decode("ascii")
+        script = f"#!/bin/bash\nset -o pipefail\nprintf '%s' '{packed}' | base64 -d | gzip -d | bash\n"
+    status, code, output = ecs_site.run_script(script, timeout=timeout, wait=timeout + 45, label=label)
     if status != "Success" or str(code) != "0":
         raise RuntimeError(f"{label}: {status} ({code})\n{output or ''}")
     return output
