@@ -1,10 +1,10 @@
 {
-  "versionCode": 193,
-  "versionName": "1.0.1-beta107",
-  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta107-vc193.apk",
-  "notes": "工作台顶部卡片开启联网内容后，可同步管理员更新的短句和英语译文。离线时保留有效缓存和内置短句。",
+  "versionCode": 194,
+  "versionName": "1.0.1-beta108",
+  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta108-vc194.apk",
+  "notes": "顶部卡片每半小时更新主句，按天气、日出日落和课程情境选句，新增诗词、英语名言、互动语句和近期新闻。",
   "force": false,
   "channel": "beta",
-  "sha256": "1940fe1303489429f05f3e1973a9eb0e230cc82a74b653e52f42816dfa975c8b",
+  "sha256": "a5f3a9c3d97f057ff4e144d1274d8428d3c3993f150758d8601d74f9030eb2de",
   "sizeBytes": 7402282
 }
