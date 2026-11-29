@@ -1,10 +1,10 @@
 {
-  "versionCode": 192,
-  "versionName": "1.0.1-beta106",
-  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta106-vc192.apk",
-  "notes": "修复「班级通知」横滑时统计卡和筛选栏跟着移动的问题。左右滑动松手后切换筛选，切回时恢复列表位置。",
+  "versionCode": 193,
+  "versionName": "1.0.1-beta107",
+  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta107-vc193.apk",
+  "notes": "工作台顶部卡片开启联网内容后，可同步管理员更新的短句和英语译文。离线时保留有效缓存和内置短句。",
   "force": false,
   "channel": "beta",
-  "sha256": "11e498e4230b3182132e8c32f189a85b9b6ac66b934f8e5e32d907daed2686e6",
+  "sha256": "1940fe1303489429f05f3e1973a9eb0e230cc82a74b653e52f42816dfa975c8b",
   "sizeBytes": 7402282
 }
