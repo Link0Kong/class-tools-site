@@ -1,10 +1,10 @@
 {
-  "versionCode": 195,
-  "versionName": "1.0.1-beta109",
-  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta109-vc195.apk",
-  "notes": "顶部卡片从服务端频道同步混合文案。下拉刷新优先换成近期没看过的句子，并轮换类型。",
+  "versionCode": 196,
+  "versionName": "1.0.1-beta110",
+  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta110-vc196.apk",
+  "notes": "顶部卡片只在首页下拉或重新进入时换句，英文新闻附中文译文并保留原文来源。",
   "force": false,
   "channel": "beta",
-  "sha256": "1538df408632b96bdf299f72bc7128d645ad51595325d23ed8aeea1755988801",
+  "sha256": "304637774f410cb2716019765f66eec29d6f08e1689aa0e7f83ac9ec510ec268",
   "sizeBytes": 7402282
 }
