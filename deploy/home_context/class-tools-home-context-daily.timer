@@ -1,8 +1,8 @@
 [Unit]
-Description=Refresh ClassTools homepage headlines and expire daily copy
+Description=Publish a current ClassTools Minhou card batch
 
 [Timer]
-OnCalendar=*-*-* *:00,30:00 Asia/Shanghai
+OnCalendar=*-*-* *:00/2:00 Asia/Shanghai
 AccuracySec=1s
 Persistent=true
 

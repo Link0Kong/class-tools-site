@@ -1,6 +1,6 @@
 [Unit]
-Description=Generate the ClassTools public homepage copy
-After=network-online.target
+Description=Generate the ClassTools Minhou card batch
+After=network-online.target class-tools-home-context-api.service
 
 [Service]
 Type=oneshot
@@ -9,5 +9,5 @@ User=class-tools-home-context
 StateDirectory=class-tools-home-context
 StateDirectoryMode=0750
 LoadCredential=deepseek-api-key:/etc/class-tools/task-ai.deepseek-key
-ExecStart=/usr/bin/python3 -B /opt/class-tools/home-context/home_context_app.py generate --state-dir /var/lib/class-tools-home-context
+ExecStart=/usr/bin/python3 -B /opt/class-tools/home-context/home_context_app.py generate --state-dir /var/lib/class-tools-home-context --card-policy /opt/class-tools/home-context/card_channel.json
 TimeoutStartSec=180

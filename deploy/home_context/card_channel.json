@@ -2,8 +2,9 @@
   "periodMinutes": 30,
   "pollSeconds": 60,
   "recentHours": 168,
-  "contextSlack": 3,
-  "hiddenCredits": ["班级工具站"],
+  "hiddenCredits": [
+    "班级工具站"
+  ],
   "show": {
     "phrase": true,
     "date": true,
@@ -12,31 +13,26 @@
     "atmosphere": true
   },
   "groups": {
-    "ENGLISH_SENTENCE": {"label": "英语句子", "weight": 1, "english": true, "avoid": ["alert:weather", "alert:course"]},
-    "ENGLISH_QUOTE": {"label": "英语名言", "weight": 1, "english": true, "avoid": ["alert:weather", "alert:course"]},
-    "POETRY": {"label": "中文诗词", "weight": 1},
-    "FUN": {"label": "中文趣味", "weight": 1},
-    "INTERACTION": {"label": "互动语句", "weight": 1},
-    "NEWS": {"label": "热点新闻", "weight": 1, "avoid": ["alert:weather", "alert:course"]}
-  },
-  "contexts": {
-    "MORNING": {"fact": "time:MORNING", "score": 1},
-    "DAY": {"fact": "time:DAY", "score": 1},
-    "DUSK": {"fact": "time:DUSK", "score": 1},
-    "NIGHT": {"fact": "time:NIGHT", "score": 1},
-    "CLEAR_DAY": {"fact": "weather:CLEAR_DAY", "score": 2},
-    "CLEAR_NIGHT": {"fact": "weather:CLEAR_NIGHT", "score": 2},
-    "CLOUD": {"fact": "weather:CLOUD", "score": 2},
-    "RAIN": {"fact": "weather:RAIN", "score": 3},
-    "HEAT": {"fact": "weather:HEAT", "score": 3},
-    "COOLING": {"fact": "weather:COOLING", "score": 3},
-    "UPCOMING": {"fact": "course:UPCOMING", "score": 3},
-    "BREAK": {"fact": "course:BREAK", "score": 3},
-    "ONGOING": {"fact": "course:ONGOING", "score": 3},
-    "ENDED": {"fact": "course:ENDED", "score": 2},
-    "NO_CLASS": {"fact": "course:NO_CLASS", "score": 2},
-    "SUNRISE": {"fact": "solar:SUNRISE", "score": 3},
-    "SUNSET": {"fact": "solar:SUNSET", "score": 3},
-    "CLASS_DAY": {"fact": "day:CLASS_DAY", "score": 2}
+    "ENGLISH_SENTENCE": {
+      "label": "英语句子",
+      "weight": 1,
+      "english": true
+    },
+    "POETRY": {
+      "label": "原创诗句",
+      "weight": 1
+    },
+    "FUN": {
+      "label": "中文趣味",
+      "weight": 1
+    },
+    "INTERACTION": {
+      "label": "互动语句",
+      "weight": 1
+    },
+    "NEWS": {
+      "label": "今日新闻",
+      "weight": 1
+    }
   }
 }

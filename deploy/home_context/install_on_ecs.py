@@ -12,7 +12,6 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 
 APP = Path("/opt/class-tools/home-context")
@@ -45,10 +44,6 @@ def http(path, secure=False):
                                     "-w", "\n%{http_code}", *args))
     raw, status = data.rsplit(b"\n", 1)
     return int(status), json.loads(raw)
-
-
-def publication_day(stamp):
-    return stamp.astimezone(ZoneInfo("Asia/Shanghai")).date()
 
 
 def dates(raw):
@@ -107,7 +102,6 @@ def install(bundle):
         APP / "home_context_app.py": bundle["home_context_app.py"],
         APP / "task_ai_app.py": bundle["task_ai_app.py"],
         APP / "home_regions.tsv": bundle["home_regions.tsv"],
-        APP / "rotation_defaults.json": bundle["rotation_defaults.json"],
         APP / "card_channel.json": bundle["card_channel.json"],
         UNIT_DIR / UNIT: bundle[UNIT],
         UNIT_DIR / DAILY: bundle[DAILY],
@@ -133,25 +127,10 @@ def install(bundle):
     live = {unit: state("is-active", unit) for unit in (UNIT, TIMER)}
     enabled = {unit: state("is-enabled", unit) for unit in (UNIT, TIMER)}
     touched = []
-    seed = bundle.get("content.json")
-    stamp = dates(seed) if seed else None
-    path = STATE / "content.json"
-    original = dates(path.read_bytes()) if path.is_file() else None
-    if stamp and (not original or original[0] < stamp[0]):
-        files[path] = seed
-        if path.is_file():
-            copy = backup / path.name
-            shutil.copy2(path, copy)
-            saved[path] = copy
     try:
         for target, raw in files.items():
             write(target, raw)
             touched.append(target)
-        if stamp and path in files:
-            marker = STATE / ("attempt-" + publication_day(stamp[0]).isoformat())
-            if not marker.exists():
-                write(marker, b"reviewed\n", 0o640)
-                touched.append(marker)
         command("systemctl", "daemon-reload")
         command("systemd-analyze", "verify", str(UNIT_DIR / UNIT), str(UNIT_DIR / DAILY), str(UNIT_DIR / TIMER))
         command("systemctl", "restart", UNIT)
@@ -174,7 +153,7 @@ def install(bundle):
         if content_status != 200 or not dates(json.dumps(content)) or not content.get("rotation", {}).get("revision"):
             raise RuntimeError("Unexpected public content response")
         status, channel = http(PATHS[0] + "?view=channel", secure=True)
-        if status != 200 or not dates(json.dumps(channel)) or not channel.get("card", {}).get("revision"):
+        if status != 200 or not dates(json.dumps(channel)) or channel.get("card", {}).get("source") != "server-batch-v2":
             raise RuntimeError("Unexpected card channel response")
         if not ((weather_status == 200 and weather.get("regionId") == "minhou") or
                 (weather_status == 503 and weather.get("error") == "unavailable")):
@@ -199,10 +178,10 @@ def install(bundle):
         if any(path in touched for path in CONFIGS):
             command("systemctl", "reload", "caddy", check=False)
         raise
-    finally:
-        if path in files and path in saved:
-            saved[path].unlink(missing_ok=True)
-    command("systemctl", "start", DAILY, check=False)
+    generation = command("systemctl", "start", DAILY, check=False)
+    status, current = http(PATHS[0] + "?view=channel", secure=True)
+    count = len(current.get("card", {}).get("items", []))
+    print(f"MINHOU_BATCH generation={generation.returncode} status={status} items={count}")
     print(f"HOME_CONTEXT_OK content={content_status} entries={len(content['entries'])} weather={weather_status}")
     print("Backup:", backup)
     command("systemctl", "list-timers", TIMER, "--no-pager")

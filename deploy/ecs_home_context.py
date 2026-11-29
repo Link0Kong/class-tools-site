@@ -31,19 +31,16 @@ def remote(script, label, timeout, compress=False):
     return output
 
 
-def payload(regions, seed):
+def payload(regions):
     paths = {
         "home_context_app.py": DEPLOY / "home_context_app.py",
         "task_ai_app.py": DEPLOY / "task_ai_app.py",
         "home_regions.tsv": regions,
-        "rotation_defaults.json": APP / "rotation_defaults.json",
         "card_channel.json": APP / "card_channel.json",
     }
     for name in ("api.service", "daily.service", "daily.timer"):
         unit = "class-tools-home-context-" + name
         paths[unit] = APP / unit
-    if seed:
-        paths["content.json"] = seed
     content = {name: base64.b64encode(path.read_bytes()).decode("ascii") for name, path in paths.items()}
     return gzip.compress(json.dumps(content, separators=(",", ":")).encode("ascii"), mtime=0)
 
@@ -51,7 +48,6 @@ def payload(regions, seed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--regions", type=Path, default=REGIONS)
-    parser.add_argument("--reviewed-batch", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-bundle", action="store_true")
     mode.add_argument("--english-typography", choices=ENGLISH_TYPOGRAPHY)
@@ -71,7 +67,7 @@ def main():
                   f"{installer}\nHOME_CONTEXT_INSTALL\n")
         print(remote(script, "home-context-card-channel", 30, compress=True) or "")
         return 0
-    archive = payload(args.regions, args.reviewed_batch)
+    archive = payload(args.regions)
     digest = hashlib.sha256(archive).hexdigest()
     encoded = base64.b64encode(archive).decode("ascii")
     parts = [encoded[i:i + PART_SIZE] for i in range(0, len(encoded), PART_SIZE)]
