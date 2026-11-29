@@ -1,10 +1,10 @@
 {
-  "versionCode": 194,
-  "versionName": "1.0.1-beta108",
-  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta108-vc194.apk",
-  "notes": "顶部卡片每半小时更新主句，按天气、日出日落和课程情境选句，新增诗词、英语名言、互动语句和近期新闻。",
+  "versionCode": 195,
+  "versionName": "1.0.1-beta109",
+  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta109-vc195.apk",
+  "notes": "顶部卡片从服务端频道同步混合文案。下拉刷新优先换成近期没看过的句子，并轮换类型。",
   "force": false,
   "channel": "beta",
-  "sha256": "a5f3a9c3d97f057ff4e144d1274d8428d3c3993f150758d8601d74f9030eb2de",
+  "sha256": "1538df408632b96bdf299f72bc7128d645ad51595325d23ed8aeea1755988801",
   "sizeBytes": 7402282
 }
