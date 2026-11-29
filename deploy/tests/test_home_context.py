@@ -133,6 +133,52 @@ def test_news_is_only_from_today_and_never_reused_in_the_next_batch(tmp_path, mo
     assert set(item["id"] for item in first["card"]["items"]).isdisjoint(item["id"] for item in renewed["card"]["items"])
 
 
+def test_prepared_slot_is_available_at_rollover_and_adds_only_fresh_news(tmp_path, monkeypatch):
+    path = tmp_path / app.BATCH_FILE
+    next_slot = NOW + timedelta(minutes=30)
+    available = []
+    monkeypatch.setattr(app, "feed_headlines", lambda *_: available)
+    assert app.generate_batch(path, DEFAULTS, lambda: NOW, lambda: minhou(NOW), fake_model([])) == "published"
+    preparation = next_slot - timedelta(minutes=8)
+    calls = []
+    assert app.generate_batch(path, DEFAULTS, lambda: preparation, lambda: minhou(preparation),
+                              fake_model(calls, prefix="下一批")) == "prepared next batch"
+    assert all(app.parse_time(call["context"]["localTime"]) == next_slot for call in calls)
+    current = app.batch_content(path, next_slot - timedelta(seconds=1), DEFAULTS, "channel")
+    rollover = app.batch_content(path, next_slot, DEFAULTS, "channel")
+    assert len(current["card"]["items"]) == len(rollover["card"]["items"]) == 36
+    assert set(row["id"] for row in current["card"]["items"]).isdisjoint(row["id"] for row in rollover["card"]["items"])
+    assert app.batch_content(path, next_slot, DEFAULTS, "library")["cardDeployment"]["ready"]
+    assert app.parse_time(rollover["generatedAt"]) == next_slot
+
+    def unexpected(*_):
+        pytest.fail("Preparing the next batch must avoid generation and weather requests at rollover")
+
+    available.extend(app.headline("国家统计局", f"第{i}份新的统计报告", f"https://www.stats.gov.cn/news/{i}",
+                                  next_slot + timedelta(minutes=i)) for i in range(1, 4))
+    available.append(app.headline("国家统计局", "换批前的统计报告", "https://www.stats.gov.cn/news/past", NOW))
+    assert app.generate_batch(path, DEFAULTS, lambda: next_slot, unexpected, unexpected) == "published"
+    later = next_slot + timedelta(minutes=4)
+    assert app.generate_batch(path, DEFAULTS, lambda: later, unexpected, unexpected) == "updated current news"
+    refreshed = app.batch_content(path, later, DEFAULTS, "channel")
+    assert Counter(row["group"] for row in refreshed["card"]["items"]) == Counter(app.batch_quota(3))
+    assert {row["text"] for row in refreshed["card"]["items"] if row["group"] == "NEWS"} == {
+        item["text"] for item in available[:3]}
+    assert app.batch_content(path, later + timedelta(minutes=26), DEFAULTS, "channel")["card"]["items"] == []
+
+
+def test_incomplete_queued_weather_does_not_replace_the_active_slot(tmp_path, monkeypatch):
+    path = tmp_path / app.BATCH_FILE
+    monkeypatch.setattr(app, "fresh_news", lambda *_: [])
+    assert app.generate_batch(path, DEFAULTS, lambda: NOW, lambda: minhou(NOW), fake_model([])) == "published"
+    preparation = NOW + timedelta(minutes=22)
+    with pytest.raises(ValueError, match="weather_too_old_for_next_slot"):
+        app.generate_batch(path, DEFAULTS, lambda: preparation,
+                           lambda: minhou(preparation - timedelta(minutes=33)), fake_model([]))
+    assert len(app.batch_content(path, preparation, DEFAULTS, "channel")["card"]["items"]) == 36
+    assert app.batch_content(path, NOW + timedelta(minutes=30), DEFAULTS, "channel")["card"]["items"] == []
+
+
 def test_sourced_english_is_exact_and_only_chinese_fun_or_interactions_go_to_the_model(tmp_path, monkeypatch):
     pages = {
         "https://english.invalid/book": "".join(f"<p>A gentle wind whispers softly through the {word} garden.</p>"
@@ -295,3 +341,23 @@ def test_weather_timestamp_regions_dedup_and_astronomy(tmp_path):
         finally:
             server.shutdown()
             worker.join()
+
+
+def test_weather_failure_retries_quickly_and_keeps_the_latest_valid_observation():
+    def response(stamp):
+        return {"validTime": stamp.isoformat(), "condition": {"code": "102", "text": "少云"}}
+
+    def fetch(_):
+        value = next(responses)
+        if value is None:
+            raise OSError("temporary upstream error")
+        return value
+
+    responses = iter([response(NOW + timedelta(minutes=1)), response(NOW), None,
+                      response(NOW + timedelta(minutes=15))])
+    weather = app.WeatherAdapter(app.read_regions(None), fetch)
+    assert weather.get("minhou", NOW) is None
+    assert weather.get("minhou", NOW + timedelta(seconds=30)) is None
+    assert weather.get("minhou", NOW + timedelta(minutes=1))["validTime"] == NOW.isoformat()
+    assert weather.get("minhou", NOW + timedelta(minutes=16))["validTime"] == NOW.isoformat()
+    assert weather.get("minhou", NOW + timedelta(minutes=17))["validTime"] == (NOW + timedelta(minutes=15)).isoformat()

@@ -34,6 +34,7 @@ NEWS_TITLE_LIMIT = 36
 BATCH_SOURCE = "minhou-server-v1"
 CHANNEL_SOURCE = "server-batch-v2"
 BATCH_FILE = "minhou_batch.json"
+PREPARED_BATCH_FILE = "minhou_prepared.json"
 BATCH_SCHEMA = 6
 BATCH_QUOTAS = {"ENGLISH_SENTENCE": 1, "ENGLISH_QUOTE": 2, "POETRY": 2, "FUN": 3, "INTERACTION": 1, "NEWS": 1}
 BATCH_LABELS = {"ENGLISH_SENTENCE": "英语句子", "ENGLISH_QUOTE": "英语名言", "POETRY": "中文诗词",
@@ -64,6 +65,8 @@ POEMS_SOURCES = (
 )
 FRESHNESS = timedelta(minutes=45)
 WEATHER_INTERVAL = timedelta(minutes=15)
+WEATHER_RETRY = timedelta(minutes=1)
+PREPARATION_LEAD = timedelta(minutes=8)
 ENGLISH_TYPOGRAPHY = ("large", "extraLarge")
 
 # Asia/Shanghai has used UTC+8 since 1991. The fallback keeps the Windows review
@@ -361,11 +364,8 @@ def stored_batch(path):
     return {}
 
 
-def active_batch(previous, now, policy):
-    start, end = batch_window(now, policy["periodMinutes"])
-    # A batch may have been generated a few seconds after the slot opened.
-    generated = parse_time(previous.get("generatedAt"))
-    if (previous.get("schema") != BATCH_SCHEMA or generated is None or not start <= generated <= now
+def complete_batch(previous, start, end):
+    if (previous.get("schema") != BATCH_SCHEMA
             or parse_time(previous.get("slotStart")) != start or parse_time(previous.get("expiresAt")) != end):
         return {}
     rows = previous.get("entries")
@@ -378,6 +378,26 @@ def active_batch(previous, now, policy):
             or any(names_weather_location(row.get(field)) for row in rows for field in ("text", "summary", "translation"))):
         return {}
     return previous
+
+
+def active_batch(previous, now, policy):
+    start, end = batch_window(now, policy["periodMinutes"])
+    generated = parse_time(previous.get("generatedAt"))
+    return complete_batch(previous, start, end) if generated and start <= generated <= now else {}
+
+
+def prepared_batch(path, start, end):
+    candidate = stored_batch(path)
+    prepared_at = parse_time(candidate.get("generatedAt"))
+    context = candidate.get("context")
+    if (prepared_at is None or not start - PREPARATION_LEAD <= prepared_at < start
+            or not isinstance(context, dict) or context.get("regionId") != "minhou"
+            or parse_time(context.get("localTime")) != start or not valid_weather(context, start)):
+        return {}
+    candidate = complete_batch(candidate, start, end)
+    if not candidate or any(row["kind"] == "NEWS" for row in candidate["entries"]):
+        return {}
+    return dict(candidate, generatedAt=start.isoformat())
 
 
 def digest(value):
@@ -443,6 +463,8 @@ def batch_content(path, now, defaults, view):
     policy = card_policy(defaults, path)
     start, end = batch_window(now, policy["periodMinutes"])
     batch = active_batch(stored_batch(path), now, policy)
+    if not batch:
+        batch = prepared_batch(path.with_name(PREPARED_BATCH_FILE), start, end)
     context = batch.get("context")
     generated = batch.get("generatedAt", start.isoformat())
     label = start.astimezone(SHANGHAI).strftime("%m-%d %H:%M 批次")
@@ -568,43 +590,92 @@ def approved_candidates(context, previous_rows, send, requested):
     return [row for i, row in enumerate(candidates, 1) if i in accepted]
 
 
-def generate_batch(path, defaults, clock, read_weather, send):
-    now = clock()
-    policy = card_policy(defaults, path)
-    previous = stored_batch(path)
-    if active_batch(previous, now, policy):
-        return "already_published"
-    start, end = batch_window(now, policy["periodMinutes"])
-    weather = read_weather()
-    now = clock()
+def batch_context(weather, now, slot_time):
     if not weather or weather.get("regionId") != "minhou" or not valid_weather(weather, now):
         raise ValueError("minhou_weather_unavailable")
-    local = now.astimezone(SHANGHAI)
+    local = slot_time.astimezone(SHANGHAI)
     hours = local.hour
     part = "清晨" if 5 <= hours < 9 else "白天" if 9 <= hours < 17 else "傍晚" if 17 <= hours < 20 else "夜间"
-    context = {"regionId": "minhou", "location": "福建省福州市闽侯县", "localTime": local.isoformat(),
-               "timeZone": "Asia/Shanghai", "timeOfDay": part, "validTime": weather["validTime"], "conditionText": weather["conditionText"],
-               "conditionCode": weather["conditionCode"], "temperatureC": weather.get("temperatureC"),
-               "sunrise": weather.get("sunrise"), "sunset": weather.get("sunset")}
-    current_day = local.date().isoformat()
-    used_news = set(previous.get("newsIds", [])) if previous.get("newsDay") == current_day else set()
-    headlines = fresh_news(now, start, used_news)
-    limits = batch_quota(len(headlines))
-    collected = sourced_phrases(start, previous.get("entries", []), limits)
+    same_day = now.astimezone(SHANGHAI).date() == local.date()
+    return {"regionId": "minhou", "location": "福建省福州市闽侯县", "localTime": local.isoformat(),
+            "timeZone": "Asia/Shanghai", "timeOfDay": part, "validTime": weather["validTime"], "conditionText": weather["conditionText"],
+            "conditionCode": weather["conditionCode"], "temperatureC": weather.get("temperatureC"),
+            "sunrise": weather.get("sunrise") if same_day else None, "sunset": weather.get("sunset") if same_day else None}
+
+
+def assemble_phrases(start, context, previous, send, limits):
+    collected = sourced_phrases(start, previous, limits)
     counts = Counter(row["kind"] for row in collected)
     missing = [f"{kind} {counts[kind]}/{limits[kind]}" for kind in (*ENGLISH_GROUPS, "POETRY") if counts[kind] < limits[kind]]
     if missing:
         raise ValueError("unavailable_original_sources (" + ", ".join(missing) + ")")
     needs = {kind: limits[kind] - counts[kind] for kind in GENERATED_KINDS}
-    entries = original_phrases(context, previous.get("entries", []) + collected, send, needs)
+    return original_phrases(context, previous + collected, send, needs) + collected
+
+
+def batch_state(start, end, ready, context, entries):
+    return {"source": BATCH_SOURCE, "schema": BATCH_SCHEMA, "slotStart": start.isoformat(),
+            "generatedAt": ready.isoformat(), "expiresAt": end.isoformat(), "context": context, "entries": entries}
+
+
+def generate_batch(path, defaults, clock, read_weather, send):
+    now = clock()
+    policy = card_policy(defaults, path)
+    previous = stored_batch(path)
+    prior_entries = previous.get("entries", [])
+    start, end = batch_window(now, policy["periodMinutes"])
+    active = active_batch(previous, now, policy)
+    queued_path = path.with_name(PREPARED_BATCH_FILE)
+    queued = prepared_batch(queued_path, start, end) if not active else {}
+    if (active or (not queued and end - now <= timedelta(minutes=3))) and end - now <= PREPARATION_LEAD:
+        next_start, next_end = batch_window(end, policy["periodMinutes"])
+        if not prepared_batch(queued_path, next_start, next_end):
+            weather = read_weather()
+            context = batch_context(weather, clock(), next_start)
+            if not valid_weather(context, next_start):
+                raise ValueError("minhou_weather_too_old_for_next_slot")
+            next_entries = assemble_phrases(next_start, context, prior_entries, send, batch_quota(0))
+            ready = clock()
+            if not ready < next_start:
+                raise ValueError("preparation_window_elapsed")
+            atomic_write(queued_path, batch_state(next_start, next_end, ready, context, next_entries))
+            return "prepared next batch"
+
+    snapshot = active or queued
+    current_day = start.astimezone(SHANGHAI).date().isoformat()
+    used_news = set(previous.get("newsIds", [])) if previous.get("newsDay") == current_day else set()
+    headlines = [row for row in snapshot.get("entries", []) if row["kind"] == "NEWS"]
+    if len(headlines) >= FULL_BATCH_NEWS:
+        return "already_published"
+    if snapshot:
+        context = snapshot["context"]
+    else:
+        weather = read_weather()
+        now = clock()
+        context = batch_context(weather, now, now)
+    latest = fresh_news(now, start, used_news | {row["id"] for row in headlines})
+    if active and not latest:
+        return "already_published"
+    headlines = sorted(headlines + latest, key=lambda row: parse_time(row["publishedAt"]), reverse=True)[:FULL_BATCH_NEWS]
+    limits = batch_quota(len(headlines))
+    if snapshot:
+        counts = Counter()
+        entries = []
+        for row in snapshot["entries"]:
+            kind = row["kind"]
+            if kind != "NEWS" and counts[kind] < limits[kind]:
+                counts[kind] += 1
+                entries.append(row)
+    else:
+        entries = assemble_phrases(start, context, prior_entries, send, limits)
     ready = clock()
-    if not start <= ready < end or not valid_weather(weather, ready):
+    if not start <= ready < end or (not snapshot and not valid_weather(context, ready)):
         raise ValueError("batch_slot_or_weather_elapsed")
     used_news.update(row["id"] for row in headlines)
-    atomic_write(path, {"source": BATCH_SOURCE, "schema": BATCH_SCHEMA, "slotStart": start.isoformat(), "generatedAt": ready.isoformat(),
-                        "expiresAt": end.isoformat(), "context": context, "entries": entries + collected + headlines,
-                        "newsDay": current_day, "newsIds": sorted(used_news)})
-    return "published"
+    published_at = parse_time(snapshot["generatedAt"]) if snapshot else ready
+    value = batch_state(start, end, published_at, context, entries + headlines)
+    atomic_write(path, dict(value, newsDay=current_day, newsIds=sorted(used_news)))
+    return "updated current news" if active else "published"
 
 
 def read_regions(path):
@@ -653,6 +724,7 @@ class WeatherAdapter:
         self.regions = regions
         self.fetch = fetch
         self.attempts = {}
+        self.observations = {}
         self.sun = {}
         self.locks = defaultdict(Lock)
         self.slots = BoundedSemaphore(4)
@@ -661,19 +733,22 @@ class WeatherAdapter:
         if self.fetch is None:
             return None
         with self.locks[region]:
-            attempted, old = self.attempts.get(region, (None, None))
-            if attempted is not None and timedelta(0) <= now - attempted < WEATHER_INTERVAL:
+            attempted, interval = self.attempts.get(region, (None, WEATHER_RETRY))
+            old = self.observations.get(region)
+            if attempted is not None and timedelta(0) <= now - attempted < interval:
                 return old if valid_weather(old, now) else None
             if not self.slots.acquire(blocking=False):
-                return None
+                return old if valid_weather(old, now) else None
             try:
                 value = self.read(region, now, old)
             except (OSError, ValueError, TypeError, KeyError, HTTPException, RecursionError):
                 value = None
             finally:
                 self.slots.release()
-            self.attempts[region] = (now, value)
-            return value
+            self.attempts[region] = (now, WEATHER_INTERVAL if value else WEATHER_RETRY)
+            if value:
+                self.observations[region] = value
+            return value or (old if valid_weather(old, now) else None)
 
     def read(self, region, now, old):
         lat, lon = self.regions[region]
