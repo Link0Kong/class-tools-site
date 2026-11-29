@@ -3,7 +3,6 @@
   "pollSeconds": 60,
   "recentHours": 168,
   "contextSlack": 3,
-  "toneWeight": 1,
   "hiddenCredits": ["班级工具站"],
   "show": {
     "phrase": true,

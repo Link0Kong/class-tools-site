@@ -35,10 +35,9 @@ LINES = (
 
 
 def generated_entries():
-    return [{"text": text, "topic": topic, "tone": tone, "sourceId": topic.lower()}
+    return [{"text": text, "topic": topic, "sourceId": topic.lower()}
             for topic, offset in (("EVERYDAY", 0), ("STUDY", 6))
-            for i, text in enumerate(LINES[offset:offset + 6])
-            for tone in (app.TONES[i // 2],)]
+            for text in LINES[offset:offset + 6]]
 
 
 def sender(calls, entries=None):
@@ -194,7 +193,7 @@ def test_headline_feed_uses_current_original_source_only(monkeypatch):
         "Headline & release", "NEWS", "NASA", "https://www.nasa.gov/news/item/")
 
 
-def test_english_headlines_publish_only_with_translation(tmp_path):
+def test_news_uses_short_chinese_headlines_and_keeps_original_source(tmp_path):
     defaults = Path(app.__file__).with_name("home_context") / "rotation_defaults.json"
     row = app.headline("NASA", "A new view of the Moon", "https://nasa.gov/science/moon", NOW)
     state = tmp_path / "news.json"
@@ -207,14 +206,26 @@ def test_english_headlines_publish_only_with_translation(tmp_path):
         return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(
             {row["id"]: "从新的角度看月球"})}}]}
 
-    app.translate_news([row], [], send)
-    unchanged = {key: item for key, item in row.items() if key != "translation"}
-    app.translate_news([unchanged], [row], None)
+    app.summarize_news([row], [], send)
+    unchanged = {key: item for key, item in row.items() if key != "summary"}
+    app.summarize_news([unchanged], [row], None)
     assert unchanged == row
     app.atomic_write(state, [row])
     item = next(item for item in app.public_card(batch, NOW, defaults)["card"]["items"] if item["group"] == "NEWS")
-    assert (item["text"], item["caption"], item["credit"], item["url"]) == (
-        row["text"], "从新的角度看月球", "NASA", row["sourceUrl"])
+    assert (item["text"], item.get("caption"), item["credit"], item["url"]) == (
+        "从新的角度看月球", None, "NASA", row["sourceUrl"])
+    library = app.public_content(batch, NOW, defaults, library=True)
+    news = next(entry for entry in library["rotation"]["entries"] if entry["id"] == row["id"])
+    assert news["inCurrentBatch"] and news["contentBatch"].startswith("新闻批次")
+    assert news["text"] == row["text"] and news["summary"] == item["text"]
+    assert library["cardDeployment"]["revision"] == app.public_card(batch, NOW, defaults)["card"]["revision"]
+
+    policy = app.card_policy(defaults, batch)
+    policy["groups"]["NEWS"]["weight"] = 0
+    app.atomic_write(tmp_path / "card_channel.json", policy)
+    paused = app.public_content(batch, NOW, defaults, library=True)
+    news = next(entry for entry in paused["rotation"]["entries"] if entry["id"] == row["id"])
+    assert not news["inCurrentBatch"]
 
 
 def test_original_generation_needs_review_and_is_replaced_at_midnight(tmp_path):
@@ -224,7 +235,7 @@ def test_original_generation_needs_review_and_is_replaced_at_midnight(tmp_path):
         assert url == app.DEEPSEEK_URL
         calls.append(body)
         data = ({"accepted": [1, 2, 3, 4]} if body.get("safety_check") else {"entries": [
-            {"text": line, "kind": kind, "topic": "GENERAL", "tone": "GENTLE"}
+            {"text": line, "kind": kind, "topic": "GENERAL"}
             for line, kind in zip(LINES[:4], ["FUN", "FUN", "INTERACTION", "INTERACTION"])
         ]})
         return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(data)}}]}

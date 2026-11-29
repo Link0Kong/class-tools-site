@@ -23,9 +23,9 @@ python -B web/deploy/home_context_app.py generate --state-dir android-class-tool
 
 ## 卡片热更
 
-Android 与鸿蒙使用 `GET /home-context/content/v1?view=channel`。服务端默认半小时换批。客户端仅在下拉刷新或重新进入首页时选句，停留首页时保持当前主句。未展示过的主句优先，候选用完后从最早展示的主句开始复用。同一主句跨类型共用一个去重标识。新批次原子替换同一份缓存，历史只存去重标识和展示时间。
+Android 与鸿蒙使用 `GET /home-context/content/v1?view=channel`。服务端默认半小时换批。客户端仅在下拉刷新或重新进入首页时选句，停留首页时保持当前主句。从符合英语开关和本地情境条件的全部主句中随机选取。未展示过的主句优先，候选用完后从最早展示的主句开始复用。同一主句跨类型共用一个去重标识。新批次原子替换同一份缓存，历史只存去重标识和展示时间。
 
-服务端默认配置位于 [card_channel.json](card_channel.json)。`periodMinutes` 控制换批，`pollSeconds` 控制有效批次的请求间隔，`show` 控制显示区块，`groups` 管理类型与权重，`contexts` 和 `contextSlack` 管理情境匹配。类型权重为 0 时停播。可增加符合当前渲染协议的类型，控制台会读取新增类型。天气、日出日落、时段、当天课表和当前课次由设备提供本地匹配依据。
+服务端默认配置位于 [card_channel.json](card_channel.json)。`periodMinutes` 控制换批，`pollSeconds` 控制有效批次的请求间隔，`show` 控制显示区块，`groups` 管理类型，`contexts` 管理情境匹配。类型权重为 0 时停播，正值允许加入设备的随机候选。可增加符合当前渲染协议的类型，控制台会读取新增类型。天气、日出日落、时段、当天课表和当前课次由设备提供本地匹配依据。
 
 用 `hiddenCredits` 隐藏指定的来源小字，默认隐藏「班级工具站」。编辑完整配置后，在 web 仓发布到 ECS。命令校验并回读新配置，出现错误时恢复上一份。修改配置无需重新构建客户端或重启服务。
 
@@ -33,7 +33,7 @@ Android 与鸿蒙使用 `GET /home-context/content/v1?view=channel`。服务端�
 python -B deploy/ecs_home_context.py --card-channel deploy/home_context/card_channel.json
 ~~~
 
-文案包括英语句子、英语名言、中文诗词、中文趣味、互动语句和近期新闻。英语主句和英文新闻标题下方显示中文译文，诗词标注作者和篇名。人工文案与新闻显示来源，有链接时可打开原文。新闻使用中国科学院科研动态及国家统计局、NASA 订阅的近三日原始标题，英文标题有有效译文后进入轮播。AI 文案审核通过后进入轮播。字号由 `englishTypography` 独立控制，支持 `large` 和 `extraLarge`。
+文案包括英语句子、英语名言、中文诗词、中文趣味、互动语句和近期新闻。英语主句下方显示中文译文，诗词标注作者和篇名。人工文案与新闻显示来源，有链接时可打开原文。新闻使用中国科学院科研动态及国家统计局、NASA 订阅的近三日原始标题。卡片使用最多 36 字的简明中文标题，可打开原始报道。AI 文案审核通过后进入轮播。字号由 `englishTypography` 独立控制，支持 `large` 和 `extraLarge`。
 
 修改字号只更新 ECS 状态目录中的 `presentation.json`，每日文案生成保留此文件，无需重新打包、重启服务或重新配置客户端。在 web 仓运行以下命令切到更大字号，切回时将最后一个参数改为 `large`。命令回读正式 HTTPS 接口，回读失败时恢复原文件。
 
@@ -43,7 +43,7 @@ python -B deploy/ecs_home_context.py --english-typography extraLarge
 
 ## 接口和部署模板
 
-电脑服务控制台通过 `GET /home-context/content/v1?view=library` 读取完整有效句库。添加、编辑、删除经 ECS 云助手执行，沿用现有 ECS 运维权限。保存时校验读取版本。新闻编辑仅在原新闻仍有效时生效。无查询参数的原有接口保留兼容返回。
+电脑服务控制台通过 `GET /home-context/content/v1?view=library` 读取完整有效句库，逐条显示内容批次和当前设备投放状态。投放状态以同一份服务端频道为准。添加、编辑、删除经 ECS 云助手执行，沿用现有 ECS 运维权限。保存时校验读取版本。新闻编辑仅在原新闻仍有效时生效。无查询参数的原有接口保留兼容返回。
 
 - 频道响应包含 `generatedAt`、`expiresAt` 和 `card`。`card.items` 包含去重标识、类型、文本、出处以及匹配条件。原有 `view=period` 和管理接口继续提供兼容响应。
 - `GET /home-context/weather/v1?region=minhou` 读取指定地区的和风实时天气。地区 ID 使用 Android 内置地名表，`minhou` 固定查询北纬 26.15°、东经 119.15°。响应包含地区、有效时间、现象、温度、可用日出日落与归因。来源缺失或失效返回 503。
