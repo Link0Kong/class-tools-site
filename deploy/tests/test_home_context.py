@@ -47,7 +47,7 @@ def fake_model(records, prefix="", reviewed=True):
         records.append(message)
         if payload.get("safety_check"):
             assert "response_format" not in payload
-            result = {"accepted": list(range(1, 33)) if reviewed else [1, 2]}
+            result = {"accepted": [row["number"] for row in message["entries"]] if reviewed else [1, 2]}
         elif "context" in message:
             assert not {"regionId", "location"} & message["context"].keys()
             result = {"entries": [
@@ -163,6 +163,24 @@ def test_sourced_english_is_exact_and_only_chinese_fun_or_interactions_go_to_the
     assert len([row for row in rows if row.get("generated")]) == 15
     assert all(row["kind"] in {"FUN", "INTERACTION"} for row in rows if row.get("generated"))
     assert any(row["kind"] == "FUN" and not row.get("generated") and row["sourceUrl"] for row in rows)
+
+
+def test_second_generation_fills_only_the_missing_category():
+    calls = []
+    def send(url, payload, **kwargs):
+        message = json.loads(payload["messages"][1]["content"])
+        if payload.get("safety_check"):
+            result = {"accepted": [row["number"] for row in message["entries"]
+                                   if row["kind"] == "FUN" or len(calls) > 1]}
+        else:
+            calls.append(list(message["requested"]))
+            result = {"entries": [{"kind": kind, "text": f"测试句子写给小雨的日常观察第{i}条。"}
+                                   for offset, kind in enumerate(message["requested"])
+                                   for i in range(20 * offset, 20 * offset + 7)]}
+        return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}]}
+    rows = app.original_phrases({"timeOfDay": "夜间", "conditionText": "小雨"}, [], send, {"FUN": 3, "INTERACTION": 1})
+    assert calls == [["FUN", "INTERACTION"], ["INTERACTION"]]
+    assert Counter(row["kind"] for row in rows) == {"FUN": 3, "INTERACTION": 1}
 
 
 def test_model_retries_empty_json_and_accepts_a_fenced_review():

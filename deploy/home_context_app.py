@@ -501,15 +501,32 @@ def batch_content(path, now, defaults, view):
 
 
 def original_phrases(context, previous_rows, send, needs):
-    if not any(needs.values()):
-        return []
+    remaining = dict(needs)
+    selected = []
+    for _ in range(2):
+        if not any(remaining.values()):
+            return selected
+        requested = {kind: max(6, count * 2) for kind, count in remaining.items() if count > 0}
+        for row in approved_candidates(context, previous_rows + selected, send, requested):
+            kind = row["kind"]
+            if remaining[kind] > 0:
+                selected.append(row)
+                remaining[kind] -= 1
+    if any(remaining.values()):
+        missing = ", ".join(f"{kind}={count}" for kind, count in remaining.items() if count)
+        raise ValueError(f"incomplete_reviewed_batch (missing {missing})")
+    return selected
+
+
+def approved_candidates(context, previous_rows, send, requested):
     prompt = (
         "为班级工具站写一整批互不重复的短句。时间和天气只当作创作背景，文案像自然的生活短句，"
         "不要点名地点、地区、拼音、学校或地域特色。兼顾适合这个时段和天气的阅读、休息、"
         "日常观察等不同主题，允许环境信息隐含。避免把文案写成天气播报或报时。"
         "禁止臆造天气、预报、课表、新闻、活动、具体人的情况，不要换几个字复用过去的句子。"
-        "写 22 条有意思的生活短句（FUN）、10 条适合独立阅读的互动问题（INTERACTION），均用简体中文。"
-        "只输出这两个类别，不要引用或冒用诗人、名人、作品。"
+        "FUN 是有意思的生活短句，INTERACTION 是适合独立阅读的互动问题。"
+        "按 requested 指定的类别和数量给出候选，只输出指定的类别，均用简体中文。"
+        "不要引用或冒用诗人、名人、作品。"
         "每句从不同的小事切入。尽量不直接报具体钟点和气温。需要提气温时使用实况的摄氏温度"
         "或四舍五入值。别凭空写可见的星星、月亮、云量、风力或白气，不把想象描述成当前实况。"
         "中文主句 8 至 46 字。不要输出英文、翻译、诗词或新闻。"
@@ -518,16 +535,16 @@ def original_phrases(context, previous_rows, send, needs):
     weather_context = {key: context.get(key) for key in
                        ("localTime", "timeOfDay", "conditionText", "temperatureC", "sunrise", "sunset")}
     previous = [row["text"] for row in previous_rows if row.get("kind") in GENERATED_KINDS and not names_weather_location(row["text"])]
-    raw = model_json(send, prompt, {"context": weather_context, "previous": previous})["entries"]
+    raw = model_json(send, prompt, {"context": weather_context, "previous": previous, "requested": requested})["entries"]
     if not isinstance(raw, list):
         raise ValueError("invalid_batch")
     candidates = []
     seen = {normalized(text) for text in previous}
-    for row in raw[:36]:
+    for row in raw[:sum(requested.values()) + 4]:
         if not isinstance(row, dict):
             continue
         kind, text = (row.get(key) for key in ("kind", "text"))
-        if not isinstance(kind, str) or kind not in GENERATED_KINDS:
+        if not isinstance(kind, str) or kind not in requested:
             continue
         if (not single_line(text, 46) or len(text) < 8 or UNSUITABLE.search(text)
                 or names_weather_location(text) or len(re.findall(r"[\u3400-\u9fff]", text)) < 8):
@@ -548,13 +565,7 @@ def original_phrases(context, previous_rows, send, needs):
     if not isinstance(review, list) or not all(type(i) is int and 1 <= i <= len(candidates) for i in review):
         raise ValueError("invalid_batch_review")
     accepted = set(review)
-    groups = defaultdict(list)
-    for i, row in enumerate(candidates, 1):
-        if i in accepted:
-            groups[row["kind"]].append(row)
-    if any(len(groups[kind]) < count for kind, count in needs.items()):
-        raise ValueError(f"incomplete_reviewed_batch ({len(accepted)}/{len(candidates)} accepted)")
-    return [row for kind, count in needs.items() for row in groups[kind][:count]]
+    return [row for i, row in enumerate(candidates, 1) if i in accepted]
 
 
 def generate_batch(path, defaults, clock, read_weather, send):
