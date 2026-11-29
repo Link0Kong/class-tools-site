@@ -116,7 +116,7 @@ BEGIN
   END IF;
   IF p_snapshot IS NULL OR pg_column_size(p_snapshot) > 90000
     OR jsonb_typeof(p_snapshot) IS DISTINCT FROM 'object'
-    OR (p_snapshot - ARRAY['title','sub','config','blocks','foot','rec','proof']) <> '{}'::jsonb
+    OR (p_snapshot - ARRAY['title','sub','config','blocks','foot','rec','proof','taskSteps']) <> '{}'::jsonb
     OR jsonb_typeof(p_snapshot->'title') IS DISTINCT FROM 'string'
     OR length(p_snapshot->>'title') NOT BETWEEN 1 AND 500
     OR jsonb_typeof(p_snapshot->'config') IS DISTINCT FROM 'array'
@@ -125,6 +125,16 @@ BEGIN
   THEN RETURN jsonb_build_object('error', 'invalid'); END IF;
   IF jsonb_array_length(p_snapshot->'config') > 50 OR jsonb_array_length(p_snapshot->'blocks') > 350 THEN
     RETURN jsonb_build_object('error', 'invalid');
+  END IF;
+
+  IF p_snapshot ? 'taskSteps' THEN
+    IF jsonb_typeof(p_snapshot->'taskSteps') IS DISTINCT FROM 'array' THEN
+      RETURN jsonb_build_object('error', 'invalid');
+    END IF;
+    IF jsonb_array_length(p_snapshot->'taskSteps') > 50
+      OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_snapshot->'taskSteps') AS step(value)
+                 WHERE jsonb_typeof(value) <> 'string')
+    THEN RETURN jsonb_build_object('error', 'invalid'); END IF;
   END IF;
 
   FOR item IN SELECT value FROM jsonb_array_elements(p_snapshot->'blocks') LOOP

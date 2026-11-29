@@ -36,13 +36,13 @@ async function test() {
     assert.equal((await read(first.id)).snapshot.courses[0].name, '虚构课程');
     await assert.rejects(db.query('SELECT * FROM public.tt_share_snapshots'), /permission denied/);
     const generic = await query('SELECT public.result_share_create($1) AS value', [JSON.stringify({
-      title: '虚构分组', config: [], blocks: [{ label: '第一组', lines: ['测试甲'] }]
+      title: '虚构结果', config: [], taskSteps: ['测试步骤'], blocks: [{ label: '第一组', lines: ['测试甲'] }]
     })]);
     assert.ok(generic.id);
     assert.equal((await read(generic.id)).error, 'missing');
     await owner('9999000002');
     assert.deepEqual((await read(first.id)).snapshot, body);
-    assert.equal((await query('SELECT public.result_share_get($1) AS value', [generic.id])).snapshot.title, '虚构分组');
+    assert.deepEqual((await query('SELECT public.result_share_get($1) AS value', [generic.id])).snapshot.taskSteps, ['测试步骤']);
     assert.equal((await read('f'.repeat(32))).error, 'missing');
     await owner('');
     assert.equal((await read(first.id)).error, 'forbidden');
