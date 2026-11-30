@@ -34,7 +34,7 @@ def test_channel_contract_and_soft_composition(tmp_path):
     items = card["items"]
     counts = Counter(item["group"] for item in items)
     assert 20 <= len(items) <= 30 and len({item["id"] for item in items}) == len(items)
-    assert counts["FUN"] > counts["POETRY"] > counts["ENGLISH_SENTENCE"]
+    assert counts["FUN"] > counts["POETRY"] > 0
     assert len(app.json_bytes(response)) < app.MAX_BATCH_BYTES
     for item in items:
         assert re.fullmatch("card-[0-9a-f]{24}", item["id"])
@@ -46,7 +46,7 @@ def test_channel_contract_and_soft_composition(tmp_path):
     next_batch = app.batch_content(path, NOW + timedelta(minutes=30), DEFAULTS, "channel")
     old_ids = {item["text"]: item["id"] for item in items}
     assert next_batch["card"]["revision"] != card["revision"]
-    assert all(item["id"] == old_ids[item["text"]] for item in next_batch["card"]["items"] if item["text"] in old_ids)
+    assert {item["text"]: item["id"] for item in next_batch["card"]["items"]} == old_ids
 
 
 def test_24_hour_cross_midnight_filter_and_legacy_views(tmp_path):
@@ -87,12 +87,14 @@ def test_old_state_invalid_rows_and_missing_sources(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "fresh_news", lambda _: [])
     def unavailable():
         raise OSError("weather offline")
-    assert app.generate_batch(path, DEFAULTS, lambda: NOW, unavailable) == "ready"
-    before = app.stored_batch(path)
+    assert app.generate_batch(path, lambda: NOW, unavailable) == "sources_unchanged"
+    rotation = path.with_name(app.ROTATION_FILE)
+    assert not rotation.exists()
     card = app.batch_content(path, NOW, DEFAULTS, "channel")["card"]
     assert [item["text"] for item in card["items"]] == [good["text"]]
     bad = dict(good, sourceUrl="https://user:pass@example.com:444/x")
-    app.atomic_write(path, dict(before, entries=[None, bad, dict(good, text="🎵" * 91), good]))
+    before = app.stored_batch(rotation)
+    app.atomic_write(rotation, dict(before, entries=[None, bad, dict(good, text="🎵" * 91), good]))
     assert app.batch_content(path, NOW, DEFAULTS, "channel")["card"] == card
     assert app.single_line("🎵" * 90, 180) and not app.single_line("🎵" * 91, 180)
     assert not app.single_line("句子\x85", 180)
@@ -234,3 +236,96 @@ def test_weather_failure_retries_quickly_and_keeps_the_latest_valid_observation(
     assert weather.get("minhou", NOW + timedelta(minutes=1))["validTime"] == NOW.isoformat()
     assert weather.get("minhou", NOW + timedelta(minutes=16))["validTime"] == NOW.isoformat()
     assert weather.get("minhou", NOW + timedelta(minutes=17))["validTime"] == (NOW + timedelta(minutes=15)).isoformat()
+
+
+def test_rotation_cooldown_recovery_and_late_request(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from home_context_editorial import similar
+
+    path = tmp_path / app.BATCH_FILE
+    rotation = path.with_name(app.ROTATION_FILE)
+    midnight = NOW.astimezone(app.SHANGHAI).replace(hour=0)
+    duration = timedelta(minutes=app.WINDOW_MINUTES)
+    history = []
+    for index in range(8):
+        instant = midnight + duration * index
+        expected = app.batch_content(path, instant, DEFAULTS, "channel")
+        first = app.stored_batch(rotation)["entries"]
+        for prior_end, prior_rows in history:
+            if instant < prior_end + timedelta(hours=app.COOLDOWN_HOURS):
+                assert not any(similar(row, old, app.normalized) for row in first for old in prior_rows)
+        history.append((instant + duration, first))
+        assert len(expected["card"]["items"]) == app.WINDOW_TARGET
+        assert sum(item["group"] not in app.ENGLISH_GROUPS
+                   for item in expected["card"]["items"]) >= app.CHINESE_TARGET
+        if index == 0:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                responses = list(pool.map(
+                    lambda _: app.batch_content(path, instant + timedelta(minutes=30), DEFAULTS, "channel"),
+                    range(8),
+                ))
+            assert all(value == responses[0] for value in responses)
+            assert {item["id"] for item in responses[0]["card"]["items"]} == {
+                item["id"] for item in expected["card"]["items"]}
+    before = rotation.read_bytes()
+    with pytest.raises(ValueError, match="superseded"):
+        app.batch_content(path, midnight, DEFAULTS, "channel")
+    assert rotation.read_bytes() == before
+
+
+def test_migrates_published_state_and_preserves_withdrawal_history(tmp_path, monkeypatch):
+    path = tmp_path / app.BATCH_FILE
+    rotation = path.with_name(app.ROTATION_FILE)
+    before = NOW.astimezone(app.SHANGHAI).replace(hour=23, minute=30)
+    start, end = app.batch_window(before, 30)
+    current = next(row for row in app.catalog().values() if row["kind"] == "FUN")
+    draft = next(row for row in app.catalog().values() if row["kind"] == "POETRY")
+    app.atomic_write(path, dict(app.batch_state(start, end, before, None, [current]), schema=7))
+    app.atomic_write(path.with_name("minhou_prepared.json"),
+                     dict(app.batch_state(start, end, before, None, [draft]), schema=7))
+    after = end
+    catalog = {app.normalized(row["text"]): row for row in (current, draft)}
+    monkeypatch.setattr(app, "catalog", lambda: catalog)
+    batch = app.batch_content(path, after, DEFAULTS, "channel")
+    assert [row["text"] for row in batch["card"]["items"]] == [draft["text"]]
+    assert app.stored_batch(rotation)["supply"]["shortfalls"] == ["evergreen", "chinese", "english"]
+    catalog.pop(app.normalized(draft["text"]))
+    monkeypatch.setattr(app, "editorial_revision", lambda: "withdrawal")
+    assert app.batch_content(path, after + timedelta(minutes=1), DEFAULTS, "channel")["card"]["items"] == []
+    assert any(row["text"] == draft["text"] for window in app.stored_batch(rotation)["windows"]
+               for row in window["rows"])
+    catalog[app.normalized(draft["text"])] = draft
+    monkeypatch.setattr(app, "editorial_revision", lambda: "restored-catalog")
+    assert app.batch_content(path, after + timedelta(minutes=2), DEFAULTS, "channel")["card"]["items"] == []
+    rotation.write_text("corrupt", encoding="utf-8")
+    with pytest.raises(ValueError):
+        app.batch_content(path, after + timedelta(hours=1), DEFAULTS, "channel")
+    assert rotation.read_text(encoding="utf-8") == "corrupt"
+
+
+def test_bilingual_and_cross_group_semantic_matches():
+    from home_context_editorial import similar
+
+    row = {"kind": "ENGLISH_QUOTE", "text": "Time grows the seeds of story.",
+           "translation": "时间让故事的种子发芽。", "meaning": "风传故事时间孕育"}
+    paraphrase = {"kind": "FUN", "text": "风传来新的篇章，岁月让它长成。", "meaning": "风传故事时间孕育"}
+    original = {"kind": "FUN", "text": row["translation"]}
+    unrelated = {"kind": "FUN", "text": "一张旧车票比日历更能记住出发的那一天。", "topic": "时间"}
+    assert similar(row, paraphrase, app.normalized)
+    assert similar(row, original, app.normalized)
+    assert not similar(row, unrelated, app.normalized)
+
+def test_news_event_history_outlives_story_freshness(tmp_path):
+    path = tmp_path / app.BATCH_FILE
+    original = news("高校联合开放科普实验室", NOW, "original")
+    app.atomic_write(path.with_name(app.NEWS_FILE), {"fetchedAt": NOW.isoformat(), "entries": [original]})
+    first = app.batch_content(path, NOW, DEFAULTS, "channel")
+    assert any(item["group"] == "NEWS" for item in first["card"]["items"])
+
+    next_day = NOW + timedelta(days=1, minutes=30)
+    duplicate = news("最新消息：高校联合开放科普实验室", next_day, "reprint")
+    unrelated = news("公共图书馆开放自习室", next_day, "different")
+    app.atomic_write(path.with_name(app.NEWS_FILE), {"fetchedAt": next_day.isoformat(),
+                                                   "entries": [duplicate, unrelated]})
+    later = app.batch_content(path, next_day, DEFAULTS, "channel")
+    assert [item["text"] for item in later["card"]["items"] if item["group"] == "NEWS"] == [unrelated["text"]]

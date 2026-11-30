@@ -188,6 +188,40 @@ def install(bundle):
     command("systemctl", "list-timers", TIMER, "--no-pager")
 
 
+EDITORIAL_STATE_FILES = ("minhou_batch.json", "minhou_prepared.json", "editorial_news.json",
+                         "editorial_rotation.json", "editorial_weather_context.json")
+
+
+def preflight_editorial(files):
+    with tempfile.TemporaryDirectory(prefix="home-context-preflight.") as folder:
+        directory = Path(folder)
+        scratch = directory / "state"
+        scratch.mkdir()
+        for path, raw in files.items():
+            if path.suffix == ".py":
+                (directory / path.name).write_bytes(raw)
+        for name in ("task_ai_app.py", "card_channel.json"):
+            shutil.copy2(APP / name, directory / name)
+        for name in (*EDITORIAL_STATE_FILES, "card_channel.json", "presentation.json"):
+            if (STATE / name).is_file():
+                shutil.copy2(STATE / name, scratch / name)
+        script = """
+from datetime import datetime, timezone
+from pathlib import Path
+from home_context_app import BATCH_FILE, batch_content
+
+batch = Path("state") / BATCH_FILE
+defaults = Path("card_channel.json")
+now = datetime.now(timezone.utc)
+for view in ("channel", "library", "period", ""):
+    value = batch_content(batch, now, defaults, view)
+    if view == "channel":
+        assert value["card"]["source"] == "server-batch-v2"
+        assert not value["card"]["show"]["phrase"] or value["card"]["items"]
+"""
+        subprocess.run((sys.executable, "-B", "-c", script), cwd=directory, check=True)
+
+
 def install_editorial(bundle):
     files = {APP / name: bundle[name] for name in ("home_context_app.py", "home_context_editorial.py")}
     for path, raw in files.items():
@@ -196,15 +230,25 @@ def install_editorial(bundle):
     files[daily_path] = bundle[DAILY]
     if not state("is-active", UNIT) or not state("is-active", TIMER):
         raise RuntimeError("Expected the installed API and daily timer to be running")
+    preflight_editorial(files)
     ROOT.mkdir(exist_ok=True)
     backup = Path(tempfile.mkdtemp(prefix="home-context-editorial.", dir=ROOT))
-    batch_name = "minhou_batch.json"
-    state_names = (batch_name, "minhou_prepared.json", "editorial_news.json")
-    for path in [*files, *(STATE / name for name in state_names)]:
+    for path in [*files, *(STATE / name for name in EDITORIAL_STATE_FILES)]:
         if path.is_file():
             shutil.copy2(path, backup / path.name)
     print("Backup:", backup, flush=True)
     command("systemctl", "stop", TIMER, DAILY)
+    published_state = STATE / "editorial_rotation.json"
+    try:
+        command("systemctl", "stop", UNIT)
+        before = published_state.read_bytes() if published_state.is_file() else None
+        # Capture any publication that occurred between preflight and stopping.
+        if before is not None:
+            shutil.copy2(published_state, backup / published_state.name)
+    except (Exception, KeyboardInterrupt):
+        command("systemctl", "start", UNIT, check=False)
+        command("systemctl", "start", TIMER, check=False)
+        raise
     try:
         for path, raw in files.items():
             write(path, raw)
@@ -224,22 +268,20 @@ def install_editorial(bundle):
                 raise RuntimeError("Editorial library is not ready")
     except (Exception, KeyboardInterrupt):
         command("systemctl", "stop", UNIT, DAILY, check=False)
+        after = published_state.read_bytes() if published_state.is_file() else None
+        if after != before:
+            # Live traffic may already have fetched these rows. An older
+            # catalog could reintroduce withdrawals or ignore the cooldown.
+            command("systemctl", "start", UNIT, check=False)
+            raise RuntimeError("Editorial readback failed after publication; live catalog and ledger retained")
         for path in files:
             saved = backup / path.name
             if saved.is_file():
                 write(path, saved.read_bytes())
             else:
                 path.unlink(missing_ok=True)
-        # Clients may already have read the new batch. A rollback must generate
-        # a current response rather than replay older generatedAt values.
-        for name in state_names:
-            path = STATE / name
-            # Leave the backed-up transient inputs offline. A restarted
-            # generator must obtain fresh inputs for a new publication.
-            path.unlink(missing_ok=True)
         command("systemctl", "daemon-reload")
         command("systemctl", "start", UNIT)
-        command("systemctl", "start", DAILY, check=False)
         raise
     finally:
         command("systemctl", "start", TIMER)
