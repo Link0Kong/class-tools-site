@@ -34,6 +34,7 @@ def remote(script, label, timeout, compress=False):
 def payload(regions):
     paths = {
         "home_context_app.py": DEPLOY / "home_context_app.py",
+        "home_context_editorial.py": DEPLOY / "home_context_editorial.py",
         "task_ai_app.py": DEPLOY / "task_ai_app.py",
         "home_regions.tsv": regions,
         "card_channel.json": APP / "card_channel.json",
@@ -52,6 +53,8 @@ def main():
     mode.add_argument("--check-bundle", action="store_true")
     mode.add_argument("--english-typography", choices=ENGLISH_TYPOGRAPHY)
     mode.add_argument("--card-channel", type=Path)
+    parser.add_argument("--content-only", action="store_true",
+                        help="update code and the content generator without replacing the proxy, weather config or timer")
     args = parser.parse_args()
     if args.english_typography:
         installer = INSTALLED.read_text(encoding="utf-8")
@@ -67,7 +70,15 @@ def main():
                   f"{installer}\nHOME_CONTEXT_INSTALL\n")
         print(remote(script, "home-context-card-channel", 30, compress=True) or "")
         return 0
-    archive = payload(args.regions)
+    if args.content_only:
+        names = ("home_context_app.py", "home_context_editorial.py")
+        blobs = {name: (DEPLOY / name).read_bytes() for name in names}
+        daily = "class-tools-home-context-daily.service"
+        blobs[daily] = (APP / daily).read_bytes()
+        archive = gzip.compress(json.dumps({name: base64.b64encode(raw).decode("ascii")
+                                           for name, raw in blobs.items()}).encode("ascii"), mtime=0)
+    else:
+        archive = payload(args.regions)
     digest = hashlib.sha256(archive).hexdigest()
     encoded = base64.b64encode(archive).decode("ascii")
     parts = [encoded[i:i + PART_SIZE] for i in range(0, len(encoded), PART_SIZE)]
@@ -87,10 +98,10 @@ def main():
         python = INSTALLED.read_text(encoding="utf-8")
         script = (
             f"set -eu\n"
-            f"python3 -B - '{stage}' '{digest}' <<'HOME_CONTEXT_INSTALL'\n"
+            f"python3 -B - '{stage}' '{digest}' {('--content-only' if args.content_only else '')} <<'HOME_CONTEXT_INSTALL'\n"
             f"{python}\nHOME_CONTEXT_INSTALL\n"
         )
-        print(remote(script, "home-context-install", 230) or "")
+        print(remote(script, "home-context-install", 230, compress=True) or "")
     finally:
         try:
             remote(f"set -eu\nif [ -d {stage} ]; then rm -f {stage}/*.part; rmdir {stage}; fi\n",

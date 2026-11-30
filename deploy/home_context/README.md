@@ -1,38 +1,30 @@
 # 工作台顶部卡片内容服务
 
-Android 与鸿蒙使用 `GET /home-context/content/v1?view=channel`。服务端默认每半小时投放一批文案，以福州市闽侯县的天气实况、北京时间和可用的日出日落为依据。每批至少 30 条，按 1:2:2:3:1:1 发布英语句子、英语名言、中文诗词、中文趣味文案、互动提问和热点新闻。中文趣味与互动由模型生成或采集原文。英文与诗词直接采集原文，带作者及出处。地区名只用于查天气，进入模型的上下文仅含天气和时间事实。主句和新闻标题中的地区名命中闽侯时不投放。
+Android beta113 和鸿蒙 1.0.9（1000030、1000031）使用 `GET /home-context/content/v1?view=channel`。频道标识为 `server-batch-v2`。正文、译文、来源、来源链接分别用 `text`、`caption`、`credit`、`url`。工作台的问候、日期与天气格式、天气图标反馈和设备天气地区由客户端处理。服务端共享文案不推断用户位置、天气或个人状态。
 
-定时器每两分钟检查批次，通常在换批前八分钟内开始准备下一批。准备时用新时段的时间和届时仍有效的天气实况，审核后只对数量欠缺的中文类型追加生成并复审。准备好的整批文案在新时段开始时上线。天气查询失败时，已有且有效的观测仍可用，一分钟后可重新查询。生成失败或缺少有效天气时等待下一次检查。
+## 编辑与投放
 
-新闻只收录经原始来源确认在本批有效时段内发布的文章，并按 ID 避免同一天跨批次重复投放。采用最多 36 字的中文原始标题，附原文链接。英文句子从公开作品中选取原句并注明出处。新闻与英文正文不经过模型生成或改写。新闻不足 3 条时，其余五类按原比例投放 36 条文案，再加入实际可用的新新闻。服务端在本批时段内检查新增新闻，集齐 3 条后以指定比例投放 30 条。无法确认发布时间的来源不进入频道。
+[审核目录](../home_context_editorial.py)记录常青文案、译文、原作、选段理由和审核版本。在目录中删除条目即可撤回。翻译和来源修正保留规范化正文对应的 `card-` ID。部署目录改动时更新 `REVIEW_VERSION`，客户端会收到新策略修订值和重新验证的批次。保留原文、译文和出处的相互对应，使用支持所选摘句的作品页面。趣味和提问由 AI 辅助创作，投放时注明来源性质。
 
-设备只接受标明 `server-batch-v2` 的有效批次，从当次候选中随机选句并优先展示近期未看过的主句。重新打开应用、在工作台下拉或达到十分钟刻度时换句。句子随所属批次到期，服务器换批与默认十分钟刷新刻度对齐。设备天气地区只影响实时天气栏，文案的天气和时间由服务端决定。
+组批先校验审核版本、字段边界、来源和新闻时效，再去重和选取最多 30 条。英语开启时的起始目标为 FUN 35%、POETRY 25%、ENGLISH_SENTENCE 20%、ENGLISH_QUOTE 10%、INTERACTION 5%、NEWS 5%。同一作品每批至多一条，同一作者至多两条。优先选择上一批没出现的常青内容；目录耗尽时，已审常青原句可复用。相似标题、同链接、已知事件词和近义模板会合并或去重。客户端根据本机阅读记录和偏好选择主句，服务端无法确定单个用户的展示顺序。
 
-## 本地联调
+生产定时器每天北京时间 06:00 刷新一次资讯。中国新闻网 RSS 的原题、时间、链接必须与原稿页面核对，转载和无法证实发布时间的条目不参加选取。每批筛选核对新闻发布至批次结束不超过 24 小时，来源栏显示原始发布时间。同一事件在有效候选窗口内尽量只发布一次。新闻条数可以为零。抓取失败时，内容服务继续校验现有缓存与常青目录。
 
-在工作区启动 API，指定单独的测试状态目录。
+现有 30 分钟批次窗口保持与十分钟客户端换句刻度对齐。收到当前窗口的首个请求时，API 若没有有效批次，使用磁盘中的审核目录和已验证资讯实际组一个新批次。跨进程文件锁及原子替换保护发布状态。旧版 `minhou_prepared.json` 不参与新策略组批。已有有效批次、过期批次、不同审核版本分别重新按对应条件检查。天气取不到时文案仍可发布，天气接口继续返回既有结果。Caddy 转发的内容响应使用 `Cache-Control: no-store`，设备继续按原有网络节奏和缓存判断获取批次。
 
-```powershell
-python -B web/deploy/home_context_app.py serve --state-dir releases/home-context-test --regions android-class-tools/app/src/main/assets/home_regions.tsv
-```
+`view=library` 提供管理视图和实际投放状态，`view=period` 和无查询参数视图继续提供 `rotation`。仍使用旧版顶层 `entries` 及固定来源白名单的历史客户端，如鸿蒙标签 v1.0.21（1000023），继续走原有本地兜底。线上兼容交集将正文、译文限定在 120 个 UTF-16 码元，来源不超过 180，链接须为 HTTPS。默认批次 30 分钟，响应字节量有 64 KiB 硬上限。
 
-Android 调试包可以使用 Gradle 属性 `ct.homeContextBaseUrl=http://127.0.0.1:8097`，模拟器通过 `adb reverse tcp:8097 tcp:8097` 访问。正式客户端使用 `https://tool.furina.fun`。天气 API 从 `CT_QWEATHER_API_HOST` 读取服务主机，密钥由系统凭据 `qweather-api-key` 或进程环境 `CT_QWEATHER_API_KEY` 提供。生成任务使用 `deepseek-api-key` 或 `DEEPSEEK_API_KEY`，通过环回接口读取闽侯天气。可以在 API 启动后触发一次生成。
+## 联调和发布
 
-```powershell
-python -B web/deploy/home_context_app.py generate --state-dir releases/home-context-test
-```
-
-## 投放管理与部署
-
-管理站通过 `view=library` 查看当前批次的主句、投放状态、天气实况和投放时段。接口提供 `batchContext`、当前批次名称和就绪状态；`view=period` 及无查询参数的旧入口兼容返回本批已投放条目。
-
-服务端配置位于 [card_channel.json](card_channel.json)。`periodMinutes` 设置投放时段，`pollSeconds` 设置设备限频，`show` 管理显示区块，`groups` 控制展示字号，批次比例由服务端投放契约统一决定。管理配置或单独调整英语字号可使用以下命令。
+在 web 仓运行。
 
 ```powershell
-python -B deploy/ecs_home_context.py --card-channel deploy/home_context/card_channel.json
-python -B deploy/ecs_home_context.py --english-typography extraLarge
+python -m pytest deploy/tests/test_home_context.py -q
+python -B deploy/home_context_app.py serve --state-dir ../releases/home-context-test --card-policy deploy/home_context/card_channel.json
+python -B deploy/ecs_home_context.py --content-only --check-bundle
+python -B deploy/ecs_home_context.py --content-only
 ```
 
-在 web 仓执行 `python -B deploy/ecs_home_context.py --check-bundle` 检查部署包，再按授权运行 `python -B deploy/ecs_home_context.py`。安装流程备份现有服务、核对正式接口并触发首次生成。运行日志使用 `journalctl -u class-tools-home-context-daily.service` 查看。回读 `view=channel` 和 `view=library` 时核对批次版本相同、天气区域为 `minhou`、条目时间属于当前投放窗口。
+`--content-only` 通过原 ECS 云助手部署，备份两份内容源码、内容生成 unit 和当前状态，再核对四个公开内容视图。它重启内容 API，触发一次内容源刷新，并恢复原定时器。天气配置、定时器频率和 Caddy 路由沿用线上配置。内容定时任务日志可用 `journalctl -u class-tools-home-context-daily.service` 读取。检查正式响应的版本、条数、正文与译文、来源、批次时间、头部与字节量。
 
-[DeepSeek JSON 输出](https://api-docs.deepseek.com/guides/json_mode/) · [和风实时天气](https://dev.qweather.com/docs/api/weather/weather-current/) · [国家统计局 RSS](https://www.stats.gov.cn/wzgl/rss/) · [Standard Ebooks《瓦尔登湖》](https://standardebooks.org/ebooks/henry-david-thoreau/walden)
+如需回退编辑策略，从备份或上一版提交恢复需保留的审核目录，复核来源与译文、剔除撤回条目，使用新的 `REVIEW_VERSION` 通过同一命令发布，确认策略修订改变且生成时间在当前批次内。保持新组批器，可继续按线上日更频率维持半小时供给。软件安装失败时安装器自动恢复备份中的源码和 unit 并重启服务，尝试由原生成器产生当前批次。以旧代码恢复时须再次回读公开接口，旧生成链可能因天气或素材失败返回空频道。原预生成批次及资讯快照留在备份中供核对，过期批次不可延长时间重新投放。

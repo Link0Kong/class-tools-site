@@ -100,6 +100,7 @@ def route_config(path):
 def install(bundle):
     files = {
         APP / "home_context_app.py": bundle["home_context_app.py"],
+        APP / "home_context_editorial.py": bundle["home_context_editorial.py"],
         APP / "task_ai_app.py": bundle["task_ai_app.py"],
         APP / "home_regions.tsv": bundle["home_regions.tsv"],
         APP / "card_channel.json": bundle["card_channel.json"],
@@ -187,6 +188,64 @@ def install(bundle):
     command("systemctl", "list-timers", TIMER, "--no-pager")
 
 
+def install_editorial(bundle):
+    files = {APP / name: bundle[name] for name in ("home_context_app.py", "home_context_editorial.py")}
+    for path, raw in files.items():
+        compile(raw, str(path), "exec")
+    daily_path = UNIT_DIR / DAILY
+    files[daily_path] = bundle[DAILY]
+    if not state("is-active", UNIT) or not state("is-active", TIMER):
+        raise RuntimeError("Expected the installed API and daily timer to be running")
+    ROOT.mkdir(exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix="home-context-editorial.", dir=ROOT))
+    batch_name = "minhou_batch.json"
+    state_names = (batch_name, "minhou_prepared.json", "editorial_news.json")
+    for path in [*files, *(STATE / name for name in state_names)]:
+        if path.is_file():
+            shutil.copy2(path, backup / path.name)
+    print("Backup:", backup, flush=True)
+    command("systemctl", "stop", TIMER, DAILY)
+    try:
+        for path, raw in files.items():
+            write(path, raw)
+        command("systemctl", "daemon-reload")
+        command("systemd-analyze", "verify", str(daily_path))
+        command("systemctl", "restart", UNIT)
+        # Refresh existing sources once for the release, then leave the daily
+        # timer on its installed cadence.
+        command("systemctl", "start", DAILY)
+        for suffix in ("?view=channel", "?view=library", "?view=period", ""):
+            status, value = http(PATHS[0] + suffix, secure=True)
+            if status != 200 or not dates(json.dumps(value)):
+                raise RuntimeError("Editorial endpoint did not return a current response: " + suffix)
+            if suffix == "?view=channel" and not value.get("card", {}).get("items"):
+                raise RuntimeError("Editorial channel is empty")
+            if suffix == "?view=library" and not value.get("cardDeployment", {}).get("ready"):
+                raise RuntimeError("Editorial library is not ready")
+    except (Exception, KeyboardInterrupt):
+        command("systemctl", "stop", UNIT, DAILY, check=False)
+        for path in files:
+            saved = backup / path.name
+            if saved.is_file():
+                write(path, saved.read_bytes())
+            else:
+                path.unlink(missing_ok=True)
+        # Clients may already have read the new batch. A rollback must generate
+        # a current response rather than replay older generatedAt values.
+        for name in state_names:
+            path = STATE / name
+            # Leave the backed-up transient inputs offline. A restarted
+            # generator must obtain fresh inputs for a new publication.
+            path.unlink(missing_ok=True)
+        command("systemctl", "daemon-reload")
+        command("systemctl", "start", UNIT)
+        command("systemctl", "start", DAILY, check=False)
+        raise
+    finally:
+        command("systemctl", "start", TIMER)
+    print("HOME_CONTEXT_EDITORIAL_OK")
+
+
 def publish_presentation(value):
     path = STATE / "presentation.json"
     original = path.read_bytes() if path.is_file() else None
@@ -208,10 +267,10 @@ def publish_card_channel(encoded):
     import fcntl
 
     sys.path.insert(0, str(APP))
-    from home_context_app import json_bytes, validate_card_policy
+    from home_context_app import json_bytes, policy_revision, validate_card_policy
 
     raw = json_bytes(validate_card_policy(json.loads(base64.b64decode(encoded, validate=True))))
-    expected = hashlib.sha256(raw).hexdigest()
+    expected = policy_revision(json.loads(raw))
     path = STATE / "card_channel.json"
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -243,5 +302,6 @@ if __name__ == "__main__":
     if hashlib.sha256(archive).hexdigest() != expected:
         raise SystemExit("Staging checksum mismatch")
     decoded = json.loads(gzip.decompress(archive))
-    install({key: base64.b64decode(value, validate=True) for key, value in decoded.items()})
+    bundle = {key: base64.b64decode(value, validate=True) for key, value in decoded.items()}
+    (install_editorial if "--content-only" in sys.argv[3:] else install)(bundle)
 
