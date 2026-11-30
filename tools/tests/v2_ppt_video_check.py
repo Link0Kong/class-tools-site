@@ -57,6 +57,7 @@ SHOTS = os.path.join(HERE, "_shots_ppt_video")
 
 sys.path.insert(0, HERE)
 import v2_ppt_check as B  # noqa: E402  （CDP mock 基座 / 断言 / 工具 / svg / press）
+import _source_utils
 
 TINY_MP4_SRC = ("data:video/mp4;base64,"
     "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAATgbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAF3AAAQAA"
@@ -473,7 +474,7 @@ class Session(object):
 # ---------------------------------------------------------------- S 静态检查
 def static_checks():
     try:
-        html = open(SRC, encoding="utf-8", newline="").read()
+        html = _source_utils.page_text(SRC)
     except Exception as e:  # noqa: BLE001
         R.add("静态：能读取 index.html", False, repr(e))
         return

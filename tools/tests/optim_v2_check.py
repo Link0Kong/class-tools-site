@@ -16,6 +16,7 @@ import http.server
 import socketserver
 import subprocess
 import functools
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -405,7 +406,7 @@ RUNNER = r"""
 
 
 def build_preview(name, admin, mode):
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + mock_head(admin), 1)
     runner = RUNNER.replace("__MODE__", mode)
     html = html.replace("</body>", runner + "\n</body>", 1)

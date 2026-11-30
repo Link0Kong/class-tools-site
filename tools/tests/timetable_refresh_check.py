@@ -19,6 +19,7 @@ import websocket
 
 from _test_account import TEST_NAME, TEST_SID
 from v2_tt_frame_check import CDP, EDGE, wait_until
+import _source_utils
 
 HERE = Path(__file__).resolve().parent
 
@@ -383,7 +384,7 @@ def main(index_html=None, evidence_dir=None):
     if evidence_dir:
         evidence_dir.mkdir(parents=True, exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", 0), PageHandler) as server, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-        server.index_html = index_html if index_html is not None else (HERE.parent / "index.html").read_bytes()
+        server.index_html = index_html if index_html is not None else _source_utils.page_bytes()
         server.userdata = []
         threading.Thread(target=server.serve_forever, daemon=True).start()
         process = subprocess.Popen([EDGE,"--headless=new","--disable-background-networking","--disable-sync",

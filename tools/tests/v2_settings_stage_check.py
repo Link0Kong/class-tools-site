@@ -28,6 +28,7 @@ QA = os.path.join(HERE, "_qa_v2")
 sys.path.insert(0, QA)
 import _cdp  # noqa: E402
 import importlib.util  # noqa: E402
+import _source_utils
 
 spec = importlib.util.spec_from_file_location("pc", os.path.join(HERE, "power_check.py"))
 pc = importlib.util.module_from_spec(spec)
@@ -56,7 +57,7 @@ def serve():
 
 
 def static_checks():
-    src = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    src = _source_utils.page_text(os.path.join(ROOT, "index.html"))
     T("S1 TOOLS 含设置工具卡片", '{k:"settings",n:"设置"' in src)
     T("S2 TOOLS 含大屏工具卡片（仅管理员）", '{k:"stage",n:"大屏",d:"团日主持与演示放映",admin:true}' in src)
     T("S3 设置页 #s-settings 存在", '<section id="s-settings">' in src)

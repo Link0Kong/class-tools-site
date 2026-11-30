@@ -19,6 +19,7 @@ SRC = os.path.join(ROOT, "index.html")
 QA = os.path.join(HERE, "_qa_v2")
 sys.path.insert(0, QA)
 import _webqa  # noqa: E402
+import _source_utils  # noqa: E402  拆分后源码在 src/app.*
 
 SHOTS = os.path.join(HERE, "_shots_committee_league")
 RESULTS = []
@@ -30,8 +31,7 @@ def T(k, ok, note=""):
 
 
 def static_checks():
-    with open(SRC, encoding="utf-8", newline="") as f:
-        src = f.read()
+    src = _source_utils.page_text(SRC)  # 拆分后 JS/CSS 在 src/app.*；按等价单文件文本保持原断言
     T("S1 团员名单并发去重（CM_LEAGUE_P）", "CM_LEAGUE_P" in src and "if(CM_LEAGUE_P&&!force)return CM_LEAGUE_P;" in src)
     T("S2 进入名单页即预取团员名单（renderCommittee 内 cmLeagueFetch）",
       "if(CM_LEAGUE===null&&!CM_LEAGUE_ERR){cmLeagueFetch().then(function(){renderCommittee();});}" in src)

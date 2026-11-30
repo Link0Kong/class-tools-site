@@ -16,6 +16,7 @@
 退出码 0 = 全绿；截图落 tests\\_shots_stats\\。
 """
 import os, sys, json, time, shutil, tempfile, threading, http.server, socketserver, functools, subprocess
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -92,7 +93,7 @@ LOCAL_SEED = ('try{localStorage.setItem("zq_class_identity",JSON.stringify(%s));
 
 
 def build_previews():
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     for name, ident in ((PREVIEW_NON, NONADMIN), (PREVIEW_ADMIN, ADMIN)):
         inject = (INJECT.replace("__SID__", ident["sid"]).replace("__NAME__", ident["name"])
                   .replace("__ROLE__", ident["role"]).replace("__BADGE__", ident["badge"])

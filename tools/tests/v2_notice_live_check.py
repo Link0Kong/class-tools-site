@@ -28,6 +28,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -239,7 +240,7 @@ run();
 
 
 def build_preview():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     idx = html.rfind("})();")
     if idx < 0:
         raise SystemExit("main script end not found")

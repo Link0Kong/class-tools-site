@@ -13,6 +13,7 @@ from time import monotonic, sleep
 from _test_account import TEST_NAME, TEST_SID, assert_test_identity
 from timetable_refresh_check import Page, stop_browser
 from v2_tt_frame_check import EDGE
+import _source_utils
 
 HERE = Path(__file__).resolve().parent
 INIT = """
@@ -74,7 +75,7 @@ def browser_fixture(service, html=None):
         def log_message(self, *args):
             pass
 
-    html_bytes = html if html is not None else (HERE.parent / "index.html").read_bytes()
+    html_bytes = html if html is not None else _source_utils.page_bytes()
     errors, lock = [], threading.Lock()
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         threading.Thread(target=server.serve_forever, daemon=True).start()

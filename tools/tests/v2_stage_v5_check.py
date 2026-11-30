@@ -42,10 +42,11 @@ except Exception:
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 SRC = os.path.abspath(os.environ.get("SPEC_CHECK") or os.path.join(TOOLS, "index.html"))
-SRC_TEXT = open(SRC, encoding="utf-8").read()
+SRC_TEXT = _source_utils.page_text(SRC)
 QA = os.path.join(HERE, "_qa_v2")
 sys.path.insert(0, QA)
 import _cdp  # noqa: E402
+import _source_utils
 
 SID = "9999000001"
 NAME = "测试同学"

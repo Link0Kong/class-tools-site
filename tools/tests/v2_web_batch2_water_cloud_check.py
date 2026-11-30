@@ -5,6 +5,7 @@ from pathlib import Path
 
 from _test_account import TEST_SID
 from sync_browser_fixture import browser_fixture, click, screenshot, wait
+import _source_utils
 
 HERE=Path(__file__).resolve().parent
 CASES=json.loads((HERE/"water_shared_v2_cases.json").read_text(encoding="utf8"))
@@ -63,7 +64,7 @@ class WaterService:
 
 
 def water_html():
-    source=(HERE.parent/"index.html").read_bytes()
+    source=_source_utils.page_bytes()
     # Test-only catalog and login entry, so a real room is never selected.
     tag=b"  WATER.shared=B2WATER;"
     inject="""

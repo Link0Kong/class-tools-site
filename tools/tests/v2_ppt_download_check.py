@@ -40,6 +40,7 @@ SHOTS = os.path.join(HERE, "_shots_ppt_download")
 
 sys.path.insert(0, HERE)
 import v2_ppt_check as B  # noqa: E402  （CDP mock 基座 / 断言 / 工具 / svg / Session）
+import _source_utils
 
 NOW = int(time.time() * 1000)
 BASE_URL = "https://tool-furina-fun.oss-cn-hongkong.aliyuncs.com/ppt/a/dtestdl1/b1/"
@@ -302,7 +303,7 @@ class DlSession(B.Session):
 # ---------------------------------------------------------------- S 静态
 def static_checks():
     try:
-        html = open(SRC, encoding="utf-8", newline="").read()
+        html = _source_utils.page_text(SRC)
     except Exception as e:  # noqa: BLE001
         R.add("静态：能读取 index.html", False, repr(e))
         return

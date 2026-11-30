@@ -30,6 +30,7 @@ import time
 from datetime import datetime, timedelta
 from _test_account import assert_test_identity
 from _qa_v2._cdp import Browser
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -828,7 +829,7 @@ RUNNER = r"""
 
 def build_preview(with_runner, tasks=None, with_ui=True):
     tasks = TASKS if tasks is None else tasks
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     ui_line = ('localStorage.setItem("zq_task_ui_v1",JSON.stringify({seg:"my",view:"all",list:"inbox",'
                'sort:"default",quickStar:false,quickList:"inbox",doneOpen:false,sound:true}));') if with_ui else ""
     mock = MOCK.replace("__DATA__", json.dumps(DATA, ensure_ascii=False).replace("<", "\\u003c")) \

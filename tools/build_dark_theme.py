@@ -17,12 +17,12 @@
   - 原声明里的 !important 会被保留（否则压不过模板自带的 !important）。
 
 用法：
-  python build_dark_theme.py                # 生成并注入 tools/index.html 的 __DARK_THEME_BEGIN/END 标记之间
+  python build_dark_theme.py                # 生成并注入 tools/src/app.css 的 __DARK_THEME_BEGIN/END 标记之间，再重建 assets/app-<hash>.css
   from build_dark_theme import build_dark_css
   build_dark_css(css_text)                  # 给通知 iframe 模板（build_notice_embed.py 用）
 
-红线：不引入构建链（本脚本只是一次性静态产物生成器，产物直接写进 index.html）；
-运行时不发任何请求、不依赖本脚本。
+红线：不引入构建链（本脚本只是一次性静态产物生成器，产物写入 src/app.css 后由 build_static_assets.py
+重新生成内容哈希资源）；运行时不发任何请求、不依赖本脚本。
 """
 import re
 import sys
@@ -30,6 +30,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 INDEX = HERE / "index.html"
+CSS = HERE / "src" / "app.css"
 BEGIN = "/* __DARK_THEME_BEGIN__ */"
 END = "/* __DARK_THEME_END__ */"
 PREFIX = 'html[data-appearance="dark"]'
@@ -425,23 +426,25 @@ def build_dark_css(css_text):
 
 
 def main():
-    html = INDEX.read_text(encoding="utf-8")
-    if BEGIN not in html or END not in html:
-        raise SystemExit("缺少 __DARK_THEME_BEGIN__/END 标记")
-    s0 = html.index("<style>")
-    se = html.index("</style>", s0)
-    css = html[s0 + len("<style>"):se]
+    if not CSS.exists():
+        raise SystemExit("缺少 %s（拆分后 CSS 源文件；先运行 build_static_assets.py --extract）" % CSS)
+    css = CSS.read_text(encoding="utf-8")
+    if BEGIN not in css or END not in css:
+        raise SystemExit("src/app.css 缺少 __DARK_THEME_BEGIN__/END 标记")
     # 去掉上一次生成的深色段与残留标记，避免递归映射/重复标记
     css = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END), "", css, flags=re.S)
     css = css.replace(BEGIN, "").replace(END, "")
     css = css.rstrip() + "\n"  # 规范化尾部空行：保证重复生成字节级幂等
     dark = build_dark_css(css)
     block = "\n" + BEGIN + "\n" + dark + "\n" + DARK_MANUAL + END + "\n"
-    out = html[:s0 + len("<style>")] + css + block + html[se:]
-    INDEX.write_text(out, encoding="utf-8", newline="")
-    print("light css:", len(css), "bytes; dark css:", len(dark), "bytes; index.html ->", len(out), "bytes")
+    out = css + block
+    CSS.write_text(out, encoding="utf-8", newline="")
+    print("light css:", len(css), "bytes; dark css:", len(dark), "bytes; src/app.css ->", len(out), "bytes")
+    import build_static_assets
+    rc = build_static_assets.build()
     print("提示：通知 iframe 模板的深色覆盖由 build_notice_embed.py 调用 build_dark_css() 生成；")
     print("      改 NOTICE_DARK_MANUAL 或通知模板后需再跑：python build_notice_embed.py")
+    return rc
 
 
 if __name__ == "__main__":

@@ -17,7 +17,8 @@ sys.path.insert(0, HERE)
 from _test_account import TEST_SID, test_identity_token  # noqa: E402
 
 HTML = os.path.join(TOOLS, "index.html")
-h = open(HTML, encoding="utf-8").read()
+import _source_utils  # noqa: E402  拆分后 CB/CBK 在 src/app.js
+h = _source_utils.app_js()
 CB = re.search(r'var CB="([^"]+)"', h).group(1)
 CBK = re.search(r'var CBK="([^"]+)"', h).group(1)
 REST = CB.rstrip("/") + "/"

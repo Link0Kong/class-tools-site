@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.furina.classtools",
+      "sha256_cert_fingerprints": [
+        "97:48:54:DF:1C:BE:D0:D2:F4:19:1A:3E:ED:0C:F9:46:5C:87:52:D9:E1:89:5D:7F:D6:C0:BC:74:8B:EC:4A:1A"
+      ]
+    }
+  }
+]

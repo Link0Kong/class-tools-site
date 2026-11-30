@@ -36,6 +36,8 @@ sys.path.insert(0, HERE)
 import v2_notice_time_live_check as live  # noqa: E402
 import r3_notice_audit_check as r3  # noqa: E402
 
+import _source_utils  # noqa: E402  拆分后模板在 src/app.js；线上由外链 assets 解析
+
 URL = os.environ.get("R3_LIVE_URL") or "https://tool.furina.fun/"
 OUT = os.environ.get("R3_LIVE_OUT") or r"C:\briefdesk\data\_qa_nottime\round3\online"
 EXPECT_INDEX_SHA = os.environ.get("R3_EXPECT_INDEX_SHA") or ""
@@ -52,40 +54,18 @@ def S(k, ok, note=""):
 
 
 def expected_template():
-    """用官方 build_notice_embed.py（改写到临时 index）从最终 demo 计算应嵌入的模板，不碰产品文件。"""
-    tmp = None
+    """用官方 build_notice_embed.py（纯函数 build_embedded_b64，不写产品文件）从最终 demo 计算应嵌入的模板。"""
     try:
-        import tempfile
-        import pathlib
-        import shutil
         sys.path.insert(0, TOOLS)
         import build_notice_embed as bne
-        tmp = tempfile.mkdtemp(prefix="r3embed_", dir=OUT)
-        tp = os.path.join(tmp, "index.html")
-        shutil.copy(LOCAL_INDEX, tp)
-        old_index, old_notice = bne.INDEX, bne.NOTICE
-        bne.INDEX = pathlib.Path(tp)
-        bne.NOTICE = pathlib.Path(DEMO)
-        try:
-            bne.main()
-        finally:
-            bne.INDEX, bne.NOTICE = old_index, old_notice
-        html = open(tp, encoding="utf-8", errors="replace").read()
-        tpl = live.decode_tpl(html)
-        tpl = tpl[0] if isinstance(tpl, tuple) else tpl
+        _, b64 = bne.build_embedded_html()
+        tpl = base64.b64decode(b64).decode("utf-8", "replace")
         if tpl:
             open(os.path.join(OUT, "expected_template.html"), "w", encoding="utf-8", newline="").write(tpl)
         return tpl
     except Exception as e:  # noqa: BLE001
         print("[expected_template] ERR", type(e).__name__, str(e)[:120])
         return None
-    finally:
-        if tmp:
-            try:
-                import shutil as _sh
-                _sh.rmtree(tmp, ignore_errors=True)
-            except Exception:
-                pass
 
 
 def norm(s):
@@ -98,7 +78,7 @@ def dt(v):
 
 # ---------------------------------------------------------------- A) 模板
 def check_template(index_html):
-    raw = live.decode_tpl(index_html)
+    raw = live.decode_tpl(live.page_js_text(index_html))
     # live.decode_tpl 返回 (html, b64)
     tpl = raw[0] if isinstance(raw, tuple) else raw
     if not tpl:
@@ -139,7 +119,7 @@ def check_template(index_html):
         S("A4 线上模板与最终 demo 经 build_notice_embed 生成的模板一致", False, "expected_template 生成失败")
     # 本地 index.html 的嵌入模板（信息：可能含其它会话 WIP，不一致仅记录）
     try:
-        local = open(LOCAL_INDEX, encoding="utf-8", errors="replace").read()
+        local = _source_utils.app_js()
         ltpl = live.decode_tpl(local)
         ltpl = ltpl[0] if isinstance(ltpl, tuple) else ltpl
         lsha = hashlib.sha256((ltpl or "").encode("utf-8")).hexdigest()
@@ -199,7 +179,7 @@ def scan_cloud_group(g):
 
 
 def check_cloud(index_html):
-    rows, err = live.cloud_rows(index_html)
+    rows, err = live.cloud_rows(live.page_js_text(index_html))
     if rows is None:
         S("B1 云端 public.notices 只读可访问", False, err)
         return

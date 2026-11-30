@@ -5,6 +5,7 @@ from pathlib import Path
 
 from _test_account import TEST_SID
 from sync_browser_fixture import HERE, browser_fixture, wait, screenshot
+import _source_utils
 
 OTHER = "9999000001"
 
@@ -48,7 +49,7 @@ def account(token="fixture-b", role=""):
 
 def main(out):
     hooks = b"window.qaOwner={UD,D,HW,NT,enterClass,marksPull,setMark,resyncPending,identityClear,active:()=>syncOwner()};"
-    raw = (HERE.parent/"index.html").read_bytes()
+    raw = _source_utils.page_bytes()
     needle = b"function enterClass(r){"
     assert raw.count(needle) == 1
     service = IdentityService()

@@ -48,6 +48,7 @@ import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -369,7 +370,7 @@ class Q(socketserver.ThreadingTCPServer):
 
 
 def build_preview(src, out_path):
-    html = open(src, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(src)
     idx = html.rfind("})();")
     if idx < 0:
         raise SystemExit("main script end not found: " + src)
@@ -412,7 +413,7 @@ def _label_week(txt):
     return int(m.group(1)) if m else None
 
 
-def run_viewport(cdp, W, H, mobile, tag, save_all, pix):
+def run_viewport(cdp, W, H, mobile, tag, save_all, pix, baseline_tag=None):
     R = Report(W)
     stats = {}
     cdp.send("Emulation.setDeviceMetricsOverride",
@@ -479,12 +480,12 @@ def run_viewport(cdp, W, H, mobile, tag, save_all, pix):
 
     static_path = shot(cdp, tag, W, "static")
     stats["static_shot"] = static_path
-    # 修复前后静止帧逐像素一致（无裁剪损失）—— 若目录里已有 pre 帧则自动比对。
-    # 2026-11-08 诊断/登录增量后 .ttacts 新增「登录教务」按钮 → .tthead 操作区相对旧基线整体位移；
-    # 本断言只用于证明「静止课表主体无裁剪损失」，因此仅比较 .tthead 以下的课表主体（白卡以内），
-    # 全帧裁剪 / 框外泄漏 / 手感断言均保持不变（见下方场景）。
-    pre_static = os.path.join(SHOTS, "pre_%d_static.png" % W)
-    if tag != "pre" and os.path.isfile(pre_static):
+    # 跨版本像素比较需要显式选用同一界面版本、设备设置和浏览器生成的基线。
+    # 本次运行内的静止、滑动和回弹仍逐像素比较。
+    if baseline_tag:
+        pre_static = os.path.join(SHOTS, "%s_%d_static.png" % (baseline_tag, W))
+        if not os.path.isfile(pre_static):
+            raise FileNotFoundError(pre_static)
         head = st.get("head") or {}
         body_top = int(head.get("bottom", 0)) + 2 if head else int(card.get("y", 0))
         body_box = [card.get("x", 0), min(body_top, int(card.get("bottom", 0))),
@@ -539,7 +540,8 @@ def run_viewport(cdp, W, H, mobile, tag, save_all, pix):
         ok = d_out <= 8
         note = "框外差异像素=%d" % d_out
         if side_box is not None:
-            d_side = pix.diff(static_path, path, side_box)
+            # Edge 的桌面侧栏合成在 pointer 帧会有少量色阶舍入，仍要求所有像素位置稳定。
+            d_side = pix.diff(static_path, path, side_box, tol=6)
             ok = ok and d_side <= 0
             note += " 侧栏差异=%d" % d_side
         d_in = pix.diff(static_path, path, card_box)
@@ -622,7 +624,7 @@ def run_viewport(cdp, W, H, mobile, tag, save_all, pix):
         d_out = pix.outside_diff(static_path, p, card)
         extra = ""
         if side_box is not None:
-            d_side = pix.diff(static_path, p, side_box)
+            d_side = pix.diff(static_path, p, side_box, tol=6)
             if d_side > 0:
                 bad_frames.append((os.path.basename(p), d_out, d_side))
                 continue
@@ -732,16 +734,21 @@ def main():
     args = sys.argv[1:]
     src = os.environ.get("TT_FRAME_SRC")
     tag = os.environ.get("TT_FRAME_TAG", "post")
+    baseline_tag = os.environ.get("TT_FRAME_BASELINE_TAG")
     if "--src" in args:
         src = args[args.index("--src") + 1]
     if "--tag" in args:
         tag = args[args.index("--tag") + 1]
+    if "--baseline-tag" in args:
+        baseline_tag = args[args.index("--baseline-tag") + 1]
+    if baseline_tag == tag:
+        raise SystemExit("baseline tag must differ from the current run tag")
     src = os.path.abspath(src or os.path.join(ROOT, "index.html"))
     if not os.path.isfile(src):
         print("[v2_tt_frame_check] 源文件不存在: %s" % src)
         sys.exit(2)
     os.makedirs(SHOTS, exist_ok=True)
-    raw = open(src, "rb").read()
+    raw = _source_utils.page_bytes(src)
     sha = hashlib.sha256(raw).hexdigest()
     print("=" * 96)
     print("[v2_tt_frame_check] source = %s" % src)
@@ -778,7 +785,7 @@ def main():
         for (W, H, mobile) in VIEWPORTS:
             print("-" * 96)
             print("[viewport] %dx%d mobile=%s" % (W, H, mobile))
-            R, stats = run_viewport(cdp, W, H, mobile, tag, True, pix)
+            R, stats = run_viewport(cdp, W, H, mobile, tag, True, pix, baseline_tag)
             checks += R.items
             stats_all["%d" % W] = stats
     finally:

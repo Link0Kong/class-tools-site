@@ -62,7 +62,8 @@ def tcb_sql(sql):
 
 
 def load_cloud():
-    s = open(INDEX, encoding="utf-8").read()
+    import _source_utils
+    s = _source_utils.app_js()  # 拆分后 CB/CBK 在 src/app.js
     base = re.search(r'var CB="([^"]+)"', s).group(1)
     key = re.search(r'var CBK="([^"]+)"', s).group(1)
     return base, key

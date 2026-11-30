@@ -31,6 +31,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -599,8 +600,10 @@ async function run(){
     T("趋势图横滑不触发站点切工具（CURTAB 不变）", act0==="s-power"&&act1==="s-power", act0+"->"+act1);
     var hp0=powerReqs(fr).length,hh0=histReqs(fr).length;
     click(fr,"#pwRefresh");await sleep(1600);
-    T("30 天档刷新：力拉 power（≥+1）与 24h/7d/30d + 70d 比较窗口（+4）",
-      powerReqs(fr).length>=hp0+1&&histReqs(fr).length===hh0+4, (powerReqs(fr).length-hp0)+"/"+(histReqs(fr).length-hh0));
+    T("30 天档刷新：力拉 power（≥+1）与 24h/7d/30d + 70d 分片比较窗口（≥+4，70 天窗口按 30 天切片）",
+      powerReqs(fr).length>=hp0+1&&histReqs(fr).length>=hh0+4&&
+      histReqs(fr).slice(hh0).some(function(r){return /ts=gte\./.test(r.url)&&/ts=lt\./.test(r.url);}),
+      (powerReqs(fr).length-hp0)+"/"+(histReqs(fr).length-hh0));
     var h24=histReqs(fr).length;
     click(fr,'#pwRanges [data-range="24h"]');
     await waitFor(function(){return txt(fr,"#pwTrendTitle").indexOf("24h")>=0;},8000);
@@ -722,7 +725,7 @@ document.getElementById("f").addEventListener("load",function(){
 
 
 def build_previews():
-    src = open(SRC, encoding="utf-8").read()
+    src = _source_utils.page_text(SRC)
     inject = (INJECT.replace("__SID_A__", SID_A).replace("__NAME__", NAME)
               .replace("__ROWS__", json.dumps(ROWS, ensure_ascii=False))
               .replace("__HIST__", json.dumps(HIST, ensure_ascii=False))
@@ -828,7 +831,7 @@ def wait_report(slot, secs=150):
 
 def static_checks():
     out = []
-    src = open(SRC, encoding="utf-8").read()
+    src = _source_utils.page_text(SRC)
     out.append(("版本号仍为 2.0.0", 'var APP_VER="2.0.0"' in src, ""))
     out.append(("存在 s-power section", 'id="s-power"' in src, ""))
     out.append(("「全部」页卡片 data-open=power（模板生成）",

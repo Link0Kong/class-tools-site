@@ -132,10 +132,11 @@ def T(name, ok, note=""):
 
 
 def load_gateway():
-    """从 tools/index.html 解析 CB / CBK 到内存（不打印、不落盘）。"""
+    """从 tools/src/app.js 解析 CB / CBK 到内存（不打印、不落盘；拆分后配置在应用脚本里）。"""
     global CB, KEY
     try:
-        html = open(INDEX, encoding="utf-8", errors="replace").read()
+        import _source_utils
+        html = _source_utils.app_js()
         cb = re.search(r'var CB="([^"]+)"', html)
         ck = re.search(r'var CBK="([^"]+)"', html)
         if not cb or not ck:

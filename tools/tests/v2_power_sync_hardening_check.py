@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -202,7 +203,7 @@ BOOT_READY = ("(function(){var b=document.querySelector('#tabsBar button');"
 
 
 def build_preview():
-    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(os.path.join(ROOT, "index.html"))
     mock = MOCK.replace("__SID__", SID)
     html = html.replace("<head>", "<head><script>" + mock + "</script>", 1)
     open(os.path.join(HERE, PV), "w", encoding="utf-8", newline="").write(html)

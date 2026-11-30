@@ -25,6 +25,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -69,7 +70,7 @@ touch = scrollmod.touch
 
 
 def static_checks():
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     flat = re.sub(r"\s+", "", html)
     # 取 fly → snap 函数体、commit 函数体
     i = html.find("function fly(el,dir,type,fn)")

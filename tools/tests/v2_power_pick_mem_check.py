@@ -39,6 +39,7 @@ SRC = os.path.abspath(os.environ.get("SPEC_CHECK") or os.path.join(TOOLS, "index
 QA = os.path.join(HERE, "_qa_v2")
 sys.path.insert(0, QA)
 import _cdp  # noqa: E402
+import _source_utils
 
 SID = "9999000001"
 NAME = "测试同学"
@@ -47,7 +48,7 @@ REAL_ROOM = "4-23B---423"
 ALT_ROOM = "4-23B---425"
 ROOM13 = "1-13---324"
 
-SRC_TEXT = open(SRC, encoding="utf-8").read()
+SRC_TEXT = _source_utils.page_text(SRC)
 PASS = 0
 FAIL = 0
 FAILS = []

@@ -27,6 +27,8 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+import _source_utils  # noqa: E402  拆分后模板/CB 在 src/app.js；线上由外链 assets 解析
+
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
@@ -87,6 +89,15 @@ def decode_tpl(index_html):
         return raw, b64
     except Exception:
         return None, b64
+
+
+def page_js_text(index_html):
+    """线上页面拆分后应用脚本在 <script src="assets/app-<sha8>.js">；旧单文件页原样返回。"""
+    m = re.search(r'<script src="(assets/app-[0-9a-f]{8}\.js)"></script>', index_html)
+    if not m:
+        return index_html
+    _, _, body = fetch("https://tool.furina.fun/" + m.group(1))
+    return body.decode("utf-8", "replace")
 
 
 def fmt_ts(v):
@@ -173,7 +184,8 @@ def main():
         return finish()
 
     # ---------- 2. 解码 NOTICE_TPL_B64 ----------
-    tpl, b64 = decode_tpl(index_html)
+    live_js = page_js_text(index_html)
+    tpl, b64 = decode_tpl(live_js)
     if tpl:
         open(os.path.join(OUT, "notice_tpl_online.html"), "w", encoding="utf-8", newline="").write(tpl)
         tpl_sha = hashlib.sha256(tpl.encode("utf-8")).hexdigest()
@@ -187,8 +199,7 @@ def main():
     # 与本地 index.html 的嵌入模板对照（Lead 可能并发集成；不一致只警告不硬失败）
     local_note = "本地 index.html 不存在"
     try:
-        local_html = open(LOCAL_INDEX, encoding="utf-8", errors="replace").read()
-        ltpl, _ = decode_tpl(local_html)
+        ltpl, _ = decode_tpl(_source_utils.app_js())
         if ltpl:
             lsha = hashlib.sha256(ltpl.encode("utf-8")).hexdigest()
             same = (lsha == tpl_sha)
@@ -237,7 +248,7 @@ def main():
       ("通过（仅 ACTION_SHORT 历史归一映射键，输出已归一为报名截止）" if no_yijiezhi else "模板仍含旧渲染文案"))
 
     # ---------- 4. 云端 public.notices 只读核对 ----------
-    rows, err = cloud_rows(index_html)
+    rows, err = cloud_rows(live_js)
     if rows is None:
         S("L4 云端 public.notices 只读可访问", False, err)
         return finish(tpl_sha)

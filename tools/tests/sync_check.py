@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -723,7 +724,7 @@ H_FUNC = "_sync_harness.html"
 
 
 def build_preview():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     hook = ("window.__sync={UD:UD,NT:NT,D:D,AUTH:AUTH,A:A,TT:TT,gotoTab:gotoTab,ttSyncPull:ttSyncPull,"
             "POWER:(typeof POWER!==\"undefined\"?POWER:null),"
             "WATER:(typeof WATER!==\"undefined\"?WATER:null),"
@@ -1325,7 +1326,7 @@ def main():
             os.remove(os.path.join(REPORT_DIR, fn))
         except Exception:
             pass
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     static_checks(html)
     build_preview()
     build_harness(H_FUNC)

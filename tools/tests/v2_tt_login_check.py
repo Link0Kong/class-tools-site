@@ -27,6 +27,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -177,7 +178,7 @@ try{
 
 
 def build_previews():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     for name, seed_local in ((PREVIEW, []),):
         fill = (INJECT.replace("__MEMBERS__", json.dumps(MEMBERS, ensure_ascii=False))
                        .replace("__PUBLIC_TT__", json.dumps(PUBLIC_TT, ensure_ascii=False))
@@ -661,7 +662,7 @@ def main():
             os.remove(os.path.join(REPORT_DIR, fn))
         except Exception:
             pass
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     static_checks(html)
     build_previews()
     build_preview_clear()

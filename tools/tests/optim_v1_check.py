@@ -20,6 +20,7 @@ import socketserver
 import subprocess
 import functools
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -145,7 +146,7 @@ RUNNER = r"""
 
 
 def build_preview():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     mock = MOCK_HEAD.replace("__DATA__", json.dumps(DATA, ensure_ascii=False).replace("<", "\\u003c")) \
                     .replace("__SID__", SID).replace("__NAME__", NAME)
     if '<meta charset="utf-8">' in html:

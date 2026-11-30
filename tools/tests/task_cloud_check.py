@@ -6,6 +6,7 @@ from pathlib import Path
 
 from _test_account import TEST_SID
 from sync_browser_fixture import browser_fixture, click, screenshot, wait
+import _source_utils
 
 
 class TaskService:
@@ -126,7 +127,7 @@ def check_absence(html):
 
 def check(directory=None):
     service=TaskService()
-    html=(Path(__file__).resolve().parents[1]/'index.html').read_bytes()
+    html=_source_utils.page_bytes()
     html=html.replace(b'function enterClass(r){',b'window.fixtureEnterClass=enterClass;function enterClass(r){',1)
     marker=b'    window.addEventListener("online",function(){boot();pull(true);});'
     assert html.count(marker)==1

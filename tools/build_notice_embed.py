@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Embed the generated class-notice board into tools/index.html as an isolated iframe template."""
+"""Embed the generated class-notice board into tools/src/app.js as an isolated iframe template.
+
+2026-11-30 拆分后：应用脚本在 src/app.js（构建脚本生成 assets/app-<sha8>.js）。
+源模板仍是 web/briefdesk/build_notice_board.py 生成的 notice-board-live-demo.html。
+"""
 import base64
 import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 INDEX = HERE / "index.html"
+APP_JS = HERE / "src" / "app.js"
 NOTICE = HERE / "notice-board-live-demo.html"
 
 TOOLS_VARS = """
@@ -32,7 +37,13 @@ body{padding:0!important;background-image:none!important}
 """
 
 
-def main():
+def build_embedded_html():
+    """按最终 demo 生成通知 iframe 模板 HTML（纯函数，不写文件）。"""
+    if not NOTICE.exists():
+        raise SystemExit(
+            "缺少源模板 %s：请先运行 web/briefdesk/build_notice_board.py 重新生成（该文件不随发布目录保存），"
+            "再执行本脚本嵌入；不要手改 src/app.js 里的 NOTICE_TPL_B64。" % NOTICE
+        )
     s = NOTICE.read_text(encoding="utf-8")
     css = re.search(r"<style[^>]*>(.*?)</style>", s, re.S).group(1)
     body = re.search(r"<body[^>]*>(.*?)</body>", s, re.S).group(1)
@@ -105,15 +116,29 @@ function __noticeHeight(){ /* 父页固定视口 iframe + iframe 内部原生滚
             + body + "<script>var GROUPS=__DATA__;var FORMS={};var HOMEWORK=[];var SCHEDULE=[];"
             + code + "\n" + height_js + "</script></body></html>")
     b64 = base64.b64encode(html.encode("utf-8")).decode("ascii")
+    return html, b64
 
-    idxhtml = INDEX.read_text(encoding="utf-8")
-    if "var NOTICE_TPL_B64=" not in idxhtml:
-        raise SystemExit("NOTICE_TPL_B64 marker missing")
-    idxhtml = re.sub(r'var NOTICE_TPL_B64=".*?";',
-                     'var NOTICE_TPL_B64="' + b64 + '";', idxhtml, count=1, flags=re.S)
-    INDEX.write_text(idxhtml, encoding="utf-8", newline="\n")  # 固定 LF，避免 Windows 默认 CRLF 污染单文件
-    print("embedded notice template:", len(html), "bytes ->", len(b64), "b64")
+
+def build_embedded_b64():
+    """只返回 base64 模板（r3_notice_online_check 的 expected_template 复用，不写产品文件）。"""
+    return build_embedded_html()[1]
+
+
+def main():
+    if not APP_JS.exists():
+        raise SystemExit("缺少 %s（先运行 build_static_assets.py --extract 或确认拆分产物已入库）" % APP_JS)
+    html, b64 = build_embedded_html()
+    js = APP_JS.read_text(encoding="utf-8")
+    if "var NOTICE_TPL_B64=" not in js:
+        raise SystemExit("src/app.js 缺少 NOTICE_TPL_B64 marker")
+    js = re.sub(r'var NOTICE_TPL_B64=".*?";',
+                'var NOTICE_TPL_B64="' + b64 + '";', js, count=1, flags=re.S)
+    APP_JS.write_text(js, encoding="utf-8", newline="\n")  # 固定 LF，避免 Windows 默认 CRLF 污染源文件
+    import build_static_assets
+    rc = build_static_assets.build()
+    print("embedded notice template:", len(html), "bytes ->", len(b64), "b64 -> src/app.js + assets")
+    return rc
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

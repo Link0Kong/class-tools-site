@@ -28,6 +28,7 @@ SRC = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(WEB, "
 TMP = os.path.join(os.environ.get("TEMP", "/tmp"), "stage_drop_session_%d" % os.getpid())
 sys.path.insert(0, os.path.join(HERE, "_qa_v2"))
 import _cdp  # noqa: E402
+import _source_utils
 
 IMGD = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
 
@@ -162,7 +163,7 @@ def T(name, ok, note=""):
 def build():
     if not os.path.isdir(TMP):
         os.makedirs(TMP)
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">' + MOCK, 1)
     open(os.path.join(TMP, "index.html"), "w", encoding="utf-8").write(html)
 

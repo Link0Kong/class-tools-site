@@ -43,11 +43,12 @@ REL = os.path.relpath(SRC, TOOLS).replace("\\", "/")
 QA = os.path.join(HERE, "_qa_v2")
 sys.path.insert(0, QA)
 import _cdp  # noqa: E402
+import _source_utils
 
 SID = "9999000001"
 NAME = "测试同学"
 SHOTS = os.path.join(HERE, "_shots_web_batch2")
-SRC_TEXT = open(SRC, encoding="utf-8").read()
+SRC_TEXT = _source_utils.page_text(SRC)
 
 PASS = 0
 FAIL = 0
@@ -91,13 +92,15 @@ INIT = r"""
     window.fetch=function(u,o){
       o=o||{};
       var s=String((u&&u.url!==undefined)?u.url:u),m=String(o.method||"GET").toUpperCase();
-      if(s.indexOf("tcloudbasegateway")<0){
+      if(s.indexOf("tcloudbasegateway")<0&&s.indexOf("/v1/rdb/rest/")<0){
         if(s.indexOf("tt.json")>=0)return J({c:[],t:"",meta:{fetchedAt:Date.now()}});
         return _f.apply(this,arguments);
       }
       if(s.indexOf("/userdata")>=0)return m==="GET"?J([]):J([]);
       if(s.indexOf("rpc/class_members")>=0)return J([{seat:1,sid:"__SID__",name:"__NAME__",role:"",badge:""}]);
       if(s.indexOf("rpc/class_verify")>=0)return J({ok:true,token:"mock-token",sid:"__SID__",name:"__NAME__",role:"",badge:"",is_admin:false});
+      if(s.indexOf("rpc/auth_ok")>=0)return J(true);
+      if(s.indexOf("rpc/class_notices_meta")>=0)return J([]);
       if(s.indexOf("rpc/")>=0)return J({ok:true,seats:[]});
       if(s.indexOf("/notices")>=0){
         if(s.indexOf("select=*")>=0)return J([]);

@@ -37,11 +37,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 WEB = os.path.dirname(TOOLS)
 SRC = os.path.abspath(os.environ.get("SPEC_CHECK") or os.path.join(TOOLS, "index.html"))
-SRC_TEXT = open(SRC, encoding="utf-8").read()
 QA = os.path.join(HERE, "_qa_v2")
 sys.path.insert(0, QA)
 import _cdp  # noqa: E402
+import _source_utils
 
+SRC_TEXT = _source_utils.page_text(SRC)
 SID = "9999000001"
 NAME = "测试同学"
 SHOTS = os.path.join(HERE, "_shots_power_trend")
@@ -49,6 +50,8 @@ REAL_ROOM = "4-23B---423"
 SLOW_ROOM = "1-16---305"
 SLOW13 = "1-13---324"
 DAY = 86400000
+# 周三的每日采样足以验证慢楼栋的本周用电。测试时间与执行日无关。
+FIXED_NOW = int(datetime.fromisoformat("2026-11-25T18:30:00+08:00").timestamp() * 1000)
 PASS = 0
 FAIL = 0
 FAILS = []
@@ -98,7 +101,7 @@ def build_history(rv, now_ms, days=70):
     if days <= 5:
         start = today_ms - days * DAY
     else:
-        start = now_ms - days * DAY
+        start = (now_ms // 3600000) * 3600000 - days * DAY
     out = []
 
     if rv == REAL_ROOM:
@@ -198,6 +201,15 @@ def to_points(rows):
 SHIM = r"""
 (function(){
   try{
+    var RealDate=window.Date,now=__NOW__;
+    function FixtureDate(...args){
+      if(!new.target)return new RealDate(now).toString();
+      return args.length?new RealDate(...args):new RealDate(now);
+    }
+    FixtureDate.prototype=RealDate.prototype;
+    Object.setPrototypeOf(FixtureDate,RealDate);
+    FixtureDate.now=function(){return now;};
+    window.Date=FixtureDate;
     var REMOTE=__REMOTE__;
     window.__gw={remote:REMOTE,writes:[],hist:[]};
     var _f=window.fetch&&window.fetch.bind(window);
@@ -205,7 +217,7 @@ SHIM = r"""
     function S(){try{sessionStorage.setItem('__gwremote',JSON.stringify(window.__gw.remote));}catch(e){}}
     window.fetch=function(u,o){
       var url=String((u&&u.url)||u),m=String((o&&o.method)||'GET').toUpperCase();
-      if(url.indexOf('tcloudbasegateway.com')<0)return _f.apply(this,arguments);
+      if(url.indexOf('tcloudbasegateway.com')<0&&url.indexOf('/v1/rdb/rest/')<0)return _f.apply(this,arguments);
       if(m==='OPTIONS')return J('',204);
       if(url.indexOf('/userdata')>=0){
         if(m==='GET')return J([{id:'__SID__',blob:JSON.stringify(window.__gw.remote),ts:Date.now()}]);
@@ -218,9 +230,11 @@ SHIM = r"""
         var mm=url.match(/roomverify=eq\.([^&]+)/);
         var rv=mm?decodeURIComponent(mm[1]):'';
         var mts=url.match(/ts=gte\.([^&]+)/);
+        var end=url.match(/ts=lt\.([^&]+)/);
         var cut=mts?Date.parse(decodeURIComponent(mts[1])):0;
+        var upper=end?Date.parse(decodeURIComponent(end[1])):Infinity;
         window.__gw.hist.push({rv:rv,cut:cut,url:url});
-        var arr=(__HIST__[rv]||[]).filter(function(p){return Date.parse(p.ts)>=cut;});
+        var arr=(__HIST__[rv]||[]).filter(function(p){var ts=Date.parse(p.ts);return ts>=cut&&ts<upper;});
         return J(arr);
       }
       if(url.indexOf('/power?')>=0){
@@ -239,7 +253,7 @@ IDENT = ("try{localStorage.clear();sessionStorage.clear();"
 
 
 def ud_blob(sel=REAL_ROOM):
-    now = int(time.time() * 1000)
+    now = FIXED_NOW
     return {"v": 6, "at": {"homeTools": now, "fit": now, "draw": now, "group": now, "roster": now, "hide": now,
                            "tt": now, "prefs": now, "nick": now, "power": now, "water": now},
             "homeTools": ["draw", "hw", "nt", "tt"], "fit": {}, "draw": {}, "group": {}, "roster": {},
@@ -332,6 +346,7 @@ def make_rows():
 
 def page_script(hist, rows, cache):
     shim = SHIM.replace("__REMOTE__", json.dumps(ud_blob())).replace("__SID__", SID).replace("__NAME__", NAME)
+    shim = shim.replace("__NOW__", str(FIXED_NOW))
     shim = shim.replace("__HIST__", json.dumps(hist, ensure_ascii=False)).replace("__ROWS__", json.dumps(rows, ensure_ascii=False))
     init = IDENT.replace("__SID__", SID).replace("__NAME__", NAME)
     if cache is not None:
@@ -353,13 +368,32 @@ def main():
     os.makedirs(SHOTS, exist_ok=True)
     port = 8993
     srv = serve(port)
-    now = int(time.time() * 1000)
+    now = FIXED_NOW
     rows = make_rows()
     hist_rich = {REAL_ROOM: build_history(REAL_ROOM, now), SLOW_ROOM: build_history(SLOW_ROOM, now),
                  SLOW13: build_history(SLOW13, now)}
     hist_short = {REAL_ROOM: build_history(REAL_ROOM, now, days=5),
                   SLOW_ROOM: build_history(SLOW_ROOM, now, days=5),
                   SLOW13: build_history(SLOW13, now, days=5)}
+    # 2026-11-29 新口径：线上 power_history 只有约 24 天（建表起），30 天档的“上月”取不到 → 不显示
+    hist_30 = {REAL_ROOM: build_history(REAL_ROOM, now, days=30),
+               SLOW_ROOM: build_history(SLOW_ROOM, now, days=30),
+               SLOW13: build_history(SLOW13, now, days=30)}
+    # 今日 12:00 前断采（同步中断/新关注）：昨天完整、今天只有半天 → 覆盖守卫必须拦住，不能硬比
+    _today = datetime.fromtimestamp(now / 1000).replace(hour=0, minute=0, second=0, microsecond=0)
+    _today_ms = int(_today.timestamp() * 1000)
+    _gap_ms = int(_today.replace(hour=12).timestamp() * 1000)
+
+    def drop_today_before(rows_):
+        out = []
+        for r in rows_:
+            t = int(datetime.fromisoformat(r["ts"]).timestamp() * 1000)
+            if _today_ms <= t < _gap_ms:
+                continue
+            out.append(r)
+        return out
+
+    hist_gap = {k: drop_today_before(v) for k, v in hist_rich.items()}
     b = _cdp.Browser(window=(1280, 900))
     try:
         # ================= A. 静态 =================
@@ -367,8 +401,12 @@ def main():
         for name, cond in [
             ("A1 自然周期比较常量（较昨日/上周/上月同期）",
              all(k in SRC_TEXT for k in ('"24h":"较昨日同期"', '"7d":"较上周同期"', '"30d":"较上月同期"'))),
-            ("A2 自然周期窗口/覆盖/比较函数",
-             all(k in SRC_TEXT for k in ("naturalWindows:function", "naturalCompare:function", "cmpCoverage:function", "cmpSource:function"))),
+            ("A2 自然周期窗口/守卫/比较函数",
+             all(k in SRC_TEXT for k in ("naturalWindows:function", "naturalCompare:function", "cmpWindowOk:function", "cmpSource:function"))),
+            ("A2b 旧「35% 跨度」判定已移除（cmpCoverage 不再存在）", "cmpCoverage" not in SRC_TEXT),
+            ("A2c 新守卫常量（最短窗口/最小用电/断档容忍/分片）",
+             all(k in SRC_TEXT for k in ("PW_CMP_MIN_SPAN", "PW_CMP_MIN_CUR", "PW_CMP_MIN_PREV",
+                                          "PW_CMP_CHUNK_MS", "cmpGapTol:function"))),
             ("A3 慢楼栋隐藏 24h（slowBldOf/normRangeForSel/renderChips）",
              all(k in SRC_TEXT for k in ("slowBldOf:function", "normRangeForSel:function", "POWER.slowBldOf(POWER.sel)"))),
             ("A4 比较窗口按需补拉（ensureCompare）", "ensureCompare:function" in SRC_TEXT),
@@ -379,6 +417,14 @@ def main():
             ("A9 手机比例比较行独立（.pw-cmp 样式 + opt2PowerDelta 建独立行，不再追加进 .pw-ts）",
              ".pw-tile .pw-cmp" in SRC_TEXT and 'line.className="pw-cmp ' in SRC_TEXT
              and 'ts.insertAdjacentElement("afterend",line)' in SRC_TEXT),
+            ("A10 比较行自带基准（今日/本周/本月 + 已用度数）",
+             "PW_CMP_BASIS" in SRC_TEXT and "pw-cmp-basis" in SRC_TEXT and "basis:(PW_CMP_BASIS" in SRC_TEXT),
+            ("A11 不可比时给「同期数据不足」弱提示（不再静默消失）",
+             "同期数据不足" in SRC_TEXT and "cmpHint:function" in SRC_TEXT and "pw-cmp-none" in SRC_TEXT),
+            ("A12 长窗口分片取数（70 天窗口按 30 天切片，带 ts=lt 上界）",
+             "PW_CMP_CHUNK_MS" in SRC_TEXT and "&ts=lt." in SRC_TEXT),
+            ("A13 历史保留期注释已改为 75 天（30 天档需要上月数据）",
+             "历史保留期 75 天" in SRC_TEXT or "保留期 75 天" in SRC_TEXT),
         ]:
             T(name, cond)
 
@@ -395,6 +441,13 @@ def main():
         T("B2 实时房默认近24h且比较=较昨日同期（百分比符合自然周期口径）",
           "较昨日同期" in (s["delta"] or "") and got24 is not None and abs(got24 - round(exp24 or 0)) <= 1,
           (s["delta"], exp24, got24))
+        basis24 = p.evaluate("(function(){var b=document.querySelector('#pwUseTile .pw-cmp-basis');return b?b.textContent:null;})()") or ""
+        T("B2b 比较行自带基准「今日 X 度」（不再是裸百分比）",
+          basis24.startswith("今日 ") and basis24.endswith(" 度") and len(basis24) > 4, basis24)
+        cu24 = usage_between(to_points(hist_rich[REAL_ROOM]), *windows("24h", now)[0])
+        T("B2c 基准度数 = 今日 00:00→现在 的用电（与百分比同源）",
+          cu24 is not None and abs(float(basis24.split(" ")[1]) - cu24) <= 0.05,
+          (basis24, cu24))
         T("B3 比较徽标 title 说明统计时段", "今日 00:00" in (s["deltaTitle"] or ""), s["deltaTitle"])
         p.screenshot(os.path.join(SHOTS, "1280_24h.png"))
         pick_range(p, "7d")
@@ -452,6 +505,33 @@ def main():
         T("C2 历史仅 5 天：近7天「较上周同期」不显示（不硬凑残缺周期）", "较上周同期" not in (ss7["delta"] or ""), ss7["delta"])
         ps.screenshot(os.path.join(SHOTS, "390_short_7d.png"))
         ps.close()
+
+        print("\n== C3 30 天档：上月不在保留期（线上真实情形） ==")
+        p30s = new_page(b, port, hist_30, rows, cache=ud_blob(), w=390, h=844, mobile=True)
+        open_power(p30s)
+        wait_delta(p30s)
+        pick_range(p30s, "30d")
+        wait_delta(p30s)          # 等比较取数（30d + 70d 分片）完成；不会出现百分比
+        s30s = snapshot(p30s)
+        T("C3 仅 30 天历史：30 天档不显示「较上月同期」（不硬凑）",
+          "较上月同期" not in (s30s["delta"] or ""), s30s["delta"])
+        T("C3b 不可比时显示「同期数据不足」弱提示（不再静默消失）",
+          "同期数据不足" in (s30s["tile2"] or ""), s30s["tile2"])
+        T("C3c 30 天档 tile 仍正常显示用电量（不是空态）",
+          "近 30 天用电—" not in (s30s["tile2"] or ""), (s30s["tile2"] or "")[:70])
+        p30s.screenshot(os.path.join(SHOTS, "390_30d_no_prev.png"))
+        p30s.close()
+
+        print("\n== C4 今日断采：覆盖不足不硬比 ==")
+        pg = new_page(b, port, hist_gap, rows, cache=ud_blob(), w=390, h=844, mobile=True)
+        open_power(pg)
+        wait_delta(pg)
+        sg = snapshot(pg)
+        T("C4 今日 12:00 前无采样：24h 档不显示百分比（旧口径会显示 -61%）",
+          "较昨日同期" not in (sg["delta"] or ""), sg["delta"])
+        T("C4b 断采时显示「同期数据不足」", "同期数据不足" in (sg["tile2"] or ""), sg["tile2"])
+        pg.screenshot(os.path.join(SHOTS, "390_gap_24h.png"))
+        pg.close()
 
         print("\n== D 请求去重 / 多宽度 ==")
         pd = new_page(b, port, hist_rich, rows, cache=ud_blob(), w=430, h=900, mobile=True)

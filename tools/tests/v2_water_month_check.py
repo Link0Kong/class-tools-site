@@ -32,10 +32,49 @@ import shutil
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import water_check as W
+import _source_utils  # 拆分后源码在 src/app.*
 
 SHOTS = os.path.join(HERE, "_water_shots")
 RESULTS = []
 RUN_TMP = None
+
+SHARED_ROOM_MOCK = """<script>
+(function(){
+  const seed = JSON.parse(new URLSearchParams(location.search).get('shared') || '{}');
+  const rooms = new Map(Object.entries(seed).map(([rv, room]) => [rv, {roomverify:rv, persons:room.p}]));
+  const records = new Map();
+  for (const [rv, room] of Object.entries(seed)) {
+    records.set(rv, room.recs.map(rec => ({roomverify:rv, month:rec.m, reading:rec.r, persons:room.p})));
+  }
+  window.__waterWrites = [];
+  const fetchBeforeShared = window.fetch;
+  window.fetch = function(input, options={}) {
+    const url = new URL(String((input && input.url) || input), location.href);
+    const table = url.pathname.split('/').pop();
+    const json = (payload, range) => Promise.resolve(new Response(JSON.stringify(payload), {
+      headers: range ? {'Content-Range':range} : {}
+    }));
+    if (table === 'auth_ok') return json(true);
+    if (table !== 'water' && table !== 'water_room') return fetchBeforeShared.apply(this, arguments);
+    if (options.method === 'POST') {
+      const row = JSON.parse(options.body);
+      if (table === 'water') {
+        const list = (records.get(row.roomverify) || []).filter(old => old.month !== row.month);
+        records.set(row.roomverify, list.concat(row));
+      } else {
+        rooms.set(row.roomverify, row);
+      }
+      __waterWrites.push(row);
+      return Promise.resolve(new Response(null, {status:204}));
+    }
+    const rv = (url.searchParams.get('roomverify') || '').replace(/^eq\\./, '');
+    const list = table === 'water' ? records.get(rv) || [] : rooms.has(rv) ? [rooms.get(rv)] : [];
+    const offset = Number(url.searchParams.get('offset') || '0');
+    const page = list.slice(offset, offset + Number(url.searchParams.get('limit') || '100'));
+    return json(page, page.length ? offset + '-' + (offset+page.length-1) + '/' + list.length : '*/' + list.length);
+  };
+})();
+</script>"""
 
 
 def T(key, ok, note=""):
@@ -119,11 +158,13 @@ def open_pop(cdp):
 
 
 def nav_fixture(cdp, rooms, power_sel=None):
-    seed = W.ud_blob(power_sel=(W.RV321 if power_sel is None else power_sel), water_rooms=rooms)
-    ok = W.nav(cdp, W.purl(ud=seed), clear=True)
+    seed = W.ud_blob(power_sel=(W.RV321 if power_sel is None else power_sel), with_water=False)
+    ok = W.nav(cdp, W.purl(ud=seed) + "&shared=" + W.enc(json.dumps(rooms)), clear=True)
     W.wait_ud_baseline(cdp, W.SID_A)
     W.open_water_page(cdp)
-    W.sleep(0.5)
+    if rooms:
+        expected_rows = len(rooms[W.RV321]["recs"])
+        assert W.wait_js(cdp, "document.querySelectorAll('#wtList [data-wm]').length === %d" % expected_rows), "共享水量未加载"
     return ok
 
 
@@ -132,7 +173,7 @@ def recs3():
 
 
 def static_checks():
-    src = open(W.SRC, encoding="utf-8").read()
+    src = _source_utils.page_text(W.SRC)
     out = []
     ids = ["wtMonth", "wtMonthBtn", "wtMonthPrev", "wtMonthNext", "wtMonthPop",
            "wtMonthGrid", "wtMonthYPrev", "wtMonthYNext", "wtMonthNow", "wtMonthClose",
@@ -158,7 +199,7 @@ def main():
     RUN_TMP = W.RUN_TMP
     os.makedirs(RUN_TMP, exist_ok=True)
     W.PREVIEW = os.path.join(RUN_TMP, "_month_preview.html")
-    W.build_preview()
+    W.build_preview(SHARED_ROOM_MOCK)
     os.makedirs(SHOTS, exist_ok=True)
 
     for name, ok, note in static_checks():
@@ -245,7 +286,7 @@ def main():
         W.click(cdp, "#wtMonthPrev")
         W.sleep(0.2)
         mv = W.jval(cdp, "#wtMonth")
-        T("C08 ‹ 上一个月：2026-01 → 2025-12（跨年）", mv == "2025-12", mv)
+        T("C08 ‹ 1 月回到上一年 12 月", mv == "%d-12" % (int(W.M0[:4]) - 1), mv)
         W.click(cdp, "#wtMonthNext")
         W.sleep(0.2)
         T("C09 › 下一个月：2025-12 → 2026-01", W.jval(cdp, "#wtMonth") == W.M0[:4] + "-01",
@@ -305,9 +346,9 @@ def main():
           W.M2 in W.jtext(cdp, "#wtPreview") and W.jval(cdp, "#wtMonth") == W.M1,
           W.jtext(cdp, "#wtPreview")[:120])
         W.click(cdp, "#wtSave")
-        W.sleep(0.5)
+        saved = W.wait_js(cdp, "__waterWrites.some(r=>r.roomverify===%s&&r.month===%s&&r.reading===145)" % (js(W.RV321), js(W.M1)))
         T("C17 保存使用所选月份：历史出现 M1 行",
-          W.ev(cdp, "(function(){return !!document.querySelector('#wtList [data-wm=%s]');})()" % js(W.M1)) is True,
+          saved and W.wait_js(cdp, "!!document.querySelector('#wtList [data-wm=%s]')" % js(W.M1)),
           "")
 
         # 程序化 set_input 兼容（脚本/测试路径）

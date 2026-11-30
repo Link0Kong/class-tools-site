@@ -44,6 +44,7 @@ ROOT = os.path.dirname(HERE)          # web/tools
 WEB = os.path.dirname(ROOT)           # web
 sys.path.insert(0, os.path.join(HERE, "_qa_v2"))
 import _cdp  # noqa: E402
+import _source_utils
 
 SRC = os.path.abspath(os.environ.get("V2L_SRC") or os.path.join(ROOT, "index.html"))
 DEMO = os.path.join(ROOT, "notice-board-live-demo.html")
@@ -168,7 +169,7 @@ FIXTURES = [
 
 
 def build_preview():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     idx = html.rfind("})();")
     if idx < 0:
         raise SystemExit("main script end not found")
@@ -205,7 +206,7 @@ def main():
     os.makedirs(REPORT_DIR, exist_ok=True)
     # 0) 静态：模板源（demo）与嵌入目标都必须带新版长期通知/期次/资料栏标记
     demo_txt = open(DEMO, encoding="utf-8").read()
-    src_txt = open(SRC, encoding="utf-8").read()
+    src_txt = _source_utils.page_text(SRC)
     T("S1 demo 模板含长期清单/资料栏/5 卡标记",
       all(k in demo_txt for k in ('data-act="data-toggle"', 'id="dataWrap"', 'data-card="longterm"',
                                   "function longtermListHTML")), "")

@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -146,7 +147,7 @@ RECORDER = r"""
 
 def build_variants():
     pc.build_previews()  # 生成 _power_preview.html（注入身份 + mock）
-    cur = open(os.path.join(ROOT, "index.html"), encoding="utf-8", newline="").read()
+    cur = _source_utils.page_text(os.path.join(ROOT, "index.html"))
     # 已登录预览：直接复制 pc 产物（identity 在 INJECT 中按 query 注入）
     # 未登录预览：当前 index + 只 mock fetch、不注入身份
     mock_out = r"""
@@ -253,7 +254,7 @@ def run_auth_logged_in(cdp, rec_id):
     T("C5 已登录：结束态无 auth-pending/id-locked、主内容可见",
       "auth-pending" not in final_cls and "id-locked" not in final_cls and vis == "visible", final_cls + " / " + vis)
     T("C6 已登录：加载过程从未出现 id-locked（无门禁闪烁）", "id-locked" not in seq2, seq2[:240])
-    src_html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    src_html = _source_utils.page_text(os.path.join(ROOT, "index.html"))
     T("C7 首帧隐藏规则存在：body 初始 auth-pending + CSS 隐藏 .wrap",
       '<body class="auth-pending">' in src_html and 'body.auth-pending .wrap{visibility:hidden}' in src_html, "")
 
@@ -285,7 +286,7 @@ def run_perf(cdp):
 
 
 def run_security():
-    src = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    src = _source_utils.page_text(os.path.join(ROOT, "index.html"))
     T("S1 无 eval( / new Function(（不动态执行字符串）",
       ("eval(" not in src) and ("new Function(" not in src), "")
     m = re.search(r'window\.addEventListener\("message",function\(e\)\{(.{0,1200})', src, re.S)

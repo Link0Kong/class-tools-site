@@ -12,6 +12,7 @@ CloudBase 网关 CORS 白名单又只放行该域名/127.0.0.1 —— 公网 IP 
 import os
 import re
 import sys
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -33,7 +34,7 @@ def lines_with(text, needle):
 
 
 def main():
-    text = open(SRC, encoding="utf-8").read()
+    text = _source_utils.page_text(SRC)
 
     # 1. 云端字面量必须保留（部署脚本靠它解析网关）
     T("var CB 网关字面量保留（https://…/v1/rdb/rest/）",

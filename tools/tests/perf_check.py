@@ -48,6 +48,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -254,7 +255,7 @@ H_SHOT = "_perf_h_shot.html"
 
 
 def build_previews():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     # 测试后门：暴露内部函数（仅测试预览页，产品文件不含）
     hook = ('window.__perf={cloudPull:cloudPull,NT:NT,HW:HW,D:D,AUTH:AUTH,TTL:TTL,needPull:needPull,'
             'syncedRead:syncedRead,visitedRead:visitedRead,gotoTab:gotoTab,cacheNoticesGet:cacheNoticesGet,'
@@ -716,7 +717,7 @@ def main():
             os.remove(os.path.join(REPORT_DIR, fn))
         except Exception:
             pass
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     static_checks(html)
     build_previews()
     build_harness(H_FUNC, FUNC_JS)

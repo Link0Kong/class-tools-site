@@ -23,6 +23,8 @@ import socketserver
 import time
 import urllib.parse
 
+import _source_utils  # 拆分后源码在 src/app.*
+
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
@@ -101,7 +103,7 @@ def wait_chart_stable(p, timeout=20):
 
 
 def static_checks():
-    src = open(pc.SRC, encoding="utf-8").read()
+    src = _source_utils.page_text(pc.SRC)
     m = re.search(r'<div class="pw-detail" id="pwDetail"[\s\S]*?</div>', src)
     T("C1 气泡 DOM 已移出 #pwDetail（固定在 .pw-trend-top 内）",
       bool(m) and "pwDetailTip" not in m.group(0)

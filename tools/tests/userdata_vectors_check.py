@@ -5,6 +5,7 @@ import json
 from _test_account import TEST_SID
 from identity_sync_check import IdentityService
 from sync_browser_fixture import HERE, browser_fixture, wait
+import _source_utils
 
 SHA = "6bbd74410d67d83ef41ab768530b8c2ddd7f12eecd580e472942523ee1b1552c"
 
@@ -13,7 +14,7 @@ def main():
     cases=json.loads((HERE.parents[1]/"contracts/userdata/v1.json").read_bytes())
     packed=json.dumps(cases,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
     assert hashlib.sha256(packed).hexdigest()==SHA
-    src=(HERE.parent/"index.html").read_bytes()
+    src=_source_utils.page_bytes()
     needle=b"function enterClass(r){"
     assert src.count(needle)==1
     service=IdentityService()

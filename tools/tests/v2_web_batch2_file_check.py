@@ -46,11 +46,12 @@ REL = os.path.relpath(SRC, TOOLS).replace("\\", "/")
 QA = os.path.join(HERE, "_qa_v2")
 sys.path.insert(0, QA)
 import _cdp  # noqa: E402
+import _source_utils
 
 SID = "9999000001"
 NAME = "测试同学"
 SHOTS = os.path.join(HERE, "_shots_web_batch2")
-SRC_TEXT = open(SRC, encoding="utf-8").read()
+SRC_TEXT = _source_utils.page_text(SRC)
 
 PASS = 0
 FAIL = 0

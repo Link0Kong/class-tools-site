@@ -13,6 +13,7 @@
 退出码 0 = 全绿。
 """
 import os, sys, io, json, re, time, shutil, tempfile, threading, http.server, socketserver, functools, subprocess, urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -72,7 +73,7 @@ LOCAL_GATE = 'try{localStorage.removeItem("zq_class_identity");localStorage.remo
 
 
 def build_previews():
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     for name, local in ((PREVIEW, LOCAL_MAIN), (PREVIEW_GATE, LOCAL_GATE)):
         inject = INJECT.replace("__LOCAL__", local)
         out = html.replace("<head>", "<head>" + inject, 1)
@@ -566,7 +567,7 @@ def main():
             os.remove(os.path.join(REPORT_DIR, f))
         except Exception:
             pass
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     static_checks(html)
     build_previews()
     build_harness(HARNESS_FUNC, FUNC_JS, PREVIEW, PREVIEW_GATE)

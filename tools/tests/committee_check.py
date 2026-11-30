@@ -31,6 +31,7 @@ import http.server
 import socketserver
 import subprocess
 import functools
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -132,7 +133,7 @@ MOCK_COLD = r"""
 
 
 def build(name, seed, mock, members_json):
-    html = open(SRC, encoding="utf-8").read()
+    html = _source_utils.page_text(SRC)
     inject = (INJECT.replace("__SEED__", seed)
                     .replace("__MEMBERS_JSON__", members_json)
                     .replace("__MOCK__", mock))

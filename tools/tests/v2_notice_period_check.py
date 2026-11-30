@@ -49,6 +49,7 @@ SID = "9999000005"
 NAME = "测试同学"
 # 契约固定时钟：2026-11-14 13:31 周六（+08:00）
 from datetime import datetime, timedelta, timezone  # noqa: E402
+import _source_utils
 
 FIX_NOW = int(datetime(2026, 11, 14, 13, 31, 0, tzinfo=timezone(timedelta(hours=8))).timestamp() * 1000)
 FIX_NOW_ISO = "2026-11-14T13:31:00+08:00"
@@ -106,15 +107,25 @@ window.addEventListener('error',function(e){window.__errs.push(String((e&&e.mess
 window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;window.__errs.push('rejection:'+String((r&&r.message)||r));});
 var _ce=console.error;console.error=function(){window.__cerrs.push(Array.prototype.map.call(arguments,function(x){try{return String(x);}catch(e){return '?';}}).join(' '));try{_ce.apply(console,arguments);}catch(e){}};
 var DATA=__DATA__;
+var marks=new Map();
+window.__v2pMarks=marks;
 function ok(obj){return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(obj);},text:function(){return Promise.resolve('');}});}
 var _f=window.fetch;
 window.fetch=function(u,o){
   var s=String((u&&u.url!==undefined)?u.url:u);
-  if(s.indexOf('tcloudbasegateway')>=0){
+  if(s.indexOf('tcloudbasegateway')>=0||s.indexOf('/v1/rdb/rest/')>=0){
     if(s.indexOf('rpc/class_members')>=0)return ok(DATA.members);
+    if(s.indexOf('rpc/auth_ok')>=0)return ok(true);
     if(s.indexOf('rpc/class_notices_meta')>=0)return ok(DATA.notices);
     if(s.indexOf('/notices')>=0)return ok(DATA.notices);
-    if(s.indexOf('/marks')>=0)return ok([]);
+    if(s.indexOf('/marks')>=0){
+      if(o&&o.method==='POST'){
+        var rows=JSON.parse(o.body);
+        rows.forEach(function(row){marks.set(row.id,row);});
+        return ok(rows);
+      }
+      return ok(Array.from(marks.values()));
+    }
     if(s.indexOf('/userdata')>=0)return ok([]);
     return ok([]);
   }
@@ -189,7 +200,7 @@ function refPending(g){
 
 
 def build_preview():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     idx = html.rfind("})();")
     if idx < 0:
         raise SystemExit("main script end not found")
@@ -225,7 +236,7 @@ def free_port():
 def main():
     os.makedirs(REPORT_DIR, exist_ok=True)
     demo_txt = open(DEMO, encoding="utf-8").read()
-    src_txt = open(SRC, encoding="utf-8").read()
+    src_txt = _source_utils.page_text(SRC)
     m = re.search(r'var NOTICE_TPL_B64="([^"]*)"', src_txt, re.S)
     tpl = base64.b64decode(m.group(1)).decode("utf-8", "replace") if m else ""
     T("S1 demo 模板含 5 张可点数据卡（data-card：pending/24h/7d/longterm/latest）",
@@ -462,10 +473,11 @@ def main():
         # 嵌入模式下模板 toast 由父页 noticeToastBridge 承接：断言父页 toast 文案
         time.sleep(0.2)
         parent_toast = p.evaluate("(function(){var t=document.querySelector('#toast');return t?t.textContent:''})()")
+        receipt = p.evaluate("Array.from(__v2pMarks.values()).some(r=>r.kind==='ntdone'&&r.ref==='g_period@occ:20261114'&&r.val===true)")
         T("O2 期次「本次已处理」：该期卡片消失、写 gid@occ done、待处理 -1、长期定义不受影响",
           od["occN"] == 1 and od["done"] == ["g_period@occ:20261114"] and od["statOpen"] == before["open"] - 1
-          and not od["baseDone"] and od["longterm"] == before["recur"] and parent_toast == "本期已处理",
-          json.dumps(dict(od, parentToast=parent_toast), ensure_ascii=False))
+          and not od["baseDone"] and od["longterm"] == before["recur"] and parent_toast == "本期已处理" and receipt,
+          json.dumps(dict(od, parentToast=parent_toast, receipt=receipt), ensure_ascii=False))
         # 下一期：推进到对应窗口，旧 done 不阻塞（g_period 无 until；daily 21:00 → 11-15 21:00）
         jf("W.__zqTest.setNow(Date.parse('2026-11-15T08:00:00+08:00'))")
         time.sleep(0.25)

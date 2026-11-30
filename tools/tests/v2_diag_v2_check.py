@@ -29,6 +29,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -218,7 +219,7 @@ LOCAL_GATE = 'try{localStorage.removeItem("zq_class_identity");}catch(e){}'
 
 
 def build_previews():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     fill = (INJECT.replace("__MEMBERS__", json.dumps(MEMBERS, ensure_ascii=False))
                    .replace("__HEALTH__", json.dumps(HEALTH, ensure_ascii=False))
                    .replace("__ANALYSIS__", json.dumps(ANALYSIS, ensure_ascii=False))
@@ -783,7 +784,7 @@ def main():
             os.remove(os.path.join(REPORT_DIR, fn))
         except Exception:
             pass
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     static_checks(html)
     build_previews()
     build_harness(HARNESS_MAIN, MAIN_JS, PREVIEW)

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from _test_account import TEST_SID
 from sync_browser_fixture import HERE, browser_fixture, screenshot, wait
+import _source_utils
 
 
 class VisibilityService:
@@ -67,7 +68,7 @@ class VisibilityService:
 
 
 def main(out):
-    src=(HERE.parent/"index.html").read_bytes()
+    src=_source_utils.page_bytes()
     needle=b"function enterClass(r){"
     hook=b"window.scopeQA={D,NT,HW,enterClass,membersPull,marksPull,noticeAdminEdit,canManage,owner:()=>syncOwner(),groups:()=>AUTO_NOTICES,hidden:()=>NT_HIDDEN};"
     service=VisibilityService()

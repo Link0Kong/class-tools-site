@@ -1,6 +1,11 @@
 # 班级小工具站（tool.furina.fun）· v2.0.0
 
-为班级服务的工具站，单文件静态页（`index.html`），**零外部依赖、原生浏览器 API**；班级数据走 CloudBase PostgreSQL（身份 token + RLS），本机 localStorage 作为缓存。当前版本 **2.0.0**（2026-11-05）。
+为班级服务的工具站，零依赖静态页（`index.html` 首屏壳 + `assets/app-<hash>.css|js` 内容哈希资源），**零外部依赖、原生浏览器 API**；班级数据走 CloudBase PostgreSQL（身份 token + RLS），本机 localStorage 作为缓存。当前版本 **2.0.0**（2026-11-05）。
+
+> 2026-11-30 性能拆分（audit web-01/02/03/19、cloud-08）：内联 CSS/JS 已移到 `src/app.css`、`src/app.js`，
+> 由 `python build_static_assets.py` 生成 `assets/app-<sha8>.css|js` 并回写 `index.html` 引用。
+> `index.html` 仍可双击直接打开（`file://` 下自动移除 `<base>`，按同目录解析 `assets/`）；
+> 改 CSS/JS 后必须跑 `python build_static_assets.py`，发布前跑 `python build_static_assets.py --check`。
 
 线上地址：**https://tool.furina.fun/**
 
@@ -59,15 +64,19 @@
 ## 3. 部署 / 更新（重要：改了必须同步）
 
 ```powershell
+cd %USERPROFILE%\.openclaw\workspace\web\tools
+python build_static_assets.py --check   # 先确认拆分产物与 src 一致
 cd %USERPROFILE%\.openclaw\workspace\web\deploy
-python sync_tools.py            # 同步 web\tools → Bucket 根目录
+python sync_tools.py            # 预检构建产物后同步 web\tools → Bucket 根目录（assets 先传、index.html 最后传）
+python ecs_site.py apply        # 从 OSS 拉 index.html + 全部 assets/app-* 到 ECS，并启用 /assets/app-* 1 年 immutable
 ```
 
 - Bucket：`tool-furina-fun` @ `oss-cn-hongkong`（公共读 + 静态网站托管）
-- 上传路径：根目录 `index.html`、`assets/qr_tools.png`、`tt.json`（教务课表快照，存在才传）
+- 上传路径：根目录 `index.html`、`assets/app-<sha8>.css|js`（内容哈希，先传）、`assets/*.png`、`tt.json`（存在才传）、`.well-known/*`
+- `src/` 只是源文件，不上传；`index.html` 只保留首屏壳，样式/脚本走可缓存的哈希资源
 - 课表快照：由 `web\jwxt\sync.py` 生成并自动上传（Windows 计划任务 `JwxtTimetableSync`，每天 07:00；`python sync.py --out ..\tools\tt.json --deploy` 手动跑一次）
 - 凭据：环境变量 `ALIYUN_AK_ID/ALIYUN_AK_SECRET`，否则读同目录 `creds.env`
-- 验证：`https://tool.furina.fun/`，或逐字节 sha256 比对
+- 验证：`https://tool.furina.fun/`，或逐字节 sha256 比对（`ecs_site.py verify` 会回读哈希资源与缓存头）
 
 首次开站 / 换证书（幂等，可重跑）：
 
@@ -104,11 +113,16 @@ python tests\selfcheck.py       # 交互冒烟：模拟点击全部按钮，断�
 python tests\overflow_check.py 430  # 横向溢出审计（逐 tab 收集，overflowCount=0）
 python tests\shots.py           # 各档宽度截图（iframe 固定宽度，HUD 显示 viewport/scrollW/overflow）
 python tests\export_check.py draw   # 抓出导出图片存盘核查（draw/group/flow/tt/hw/ft）
+python build_static_assets.py --check   # 拆分产物/引用与 src 一致（发布前门禁）
+python tests\split_assets_probe.py      # 拆分后资源加载探针：HTTP + file:// 直开、交互、传输体积
 ```
 
 仓库内文件
 
-- `index.html` —— 应用本体（单文件，约 68 KB）
-- `assets/qr_tools.png` —— 站点二维码（内容 `https://me.furina.fun/tools/`）
-- `tests/selfcheck.py`、`tests/shots.py`、`tests/export_check.py`、`tests/overflow_check.py` —— 自检脚本
+- `index.html` —— 首屏壳（约 110 KB；引用 `assets/app-<sha8>.css|js`）
+- `src/app.css`、`src/app.js` —— 样式/应用脚本源文件（改这里，再跑 `build_static_assets.py`）
+- `build_static_assets.py` —— 内容哈希资源生成器（默认构建；`--check` 幂等校验；`--extract` 一次性引导）
+- `assets/app-<sha8>.css|js` —— 构建产物（入库，发布时随 `deploy/sync_tools.py` 同步）
+- `assets/qr_tools.png`、`assets/gongan.png` —— 站点二维码 / 公安备案图标
+- `tests/selfcheck.py`、`tests/shots.py`、`tests/export_check.py`、`tests/overflow_check.py`、`tests/split_assets_probe.py` —— 自检脚本
 

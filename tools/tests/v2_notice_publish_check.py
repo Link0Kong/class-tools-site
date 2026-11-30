@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(HERE, "_qa_v2"))
 import _cdp  # noqa: E402
+import _source_utils  # noqa: E402  拆分后模板在 src/app.js
 
 DEMO = os.path.join(ROOT, "notice-board-live-demo.html")
 INDEX = os.path.join(ROOT, "index.html")
@@ -73,7 +74,7 @@ def extract_groups(path):
 
 def static_checks():
     demo = open(DEMO, encoding="utf-8").read()
-    idx = open(INDEX, encoding="utf-8").read()
+    idx = _source_utils.page_text(INDEX)
     m = re.search(r'var NOTICE_TPL_B64="([A-Za-z0-9+/=]+)"', idx)
     embedded = ""
     if m:

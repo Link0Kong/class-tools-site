@@ -41,6 +41,7 @@ import time
 import traceback
 import urllib.parse
 from datetime import date
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -481,13 +482,13 @@ def shot(cdp, path):
 # ---------------------------------------------------------------------------
 # 预览页构建 / URL
 # ---------------------------------------------------------------------------
-def build_preview():
-    src = open(SRC, encoding="utf-8").read()
+def build_preview(extra_init=""):
+    src = _source_utils.page_text(SRC)
     inject = (INJECT.replace("__SID_A__", SID_A).replace("__NAME__", NAME)
               .replace("__ROWS__", json.dumps(POWER_ROWS, ensure_ascii=False))
               .replace("__HIST__", json.dumps(POWER_HIST, ensure_ascii=False))
               .replace("__CATALOG__", json.dumps([[c[0], c[1], c[2]] for c in CATALOG], ensure_ascii=False)))
-    out = src.replace("<head>", "<head>" + inject, 1)
+    out = src.replace("<head>", "<head>" + inject + extra_init, 1)
     os.makedirs(os.path.dirname(PREVIEW), exist_ok=True)
     with open(PREVIEW, "w", encoding="utf-8") as f:
         f.write(out)
@@ -674,7 +675,7 @@ def toast_text(cdp):
 # ---------------------------------------------------------------------------
 def static_checks():
     out = []
-    src = open(SRC, encoding="utf-8").read()
+    src = _source_utils.page_text(SRC)
     flat = re.sub(r"\s+", "", src)
 
     def ck(name, ok, note=""):

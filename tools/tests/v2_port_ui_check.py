@@ -26,6 +26,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import _source_utils
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -399,7 +400,7 @@ run();
 
 
 def build_preview():
-    html = open(SRC, encoding="utf-8", newline="").read()
+    html = _source_utils.page_text(SRC)
     idx = html.rfind("})();")
     if idx < 0:
         raise SystemExit("[v2_port_ui_check] 找不到主脚本结尾锚点")
@@ -506,7 +507,7 @@ def main():
         os.remove(os.path.join(REPORT_DIR, "main.json"))
     except OSError:
         pass
-    raw = open(SRC, encoding="utf-8", newline="").read()
+    raw = _source_utils.page_text(SRC)
     results = static_checks(raw)
     tmp = tempfile.mkdtemp(prefix="v2port_")
     srv = None

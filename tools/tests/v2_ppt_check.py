@@ -54,6 +54,7 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
 sys.path.insert(0, os.path.join(HERE, "_qa_v2"))
 import _cdp  # noqa: E402
+import _source_utils
 
 SID = "3260799999"        # 测试身份学号（class_ids 里的 is_test 身份；非真实用户）
 NAME = "测试同学"
@@ -543,7 +544,7 @@ def top_tab(page):
 # ---------------------------------------------------------------- 静态检查
 def static_checks():
     try:
-        html = open(SRC, encoding="utf-8", newline="").read()
+        html = _source_utils.page_text(SRC)
     except Exception as e:  # noqa: BLE001
         R.add("静态：能读取 index.html", False, repr(e))
         return

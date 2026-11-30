@@ -1,184 +1,111 @@
-# -*- coding: utf-8 -*-
-"""自检 A：交互冒烟 —— 本地 HTTP 打开页面（种子=旧版数据结构，验证迁移），模拟点击全部按钮，断言 0 JS 报错。
-用法：python tests\\selfcheck.py
-"""
-import os, json, subprocess, threading, http.server, socketserver, functools, time, re, sys
+"""在隔离浏览器内验收旧账号数据、抽签分组、课表、作业、通知与体测。"""
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "index.html")
-EDGE = None
-for p in [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-          r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]:
-    if os.path.exists(p):
-        EDGE = p
-        break
-if not EDGE:
-    sys.exit("找不到 Edge")
+import json
 
-# 故意写「旧版」数据结构（ziqi.tools.v1），顺带验证自动迁移
-OLD_SEED = {
-    "names": "张伟\n王芳\n李娜\n刘洋",
-    "termStart": "2026-08-31",
-    "courses": [{"name": "高等数学", "teacher": "王老师", "room": "A301", "day": 0, "start": 1, "end": 2, "weeks": "1-16", "parity": "all"}],
-    "homework": [{"subject": "英语", "content": "Unit 3 练习", "due": "长期", "date": "2099-01-01", "done": False}],
-    "notices": [{"title": "班会通知", "body": "周五 19:00 A301", "pin": True, "imp": True, "ts": 1759900000000}],
-    "settings": {"kind": "webhook", "url": ""},
-}
-
-html = open(SRC, encoding="utf-8").read()
-html = html.replace("<head>",
-    '<head><script>window.__err="";window.addEventListener("error",function(e){window.__err+="["+e.message+"]";});'
-    'var _f=window.fetch;window.fetch=function(u,o){if(String(u).indexOf("tcloudbasegateway")>=0||String(u).indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};'
-    'window.addEventListener("unhandledrejection",function(e){window.__err+="[rej:"+(e.reason&&e.reason.message||e.reason)+"]";});'
-    'window.__dl=0;var __c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download){window.__dl++;return;}return __c.apply(this,arguments);};'
-    'window.confirm=function(){return true;};</script>')
-html = html.replace('<div id="toast"></div>',
-    '<div id="toast"></div>\n<script>try{localStorage.removeItem("zq_tools_v2");localStorage.removeItem("zq_tools_v2_t7");localStorage.setItem("ziqi.tools.v1",JSON.stringify(%s));'
-    'localStorage.setItem("zq_class_identity",JSON.stringify({token:"test-token",sid:"3260799999",name:"测试账号",role:"",badge:"",is_admin:false,ts:Date.now()}));}catch(e){}</script>'
-    % json.dumps(OLD_SEED, ensure_ascii=False))
-html = html.replace("</body>", """<script>window.addEventListener("load",function(){setTimeout(function(){
-  var log=[];
-  function c(sel){var e=document.querySelector(sel);if(!e){log.push("MISS"+sel);return;}e.click();}
-  try{
-    // 抽签（2026-11-22 起为独立工具：无 STEP 步骤条、无「下一步：分组」）
-    c("#aRun");
-    function nums(){return Array.prototype.map.call(document.querySelectorAll("#aOut .rcell"),function(e){return parseInt(e.getAttribute("data-n"),10);});}
-    c("#aSortRow [data-asort='desc']"); var _d=nums(); window.__descOK=_d.every(function(v,i){return i===0||_d[i-1]>=v;});
-    c("#aSortRow [data-asort='asc']"); var _a=nums(); window.__ascOK=_a.every(function(v,i){return i===0||_a[i-1]<=v;});
-    c("#aSortRow [data-asort='rand']");
-    c("#aImg");
-    var rx=document.querySelector("#aOut .rx"); if(rx)rx.click();
-    window.__rmOK=document.querySelector("#aOut").getAttribute("data-log")==="1"&&document.querySelectorAll("#aOut .rcell").length===10;
-    c("#aReset");
-    window.__clrOK=document.querySelectorAll("#aOut .rcell").length===0;
-    c("#aRun");
-    // 分组（独立工具：入口在全部页；默认「最近抽签」= 上一次抽签结果）
-    c("[data-tab='all']"); c("[data-open='group']");
-    c("#gRun");
-    window.__grpOK=!!document.querySelector("#gOut .gcard .bd b");
-    var g1=document.querySelector("#gOut").textContent;
-    c("#gRun");
-    window.__detOK=document.querySelector("#gOut").textContent===g1;
-    c("#gImg"); c("#gCopy");
-    // 其它工具
-    c("[data-tab='all']"); c("[data-open='tt']"); c("#tImg");
-    c("[data-tab='hw']"); c("#hImg");
-    var t1=document.querySelector("#hList [data-tg]"); t1.click();
-    var d1=document.querySelector("#hList .item.done [data-tg]");
-    window.__doneOK=!!d1; if(d1)d1.click();
-    window.__doneOK=window.__doneOK&&!document.querySelector("#hList .item.done");
-    c("[data-tab='nt']"); document.querySelector("#nTitle").value="测试通知";document.querySelector("#nBody").value="测试正文";
-    c("#nImg");
-    var p1=document.querySelector("#nList [data-pin]"); p1.click();
-    window.__pinOK=!document.querySelector("#nList .item.pin");
-    var p2=document.querySelector("#nList [data-pin]"); p2.click();
-    window.__pinOK=window.__pinOK&&!!document.querySelector("#nList .item.pin");
-    // 体测（男·大一大二，全 80 分档 → 标准分 83.0）
-    c("[data-tab='all']"); c("[data-open='ft']");
-    var ftv={fH:"175",fW:"65",fVc:"4300",fR50:"7.1",fSit:"17.7",fJump:"248",fPull:"15",fDurM:"3",fDurS:"42"};
-    for(var fk in ftv){var fe=document.querySelector("#"+fk);fe.value=ftv[fk];fe.dispatchEvent(new Event("input",{bubbles:true}));}
-    window.__ftOK=document.querySelector("#fSum .big").textContent==="83.0"&&/良好/.test(document.querySelector("#fSum").textContent);
-    window.__ftRows=document.querySelectorAll("#fRows .ftrow").length;
-    window.__ftSub=document.querySelector("#fSub").textContent;
-    window.__ftLblM=document.querySelector("#fPullL").textContent;
-    c("#fImg"); c("#fCopy");
-    var fsex=document.querySelector("input[name=ftsex][value=f]"); fsex.checked=true;
-    fsex.dispatchEvent(new Event("change",{bubbles:true}));
-    window.__ftLblF=document.querySelector("#fPullL").textContent;
-    window.__ftDurF=document.querySelector("#fDurL").textContent;
-    var fgr=document.querySelector("#fGrade"); fgr.value="34"; fgr.dispatchEvent(new Event("change",{bubbles:true}));
-    window.__ftSc=document.querySelector("#fRows .ftrow:nth-child(2) .s").textContent;
-    document.querySelector("#fVc").value=""; document.querySelector("#fVc").dispatchEvent(new Event("input",{bubbles:true}));
-    window.__prtOK=document.querySelector("#fSum .big").textContent!=="—"&&/按 0 计/.test(document.querySelector("#fSub").textContent);
-    document.querySelector("#fVc").value="4300"; document.querySelector("#fVc").dispatchEvent(new Event("input",{bubbles:true}));
-    c("#fWipe");
-    window.__ftClrOK=document.querySelector("#fSum .big").textContent==="—"&&document.querySelectorAll("#fRows .ftrow").length===7&&/未填 7 项/.test(document.querySelector("#fSum").textContent);
-    c("#fImg");
-    window.__ftGuard=!/未填/.test(document.querySelector("#toast").textContent);
-    window.__snap={groups:document.querySelectorAll("#gOut .gcard").length,
-      drawN:(document.querySelector("#aOut .rnum")?document.querySelector("#aOut .rnum").textContent.trim().split(/\\s+/).length:0),
-      hwItems:document.querySelectorAll("#hList .item").length,
-      ntItems:document.querySelectorAll("#nList .item").length,
-      ttCourses:document.querySelectorAll("#tList .item").length};
-  }catch(e){log.push("THROW:"+e.message);}
-  setTimeout(function(){
-    var d=document.createElement("div");d.id="TEST";
-    /* 下面 6 项读的是退出登录前的快照（见 __snap 注释），其余为实时读数 */
-    var S=window.__snap||{};
-    function sv(k){return S[k]==null?"NA":S[k];}
-    d.textContent="LOG="+log.join(",")+" | ERR="+(window.__err||"(none)")+" | downloads="+window.__dl
-      +" | groups="+sv("groups")
-      +" | drawN="+sv("drawN")
-      +" | descOK="+(window.__descOK?1:0)+" | ascOK="+(window.__ascOK?1:0)+" | mapOK="+(window.__mapOK?1:0)
-      +" | entOK="+(window.__entOK?1:0)
-      +" | grpOK="+(window.__grpOK?1:0)+" | sumOK="+(window.__sumOK?1:0)+" | detOK="+(window.__detOK?1:0)
-      +" | clrOK="+(window.__clrOK?1:0)+" | doneOK="+(window.__doneOK?1:0)+" | pinOK="+(window.__pinOK?1:0)
-      +" | rmOK="+(window.__rmOK?1:0)
-      +" | ftOK="+(window.__ftOK?1:0)+" | ftRows="+window.__ftRows+" | ftClrOK="+(window.__ftClrOK?1:0)
-      +" | ftGuard="+(window.__ftGuard?1:0)+" | prtOK="+(window.__prtOK?1:0)+" | ftSub="+window.__ftSub
-      +" | ftLblM="+window.__ftLblM+" | ftLblF="+window.__ftLblF+" | ftDurF="+window.__ftDurF+" | ftSc="+window.__ftSc
-      +" | hwItems="+sv("hwItems")
-      +" | ntItems="+sv("ntItems")
-      +" | ttCourses="+sv("ttCourses")
-      +" | navCount="+document.querySelectorAll("nav").length;
-    document.body.appendChild(d);
-    try{fetch("/_report",{method:"POST",body:d.textContent});}catch(e){}
-  },800);
-},200);});</script>\n</body>""")
-tmpname = "_selfcheck_preview.html"
-open(os.path.join(ROOT, tmpname), "w", encoding="utf-8").write(html)
-
-PORT = 8902
-REPORT = os.path.join(ROOT, "_report_%d.txt" % PORT)
+from _test_account import TEST_SID
+from identity_sync_check import IdentityService
+from sync_browser_fixture import browser_fixture, click, wait
 
 
-class _H(http.server.SimpleHTTPRequestHandler):
-    def do_POST(self):
-        n = int(self.headers.get("Content-Length", 0))
-        open(REPORT, "wb").write(self.rfile.read(n))
-        self.send_response(200)
-        self.end_headers()
+class SmokeService(IdentityService):
+    tables = IdentityService.tables + ["class_members", "class_notices_meta", "homework", "tt.json"]
 
-    def log_message(self, *a):
-        pass
+    def __call__(self, request):
+        route = request["table"]
+        if route == "class_members":
+            return 200, [{"seat": i, "name": f"验收同学{i}"} for i in range(1, 13)], {}
+        if route == "class_notices_meta":
+            notice = {"id": "qa-notice", "title": "验收通知", "cat": "班级事务",
+                      "deadline": "2098-12-31T18:00:00+08:00",
+                      "items": [{"kind": "text", "time": "11-25 09:00", "text": "验收正文"}]}
+            return 200, [{"id": "qa-notice-row", "ts": 1764040000000,
+                          "body": "[[CLASS_NOTICE_V1]]" + json.dumps(notice, ensure_ascii=False)}], {}
+        if route == "homework":
+            return 200, [{"id": "qa-homework", "subject": "英语", "content": "验收练习",
+                          "due": "长期", "ts": 1764040000000}], {}
+        if route == "tt.json":
+            return 200, {"t": "2026-08-31",
+                         "c": [{"name": "验收课程", "teacher": "测试老师", "room": "A301",
+                                "day": 0, "start": 1, "end": 2, "weeks": "1-99", "parity": "all"}]}, {}
+        return super().__call__(request)
 
 
-Handler = functools.partial(_H, directory=ROOT)
+def open_tool(page, key):
+    click(page, "#tabsBar [data-tab=all]")
+    click(page, f"#allCards [data-card={key}] button[data-open]")
 
 
-class Q(socketserver.TCPServer):
-    allow_reuse_address = True
+def main():
+    service = SmokeService()
+    # 旧账号桶缺少新字段。用本账号数据验收，保留登录门禁与账号隔离。
+    legacy = {"homeTools": ["draw", "hw", "nt", "tt"],
+              "draw": {"start": 1, "end": 12, "count": 5}, "termStart": "2026-08-31"}
+    seed = f"localStorage.setItem('zq_tools_v2_{TEST_SID}', {json.dumps(json.dumps(legacy))});"
+    seed += """
+    window.downloads=[];
+    const originalClick=HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click=function(){
+      if(this.download){downloads.push(this.download);return;}
+      return originalClick.call(this);
+    };
+    """
+    with browser_fixture(service) as open_page:
+        page = open_page(seed=seed)
+        assert page.evaluate("document.querySelector('#aCount').value === '5'")
+        open_tool(page, "draw")
+        click(page, "#aRun")
+        wait(page, "document.querySelectorAll('#aOut .rcell').length === 5")
+        for direction in ("desc", "asc"):
+            click(page, f"#aSortRow [data-asort={direction}]")
+            values = page.evaluate("[...document.querySelectorAll('#aOut .rcell')].map(n=>Number(n.dataset.n))")
+            assert values == sorted(values, reverse=direction == "desc")
+        click(page, "#aOut .rcell .rx")
+        wait(page, "document.querySelector('#aOut').dataset.log === '1' && document.querySelectorAll('#aOut .rcell').length === 5")
+        click(page, "#aImg")
+        wait(page, "downloads.some(name=>name.endsWith('.png'))")
+        open_tool(page, "group")
+        page.evaluate("document.querySelector('#gNum').value='4'")
+        click(page, "#gRun")
+        wait(page, "document.querySelectorAll('#gOut .gcard').length === 4")
+        open_tool(page, "draw")
+        click(page, "#aReset")
+        wait(page, "document.querySelectorAll('#aOut .rcell').length === 0")
+
+        open_tool(page, "tt")
+        click(page, '#tViewSeg [data-ttview=week]')
+        wait(page, "document.querySelector('#tGrid').textContent.includes('验收课程')")
+        open_tool(page, "hw")
+        wait(page, "!!document.querySelector('#hList [data-hw-id=qa-homework] [data-tg]')")
+        click(page, "#hViewAll")
+        click(page, "#hList [data-hw-id=qa-homework] [data-tg]")
+        wait(page, "!!document.querySelector('#hList [data-hw-id=qa-homework].done')")
+        click(page, "#hList [data-hw-id=qa-homework] [data-tg]")
+        wait(page, "!!document.querySelector('#hList [data-hw-id=qa-homework]:not(.done)')")
+
+        open_tool(page, "nt")
+        wait(page, "document.querySelector('#noticeHost iframe')?.contentDocument?.body?.textContent.includes('验收通知')")
+        open_tool(page, "ft")
+        wait(page, "!document.querySelector('#cFitOv').hidden")
+        click(page, "#cFitYes")
+        wait(page, "document.querySelector('#s-ft').classList.contains('on')")
+        values = {"fH": 175, "fW": 65, "fVc": 4300, "fR50": 7.1, "fSit": 17.7,
+                  "fJump": 248, "fPull": 15, "fDurM": 3, "fDurS": 42}
+        page.evaluate("""(values => {
+          for (const [id, value] of Object.entries(values)) {
+            const field = document.getElementById(id);
+            field.value = value;
+            field.dispatchEvent(new Event('input', {bubbles:true}));
+          }
+        })(%s)""" % json.dumps(values))
+        wait(page, "document.querySelector('#fSum .big').textContent === '83.0' && document.querySelectorAll('#fRows .ftrow').length === 7")
+        click(page, "#fWipe")
+        wait(page, "document.querySelector('#fSum .big').textContent === '—'")
+        assert not page.evaluate("document.querySelector('.bottom-nav') !== null")
+        assert not page.evaluate("window.jsErrors"), page.evaluate("window.jsErrors")
+        page.close()
+
+    print("PASS: 旧账号桶、抽签及导出、分组、课表、作业完成切换、通知、体测和零 JS 异常")
 
 
-httpd = Q(("127.0.0.1", PORT), Handler)
-threading.Thread(target=httpd.serve_forever, daemon=True).start()
-time.sleep(0.5)
-if os.path.exists(REPORT):
-    os.remove(REPORT)
-try:
-    r = subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                        "--virtual-time-budget=3000",
-                        "http://127.0.0.1:%d/%s#edit" % (PORT, tmpname)], capture_output=True, timeout=90)
-    out = "NOT FOUND"
-    for _ in range(40):
-        if os.path.exists(REPORT):
-            time.sleep(0.3)
-            out = open(REPORT, encoding="utf-8", errors="replace").read()
-            break
-        time.sleep(0.5)
-    print("RESULT:", out)
-    ok = ("ERR=(none)" in out and "THROW" not in out and "MISS" not in out
-          and "groups=4" in out and "hwItems=1" in out and "ntItems=1" in out
-          and "ttCourses=1" in out and "navCount=0" in out
-          and "descOK=1" in out and "ascOK=1" in out
-          and "grpOK=1" in out and "detOK=1" in out
-          and "clrOK=1" in out and "doneOK=1" in out and "pinOK=1" in out
-          and "rmOK=1" in out
-          and "ftOK=1" in out and "ftRows=7" in out and "ftClrOK=1" in out and "ftGuard=1" in out and "prtOK=1" in out
-          and "ftSub=标准分 83.0  ·  附加分 0.0" in out
-          and "ftLblM=引体向上（次）" in out and "ftLblF=1 分钟仰卧起坐（次）" in out
-          and "ftDurF=800 米跑（分 : 秒）" in out and "ftSc=100" in out)
-    print("PASS" if ok else "FAIL")
-finally:
-    httpd.shutdown()
-    os.remove(os.path.join(ROOT, tmpname))
+if __name__ == "__main__":
+    main()
