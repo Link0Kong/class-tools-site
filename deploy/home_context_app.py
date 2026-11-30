@@ -363,6 +363,7 @@ def batch_content(path, now, defaults, view):
         caption = row.get("translation")
         credit = row.get("sourceTitle")
         link = row.get("sourceUrl")
+        stamp = parse_time(row["publishedAt"]) if row["kind"] == "NEWS" else None
         english = row["kind"] in ENGLISH_GROUPS
         item = {"id": "card-" + digest(normalized(text) or text)[:24], "group": row["kind"], "text": text,
                 "weight": 1, "requires": ["pref:english"] if english else [], "avoids": [],
@@ -372,12 +373,18 @@ def batch_content(path, now, defaults, view):
         if caption:
             item["caption"] = caption
         if credit and credit not in policy.get("hiddenCredits", []):
-            stamp = parse_time(row.get("publishedAt")) if row["kind"] == "NEWS" else None
             item["credit"] = credit + stamp.astimezone(SHANGHAI).strftime(" · %m月%d日 %H:%M") if stamp else credit
             if link:
                 item["url"] = link
         items.append(item)
-        deployed.append(dict(row, text=text, tone="GENTLE"))
+        # Earlier period consumers validate every rotation ID, including those
+        # for sourced works. Their legacy prefixes differ from channel IDs.
+        legacy_kind = "ai" if row.get("generated") else "manual"
+        legacy_id = row["id"] if stamp else legacy_kind + "-" + item["id"].removeprefix("card-")
+        legacy = dict(row, id=legacy_id, tone="GENTLE")
+        if stamp:
+            legacy["summary"] = text
+        deployed.append(legacy)
     channel = {"source": CHANNEL_SOURCE, "pollSeconds": policy["pollSeconds"], "recentHours": policy["recentHours"],
                "show": sections, "contextSlack": 0, "toneWeight": 0, "policyRevision": policy_revision(policy), "items": items}
     channel["revision"] = digest([generated, end.isoformat(), channel])

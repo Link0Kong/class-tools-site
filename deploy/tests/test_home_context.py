@@ -67,6 +67,9 @@ def test_24_hour_cross_midnight_filter_and_legacy_views(tmp_path):
         result = app.batch_content(path, local, DEFAULTS, view)
         published = [item["publishedAt"] for item in result["rotation"]["entries"] if item["kind"] == "NEWS"]
         assert published == [eligible["publishedAt"]]
+        if view != "library":
+            assert all(re.fullmatch(r"(?:ai|manual|news)-[0-9a-f]{24}", item["id"])
+                       for item in result["rotation"]["entries"])
     for offset in (20, 50):
         result = app.batch_content(path, local + timedelta(minutes=offset), DEFAULTS, "channel")
         assert all(item["group"] != "NEWS" for item in result["card"]["items"])
