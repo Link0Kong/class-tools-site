@@ -247,7 +247,7 @@ def test_rotation_cooldown_recovery_and_late_request(tmp_path):
     midnight = NOW.astimezone(app.SHANGHAI).replace(hour=0)
     duration = timedelta(minutes=app.WINDOW_MINUTES)
     history = []
-    for index in range(8):
+    for index in range(84):
         instant = midnight + duration * index
         expected = app.batch_content(path, instant, DEFAULTS, "channel")
         first = app.stored_batch(rotation)["entries"]
@@ -329,3 +329,59 @@ def test_news_event_history_outlives_story_freshness(tmp_path):
                                                    "entries": [duplicate, unrelated]})
     later = app.batch_content(path, next_day, DEFAULTS, "channel")
     assert [item["text"] for item in later["card"]["items"] if item["group"] == "NEWS"] == [unrelated["text"]]
+
+
+def test_reviewed_restoration_is_consumed_once(tmp_path, monkeypatch):
+    path = tmp_path / app.BATCH_FILE
+    ledger = path.with_name(app.ROTATION_FILE)
+    key, row = next(iter(app.catalog().items()))
+    reviewed = {key: row}
+    monkeypatch.setattr(app, "catalog", lambda: reviewed)
+    for index, action in enumerate(("live", "withdraw", "restore", "withdraw", "old event", "new event")):
+        if action == "withdraw":
+            reviewed.clear()
+        elif action != "live":
+            reviewed[key] = dict(row, restoreReview="review-2" if action == "new event" else "review-1")
+        monkeypatch.setattr(app, "editorial_revision", lambda: str(index))
+        batch = app.batch_content(path, NOW + timedelta(days=2 * index), DEFAULTS, "channel")
+        assert bool(batch["card"]["items"]) == (action in ("live", "restore", "new event"))
+    assert app.stored_batch(ledger)["restorations"][app.digest(key)] == ["review-1", "review-2"]
+
+
+def test_schema8_uses_actual_legacy_end_and_fails_closed_on_damage(tmp_path):
+    path = tmp_path / app.BATCH_FILE
+    ledger = path.with_name(app.ROTATION_FILE)
+    instant = datetime(2026, 12, 2, 18, 20, tzinfo=app.SHANGHAI)
+    start, end = app.batch_window(instant, app.LEGACY_MINUTES)
+    app.batch_content(path, instant, DEFAULTS, "channel")
+    v = app.stored_batch(ledger)
+    v.update(schema=8, reviewVersion="previous", policyRevision="previous",
+             windows=[{"end": end.isoformat(), "rows": v["windows"][0]["rows"]}])
+    app.atomic_write(ledger, v)
+    first = app.batch_content(path, instant, DEFAULTS, "library")["cardDeployment"]["supply"]
+    assert first["schedule"] == "4h-v2"
+    assert (app.parse_time(first["windowStart"]), app.parse_time(first["windowEnd"])) == (start, end)
+    second = app.batch_content(path, end, DEFAULTS, "library")["cardDeployment"]["supply"]
+    assert second["schedule"] == "2h-v1" and not second["nextCapacityRisk"]
+    ledger_value = app.stored_batch(ledger)
+    assert len(ledger_value["windows"]) == 2
+    del ledger_value["withdrawn"]
+    app.atomic_write(ledger, ledger_value)
+    before = ledger.read_bytes()
+    with pytest.raises(ValueError, match="incomplete"):
+        app.batch_content(path, end, DEFAULTS, "channel")
+    assert ledger.read_bytes() == before
+
+
+def test_compatibility_projection_and_catalog_aliases(tmp_path):
+    from home_context_editorial import records, similar
+    path = tmp_path / app.BATCH_FILE
+    old = app.batch_content(path, NOW, DEFAULTS, "channel", legacy_english_filter=True)["card"]
+    library = app.batch_content(path, NOW, DEFAULTS, "library", legacy_english_filter=True)
+    modern = app.batch_content(path, NOW, DEFAULTS, "channel")["card"]
+    assert old["revision"] == library["cardDeployment"]["revision"]
+    assert {r["id"] for r in old["items"]} == {r["id"] for r in modern["items"]}
+    assert {r["group"] for r in old["items"] if r["requires"]} == {"ENGLISH_SENTENCE"}
+    assert sum(r["group"] in app.ENGLISH_GROUPS for r in modern["items"]) == 4
+    alias = next(r for r in records() if r["text"] == "休息属于劳作，正如眼睑属于眼睛。" and r["status"] == "withdrawn")
+    assert any(similar(alias, r, app.normalized) for r in app.catalog().values())

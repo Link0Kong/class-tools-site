@@ -101,6 +101,7 @@ def install(bundle):
     files = {
         APP / "home_context_app.py": bundle["home_context_app.py"],
         APP / "home_context_editorial.py": bundle["home_context_editorial.py"],
+        APP / "home_context_catalog.jsonl": bundle["home_context_catalog.jsonl"],
         APP / "task_ai_app.py": bundle["task_ai_app.py"],
         APP / "home_regions.tsv": bundle["home_regions.tsv"],
         APP / "card_channel.json": bundle["card_channel.json"],
@@ -198,7 +199,7 @@ def preflight_editorial(files):
         scratch = directory / "state"
         scratch.mkdir()
         for path, raw in files.items():
-            if path.suffix == ".py":
+            if path.suffix in (".py", ".jsonl"):
                 (directory / path.name).write_bytes(raw)
         for name in ("task_ai_app.py", "card_channel.json"):
             shutil.copy2(APP / name, directory / name)
@@ -218,14 +219,17 @@ for view in ("channel", "library", "period", ""):
     if view == "channel":
         assert value["card"]["source"] == "server-batch-v2"
         assert not value["card"]["show"]["phrase"] or value["card"]["items"]
+    if view == "library" and value["cardDeployment"]["supply"]["degraded"]:
+        raise ValueError("insufficient reviewed content in migrated state")
 """
         subprocess.run((sys.executable, "-B", "-c", script), cwd=directory, check=True)
 
 
 def install_editorial(bundle):
-    files = {APP / name: bundle[name] for name in ("home_context_app.py", "home_context_editorial.py")}
+    files = {APP / name: bundle[name] for name in ("home_context_app.py", "home_context_editorial.py", "home_context_catalog.jsonl")}
     for path, raw in files.items():
-        compile(raw, str(path), "exec")
+        if path.suffix == ".py":
+            compile(raw, str(path), "exec")
     daily_path = UNIT_DIR / DAILY
     files[daily_path] = bundle[DAILY]
     if not state("is-active", UNIT) or not state("is-active", TIMER):
@@ -237,6 +241,10 @@ def install_editorial(bundle):
         if path.is_file():
             shutil.copy2(path, backup / path.name)
     print("Backup:", backup, flush=True)
+    for prefix, path in (("default-", APP / "card_channel.json"), ("state-", STATE / "card_channel.json"),
+                         ("state-", STATE / "presentation.json")):
+        if path.is_file():
+            shutil.copy2(path, backup / (prefix + path.name))
     command("systemctl", "stop", TIMER, DAILY)
     published_state = STATE / "editorial_rotation.json"
     try:
@@ -264,7 +272,7 @@ def install_editorial(bundle):
                 raise RuntimeError("Editorial endpoint did not return a current response: " + suffix)
             if suffix == "?view=channel" and not value.get("card", {}).get("items"):
                 raise RuntimeError("Editorial channel is empty")
-            if suffix == "?view=library" and not value.get("cardDeployment", {}).get("ready"):
+            if suffix == "?view=library" and (not value.get("cardDeployment", {}).get("ready") or value["cardDeployment"]["supply"]["degraded"]):
                 raise RuntimeError("Editorial library is not ready")
     except (Exception, KeyboardInterrupt):
         command("systemctl", "stop", UNIT, DAILY, check=False)

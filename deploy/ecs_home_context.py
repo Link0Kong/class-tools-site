@@ -35,6 +35,7 @@ def payload(regions):
     paths = {
         "home_context_app.py": DEPLOY / "home_context_app.py",
         "home_context_editorial.py": DEPLOY / "home_context_editorial.py",
+        "home_context_catalog.jsonl": DEPLOY / "home_context_catalog.jsonl",
         "task_ai_app.py": DEPLOY / "task_ai_app.py",
         "home_regions.tsv": regions,
         "card_channel.json": APP / "card_channel.json",
@@ -71,7 +72,7 @@ def main():
         print(remote(script, "home-context-card-channel", 30, compress=True) or "")
         return 0
     if args.content_only:
-        names = ("home_context_app.py", "home_context_editorial.py")
+        names = ("home_context_app.py", "home_context_editorial.py", "home_context_catalog.jsonl")
         blobs = {name: (DEPLOY / name).read_bytes() for name in names}
         daily = "class-tools-home-context-daily.service"
         blobs[daily] = (APP / daily).read_bytes()

@@ -12,7 +12,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -30,7 +30,7 @@ from task_ai_app import OPENER, read_credential
 from home_context_editorial import (
     CHINESE_TARGET, COOLDOWN_HOURS, EDITORIAL_LIMITS, REVIEW_VERSION, TARGETS,
     WINDOW_MINUTES, WINDOW_SHARES, WINDOW_TARGET, editorial_length, editorial_rows,
-    identity, select_rows,
+    identity, select_rows, similar, LEGACY_MINUTES, SCHEDULE,
 )
 
 CONTENT_PATH = "/home-context/content/v1"
@@ -46,10 +46,10 @@ BATCH_FILE = "minhou_batch.json"
 NEWS_FILE = "editorial_news.json"
 CONTEXT_FILE = "editorial_weather_context.json"
 BATCH_LOCK = Lock()
-BATCH_SCHEMA = 8
+BATCH_SCHEMA = 9
 ROTATION_FILE = "editorial_rotation.json"
-MAX_STATE_BYTES = 512 * 1024
-EDITORIAL_FIELDS = {"subtype", "meaning", "original"}
+MAX_STATE_BYTES = 2 * 1024 * 1024
+EDITORIAL_FIELDS = {"subtype", "meaning", "original", "form", "locator", "work", "author", "collection", "restoreReview"}
 BATCH_LABELS = {"ENGLISH_SENTENCE": "英语句子", "ENGLISH_QUOTE": "英语名言", "POETRY": "中文诗词",
                 "FUN": "中文精选", "INTERACTION": "互动提问", "NEWS": "热点新闻"}
 TARGET_BATCH_SIZE = 30
@@ -237,6 +237,9 @@ def stored_batch(path, *, required=False):
         if len(raw) <= MAX_STATE_BYTES:
             value = json.loads(raw)
             if isinstance(value, dict) and value.get("source") == BATCH_SOURCE:
+                if required and value.get("schema") in (8, BATCH_SCHEMA) and not all(
+                        isinstance(value.get(k), list) for k in ("windows", "withdrawn", "catalogIds", "entries")):
+                    raise ValueError("incomplete publication ledger")
                 return value
     except FileNotFoundError:
         if not required:
@@ -255,6 +258,10 @@ def catalog():
     rows = {}
     for row, _ in editorial_rows():
         key = normalized(row["text"])
+        if key in rows or not editorial_length(row):
+            raise ValueError("invalid or duplicate live record: " + row["text"])
+        if any(similar(row, other, normalized) for other in rows.values()):
+            raise ValueError("equivalent live records require editorial review: " + row["text"])
         rows[key] = dict(row, id="source-" + digest(key)[:24])
     return rows
 
@@ -380,7 +387,7 @@ def editorial_revision():
                    WINDOW_SHARES, EDITORIAL_LIMITS, list(editorial_rows())])
 
 
-def batch_content(path, now, defaults, view):
+def batch_content(path, now, defaults, view, *, legacy_english_filter=False):
     policy = card_policy(defaults, path)
     start, end = publication_slot(now, policy["periodMinutes"])
     batch = ensure_batch(path, now, policy)
@@ -412,6 +419,11 @@ def batch_content(path, now, defaults, view):
         item = {"id": "card-" + digest(normalized(text) or text)[:24], "group": row["kind"], "text": text,
                 "weight": 1, "requires": ["pref:english"] if english else [], "avoids": [],
                 "score": 0, "tone": "", "size": group.get("size", "auto")}
+        # Harmony build 1000030 filters only ENGLISH_SENTENCE. The channel
+        # carries both kinds as English for unidentified clients; author,
+        # membership, card IDs and the management/period classifications survive.
+        if legacy_english_filter and english:
+            item["group"] = "ENGLISH_SENTENCE"
         if item["size"] == "auto":
             item["size"] = typography if english else "large"
         if caption:
@@ -444,7 +456,7 @@ def batch_content(path, now, defaults, view):
                                    for kind, label in BATCH_LABELS.items()}
             result["cardDeployment"] = {"generatedAt": generated, "expiresAt": end.isoformat(),
                                         "revision": channel["revision"], "batchLabel": label,
-                                        "ready": bool(batch["entries"])}
+                                        "ready": bool(batch["entries"]), "supply": batch["supply"]}
     if len(json_bytes(result)) > MAX_CONTENT_BYTES:
         raise ValueError("card channel payload exceeds client capacity")
     return result
@@ -503,7 +515,34 @@ def read_news(path):
 
 def history_entry(row):
     return {key: row[key] for key in ("kind", "text", "translation", "meaning", "original", "sourceUrl",
-                                     "publishedAt", "sourceTitle") if key in row}
+                                     "publishedAt", "sourceTitle", "locator") if key in row}
+
+
+def fill_window(eligible, cooling, rows, previous_keys, window_start):
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+    eligible.sort(key=lambda row: (
+        max((previous_keys.get(key, floor) for key in identity(row, normalized)), default=floor),
+        digest([window_start.isoformat(), row["text"]]),
+    ))
+    if len(rows) < WINDOW_TARGET:
+        # Reserve enough seats for Chinese readers before balancing the
+        # remaining editorial types. NEWS has its own two seats.
+        eligible_chinese = [row for row in eligible if row["kind"] not in ENGLISH_GROUPS]
+        chinese_needed = max(0, CHINESE_TARGET - sum(row["kind"] not in ENGLISH_GROUPS for row in rows))
+        eligible_english = [row for row in eligible if row["kind"] in ENGLISH_GROUPS]
+        english = sum(row["kind"] in ENGLISH_GROUPS for row in rows)
+        english_needed = max(0, WINDOW_TARGET - CHINESE_TARGET - english)
+        groups = [(eligible_chinese, chinese_needed), (eligible_english, english_needed)]
+        # A bilingual work has one seat. Alternate which language gets first
+        # choice so translations cannot permanently displace the original.
+        if int(window_start.timestamp()) // (WINDOW_MINUTES * 60) % 2:
+            groups.reverse()
+        for candidates, needed in groups:
+            rows = select_rows(candidates, cooling, min(WINDOW_TARGET, len(rows) + needed),
+                               normalized, window=True, initial=rows)
+        if len(rows) < WINDOW_TARGET:
+            rows = select_rows(eligible, cooling, WINDOW_TARGET, normalized, window=True, initial=rows)
+    return rows
 
 
 def publishable_batch(previous, path, now, policy):
@@ -515,14 +554,30 @@ def publishable_batch(previous, path, now, policy):
 
     # The predecessor stored only its last live batch. Seed from that response,
     # never from minhou_prepared.json. Older slots cannot be reconstructed.
+    if previous.get("schema") in (8, BATCH_SCHEMA) and not all(isinstance(previous.get(k), list)
+            for k in ("windows", "withdrawn", "catalogIds")):
+        raise ValueError("incomplete publication ledger")
+    if previous.get("schema", 0) > BATCH_SCHEMA:
+        raise ValueError("unsupported publication ledger")
     history = previous.get("windows", [])
     if previous.get("schema") == 7 and stored_start and policy["show"]["phrase"]:
-        _, old_end = batch_window(stored_start, WINDOW_MINUTES)
+        _, old_end = batch_window(stored_start, LEGACY_MINUTES)
         history = [{"end": old_end.isoformat(), "rows": [
             history_entry(row) for row in previous.get("entries", [])
             if isinstance(row, dict) and row.get("kind") in TARGETS and row["kind"] != "NEWS"
             and single_line(row.get("text"), CARD_TEXT_LIMIT)
         ]}]
+    for window in history:
+        if not isinstance(window, dict) or not (finish := parse_time(window.get("end"))):
+            raise ValueError("invalid publication window end")
+        if "start" not in window and previous.get("schema") in (7, 8):
+            window.update(start=(finish - timedelta(minutes=LEGACY_MINUTES)).isoformat(), schedule="4h-v2")
+        begin = parse_time(window.get("start"))
+        if not begin or not finish or begin >= finish or not isinstance(window.get("rows"), list) or any(
+                not isinstance(r, dict) or not single_line(r.get("text"), CARD_TEXT_LIMIT) for r in window["rows"]):
+            raise ValueError("invalid publication window")
+        if begin <= now < finish:
+            window_start, window_end = begin, finish
     reviewed = catalog()
     catalog_ids = {digest(text) for text in reviewed}
     withdrawn = set(previous.get("withdrawn", [])) | (set(previous.get("catalogIds", [])) - catalog_ids)
@@ -532,19 +587,26 @@ def publishable_batch(previous, path, now, policy):
             if text not in reviewed:
                 withdrawn.add(digest(text))
     history = [window for window in history if parse_time(window["end"]) > window_start - timedelta(days=7)]
-    current = next((window for window in history if parse_time(window["end"]) == window_end), None)
+    current = next((window for window in history if parse_time(window["end"]) == window_end and parse_time(window["start"]) == window_start), None)
     previous_keys = {}
     cooling = {}
     for window in history:
         finish = parse_time(window["end"])
-        if finish == window_end:
+        if window is current:
             continue
         for row in window["rows"]:
             for key in identity(row, normalized):
-                previous_keys[key] = finish
+                previous_keys[key] = max(previous_keys.get(key, finish), finish)
             if finish + timedelta(hours=COOLDOWN_HOURS) > window_start:
                 cooling[digest(row)] = row
 
+    restored = dict(previous.get("restorations", {}))
+    for text, row in reviewed.items():
+        key = digest(text)
+        event = row.get("restoreReview")
+        if key in withdrawn and event and event not in restored.get(key, []):
+            restored.setdefault(key, []).append(event)
+            withdrawn.remove(key)
     live_catalog = {text: row for text, row in reviewed.items() if digest(text) not in withdrawn}
     news_history = previous.get("recentNews", [])
     recent_news = [row for row in news_history if isinstance(row, dict) and row.get("kind") == "NEWS"
@@ -569,28 +631,10 @@ def publishable_batch(previous, path, now, policy):
         # Use previously unseen or least recently supplied identities first.
         # Per-window hashing provides deterministic tie-breaking without
         # changing stable card IDs.
-        floor = datetime.min.replace(tzinfo=timezone.utc)
-        eligible.sort(key=lambda row: (
-            max((previous_keys.get(key, floor) for key in identity(row, normalized)), default=floor),
-            digest([window_start.isoformat(), row["text"]]),
-        ))
-        if len(rows) < WINDOW_TARGET:
-            # Reserve enough seats for Chinese readers before balancing the
-            # remaining editorial types. NEWS has its own two seats.
-            eligible_chinese = [row for row in eligible if row["kind"] not in ENGLISH_GROUPS]
-            chinese_needed = max(0, CHINESE_TARGET - sum(row["kind"] not in ENGLISH_GROUPS for row in rows))
-            rows = select_rows(eligible_chinese, cooling, min(WINDOW_TARGET, len(rows) + chinese_needed),
-                               normalized, window=True, initial=rows)
-            eligible_english = [row for row in eligible if row["kind"] in ENGLISH_GROUPS]
-            english = sum(row["kind"] in ENGLISH_GROUPS for row in rows)
-            english_needed = max(0, WINDOW_TARGET - CHINESE_TARGET - english)
-            rows = select_rows(eligible_english, cooling, min(WINDOW_TARGET, len(rows) + english_needed),
-                               normalized, window=True, initial=rows)
-            if len(rows) < WINDOW_TARGET:
-                rows = select_rows(eligible, cooling, WINDOW_TARGET, normalized, window=True, initial=rows)
+        rows = fill_window(eligible, cooling, rows, previous_keys, window_start)
         chinese = sum(row["kind"] not in ENGLISH_GROUPS for row in rows)
         if current is None:
-            current = {"end": window_end.isoformat(), "rows": []}
+            current = {"start": window_start.isoformat(), "end": window_end.isoformat(), "schedule": SCHEDULE, "rows": []}
             history.append(current)
         # Preserve the union of what was live in this window, including rows
         # withdrawn mid-window. A revision must never shorten their cooldown.
@@ -623,13 +667,39 @@ def publishable_batch(previous, path, now, policy):
             shortfalls.append("chinese")
         if english < WINDOW_TARGET - CHINESE_TARGET:
             shortfalls.append("english")
-    value.update(windows=history, withdrawn=sorted(withdrawn), catalogIds=sorted(catalog_ids),
+    cool_until_next = set().union(*(identity(r, normalized)
+        for w in history if parse_time(w["end"]) + timedelta(hours=COOLDOWN_HOURS) > window_end
+        for r in w["rows"]))
+    reserve = [r for r in live_catalog.values() if valid_row(r, now, end, live_catalog)]
+    next_pool = [r for r in reserve if not identity(r, normalized) & cool_until_next]
+    next_chinese = sum(r["kind"] not in ENGLISH_GROUPS for r in next_pool)
+    next_english = len(next_pool) - next_chinese
+    projected_history = {digest(r): r for w in history if parse_time(w["end"])
+                         + timedelta(hours=COOLDOWN_HOURS) > window_end for r in w["rows"]}
+    for w in history:
+        for r in w["rows"]:
+            for key in identity(r, normalized):
+                previous_keys[key] = max(previous_keys.get(key, parse_time(w["end"])), parse_time(w["end"]))
+    next_rows = fill_window(next_pool, projected_history, [], previous_keys, window_end)
+    next_en = sum(r["kind"] in ENGLISH_GROUPS for r in next_rows)
+    value.update(restorations=restored, windows=history, withdrawn=sorted(withdrawn), catalogIds=sorted(catalog_ids),
                  policyRevision=policy_revision(policy),
                  recentNews=list({normalized(row["text"]): row for row in [
                      *recent_news, *(history_entry(row) for row in rows if row["kind"] == "NEWS"),
                  ]}.values()),
                  supply={"evergreen": evergreen, "chinese": chinese, "english": english,
-                         "shortfalls": shortfalls})
+                         "shortfalls": shortfalls, "degraded": bool(shortfalls),
+                         "windowStart": window_start.isoformat(), "windowEnd": window_end.isoformat(),
+                         "schedule": current["schedule"] if current else SCHEDULE, "reviewVersion": REVIEW_VERSION,
+                         "deficit": {"evergreen": max(0, WINDOW_TARGET - evergreen), "chinese": max(0, CHINESE_TARGET - chinese),
+                                     "english": max(0, WINDOW_TARGET - CHINESE_TARGET - english)} if policy["show"]["phrase"] else {},
+                         "subtypes": dict(Counter(r["subtype"] for r in rows if r["kind"] != "NEWS")),
+                         "reserve": dict(Counter(r["subtype"] for r in reserve)),
+                         "cooling": len({normalized(r["text"]) for w in history if w is not current
+                                        and parse_time(w["end"]) + timedelta(hours=COOLDOWN_HOURS) > window_start for r in w["rows"]}),
+                         "nextEligibleChinese": next_chinese, "nextEligibleEnglish": next_english,
+                         "nextProjected": {"chinese": len(next_rows) - next_en, "english": next_en},
+                         "nextCapacityRisk": len(next_rows) - next_en < CHINESE_TARGET or next_en < WINDOW_TARGET - CHINESE_TARGET})
     if len(json_bytes(value)) > MAX_STATE_BYTES or len(json_bytes(rows)) + 380 * len(rows) > MAX_BATCH_BYTES:
         raise ValueError("rotation exceeds size limit")
     return value
@@ -816,7 +886,10 @@ class HomeContextHandler(BaseHTTPRequestHandler):
         now = self.server.clock()
         if target.path == CONTENT_PATH and target.query in ("", "view=period", "view=library", "view=channel"):
             try:
-                value = batch_content(self.server.batch_file, now, self.server.defaults, target.query.removeprefix("view="))
+                user_agent = self.headers.get("User-Agent", "")
+                value = batch_content(self.server.batch_file, now, self.server.defaults,
+                                      target.query.removeprefix("view="),
+                                      legacy_english_filter=not user_agent.lower().startswith("okhttp/"))
             except (OSError, ValueError, TypeError, KeyError):
                 self.send_json(503, {"error": "rotation_unavailable"})
                 return
