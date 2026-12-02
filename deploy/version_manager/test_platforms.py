@@ -11,7 +11,7 @@ from adapters import file_hash
 from build_worker import native, pack, unpack
 from channel_store import checksum
 from ledger import digest
-from managed_build import export_inputs, git_inputs
+from managed_build import ContainerBuild, export_inputs, git_inputs
 from platform_channels import StaticSite
 from release_units import Platform, registry
 from service_channel import ServiceChannel
@@ -48,6 +48,30 @@ class Platforms(unittest.TestCase):
         for key in set(adapters)-{"showcase"}:
             with self.subTest(key=key),self.assertRaises(ValueError):
                 adapters[key].check(self.root,{})
+
+    def test_container_mounts_only_frozen_inputs_and_empty_output(self):
+        sha=self.repo("android-class-tools",{"approved":"locked"})
+        (self.root/"android-class-tools/approved").write_text("later")
+        cfg={"docker":self.tool,"image":"sdk@sha256:"+"a"*64}
+        inputs=git_inputs(self.root,{"android-class-tools":sha},{"android-class-tools":["."]})
+        snap={"project":"android","draft":self.draft,"tests":{"inputs":inputs}}
+        def engine(args):
+            self.assertIn("--network=none",args)
+            self.assertIn("--pull=never",args)
+            self.assertIn(cfg["image"],args)
+            mounts=[args[i+1] for i,item in enumerate(args) if item=="--mount"]
+            self.assertEqual(len(mounts),2)
+            self.assertTrue(mounts[0].endswith("target=/input,readonly"))
+            source,out=[Path(m.split("source=",1)[1].split(",target=")[0]) for m in mounts]
+            self.assertEqual(set(p.name for p in source.iterdir()),{"build.json","android-class-tools.zip","recipe.py"})
+            self.assertEqual(json.loads((source/"build.json").read_bytes())["draft"],
+                             {"number":self.draft["number"],"version":self.draft["version"]})
+            self.assertEqual(list(out.iterdir()),[])
+            with zipfile.ZipFile(source/"android-class-tools.zip") as z:
+                (out/"candidate").write_bytes(z.read("approved"))
+        with patch("managed_build.command",side_effect=engine):
+            ContainerBuild(cfg).build(self.root,snap,self.root/"built")
+        self.assertEqual((self.root/"built").read_bytes(),b"locked")
 
     def test_static_two_channels_stage_then_verify_all_files(self):
         files={"tools/index.html":"<script src='assets/app-aabbccdd.js'></script>","tools/assets/app-aabbccdd.js":"x"}

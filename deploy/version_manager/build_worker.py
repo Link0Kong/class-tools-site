@@ -63,7 +63,10 @@ def replace_once(text, pattern, replacement):
 
 
 def run(args, directory):
-    subprocess.run(args, cwd=directory, stdin=subprocess.DEVNULL, check=True, timeout=1800)
+    executable = shutil.which(args[0])
+    if not executable:
+        raise ValueError("隔离 SDK 镜像缺少工具 " + args[0])
+    subprocess.run([executable, *args[1:]], cwd=directory, stdin=subprocess.DEVNULL, check=True, timeout=1800)
 
 
 def prepare_android(src, version, number):
