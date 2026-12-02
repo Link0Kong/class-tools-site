@@ -93,6 +93,9 @@ def check_build():
 def main():
     argv = sys.argv[1:]
     flags = set(a for a in argv if a.startswith("--"))
+    if "--check" not in flags and [a for a in argv if not a.startswith("--")] != ["tt.json"]:
+        from release_gate import deny
+        deny("sync_tools")
     only = [a for a in argv if not a.startswith("--")]
     unknown = flags - {"--check", "--no-verify"}
     if unknown:

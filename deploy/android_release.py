@@ -113,6 +113,9 @@ def main(argv=None):
     ap.add_argument("--skip-oss", action="store_true", help="只发 ECS（不推荐）")
     ap.add_argument("--skip-ecs", action="store_true", help="只发 OSS（不推荐）")
     args = ap.parse_args(argv)
+    if not args.dry_run:
+        from release_gate import deny
+        deny("android_release")
 
     apk = os.path.abspath(args.apk)
     if not os.path.isfile(apk):

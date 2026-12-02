@@ -1833,6 +1833,9 @@ def main(argv=None):
     pa.add_argument("--dry-run", action="store_true", help="只打印远端脚本")
 
     ns = ap.parse_args(argv)
+    if ns.cmd in ("provision", "switch-db", "apply-sql", "import") and not getattr(ns, "dry_run", False):
+        from release_gate import deny
+        deny("ecs_pg")
     if ns.cmd == "provision":
         return provision(dry_run=ns.dry_run)
     if ns.cmd == "staging":

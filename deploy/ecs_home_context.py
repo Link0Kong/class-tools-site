@@ -57,6 +57,9 @@ def main():
     parser.add_argument("--content-only", action="store_true",
                         help="update code and the content generator without replacing the proxy, weather config or timer")
     args = parser.parse_args()
+    if not (args.check_bundle or args.english_typography or args.card_channel):
+        from release_gate import deny
+        deny("ecs_home_context")
     if args.english_typography:
         installer = INSTALLED.read_text(encoding="utf-8")
         script = (f"python3 -B - --english-typography {args.english_typography} <<'HOME_CONTEXT_INSTALL'\n"

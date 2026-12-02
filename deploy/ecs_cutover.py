@@ -253,6 +253,9 @@ def main(argv=None):
     va = sub.add_parser("validate", help="远端临时文件 caddy validate（P4 演练，不改 active）")
     va.add_argument("--to", required=True, choices=list(ecs_site.PROD_API_MODES))
     ns = ap.parse_args(argv)
+    if ns.cmd == "switch" and not ns.dry_run:
+        from release_gate import deny
+        deny("ecs_cutover")
     if ns.cmd == "status":
         return status()
     if ns.cmd == "validate":

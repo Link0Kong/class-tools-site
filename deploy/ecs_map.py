@@ -134,4 +134,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["probe", "deploy"])
     a = ap.parse_args()
+    if a.cmd == "deploy":
+        from release_gate import deny
+        deny("ecs_map")
     sys.exit(probe() if a.cmd == "probe" else deploy())

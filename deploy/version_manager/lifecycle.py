@@ -1,0 +1,253 @@
+"""A review, a build and each publication require separate signed, short-lived decisions."""
+import base64
+import json
+import hashlib
+import sys
+import re
+from pathlib import Path
+from adapters import file_hash
+from ledger import audit, canonical, digest, now, pool, read_draft, rows, uid, writing
+from sources import commits, observe
+
+def version_key(value):
+    match=re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)(\d+))?",value)
+    if not match: raise ValueError("版本需为三段数字，可附 -alphaN、-betaN 或 -rcN")
+    a,b,c,suffix,n=match.groups()
+    return (int(a),int(b),int(c),("alpha","beta","rc",None).index(suffix),int(n or 0))
+
+class Lifecycle:
+    def __init__(self,db,root,state,projects,adapters,policy):
+        self.db,self.root,self.state=db,root,state
+        self.projects,self.adapters,self.policy=projects,adapters,policy
+
+    def environment(self,key):
+        directory=Path(__file__).resolve().parent
+        checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
+                   ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py")}
+        return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0]}
+
+    def report(self,key):
+        db=self.db
+        config=self.projects[key]
+        draft=read_draft(db,key)
+        fields=draft["fields"]
+        errors=[]
+        reports=[observe(db,self.root,key,s) for s in config["sources"]]
+        heads={r["repo"]:r["head"] for r in reports}
+        for r in reports:
+            if r["error"]: errors.append(r["repo"]+" · "+r["error"])
+            if r["dirty"]: errors.append(r["repo"]+" 有未提交变更")
+        entries=pool(db,key)
+        if not entries or any(e["fields"]["disposition"]=="incomplete" for e in entries):
+            errors.append("更新池为空或仍有未补充的变更")
+        try:
+            target=version_key(fields.get("version",""))
+            number=fields.get("number")
+            if type(number) is not int or not 0<number<=2100000000:
+                raise ValueError("内部编号须为有效正整数")
+            channels=fields.get("channels",[])
+            if not isinstance(channels,list) or not channels or len(set(channels))!=len(channels) or set(channels)-set(config["channels"]):
+                raise ValueError("请选择已注册的目标渠道")
+            if not all(isinstance(fields.get(k),str) and fields[k].strip() for k in ("notes","rollback")):
+                raise ValueError("请补全公开说明与恢复方案")
+            if len(fields["notes"])>16000:
+                raise ValueError("公开说明超出长度限制")
+            old=rows(db,"SELECT version,number FROM channels WHERE project=?",key)
+            base=self.policy.get("baselines",{}).get(key,{})
+            if base.get("version"): old.append(base)
+            for previous in old:
+                if target<=version_key(previous["version"]) or number<=previous["number"]:
+                    raise ValueError("版本或内部编号未递增")
+        except (ValueError,TypeError) as exc:
+            errors.append(str(exc))
+        base=self.policy.get("baselines",{}).get(key,{})
+        last=db.execute("SELECT body FROM snapshots WHERE project=? AND state='published' ORDER BY at DESC,rowid DESC LIMIT 1",(key,)).fetchone()
+        bases=json.loads(last[0])["heads"] if last else base.get("heads",{})
+        if not last and not base.get("evidence"):
+            errors.append("缺少已核验的正式源码基线及凭据")
+        links={(link["repo"],link["sha"]) for e in entries for link in e["links"]}
+        for source in config["sources"]:
+            name=source["repo"]
+            if not bases.get(name) or not heads.get(name) or "paths" not in source:
+                errors.append(name+" 缺少可复现的提交范围")
+                continue
+            try:
+                actual=set(commits(self.root/name,bases[name],heads[name],source["paths"]))
+                registered={sha for repo,sha in links if repo==name}
+                if actual!=registered:
+                    errors.append(name+" 的实际提交与更新池不一致，请核查基线、历史改写或缺失记录")
+            except ValueError as exc:
+                errors.append(str(exc))
+        if any(not e["links"] and e["fields"]["disposition"]=="pending" for e in entries):
+            errors.append("存在未关联源码的业务变更")
+        if any(e["fields"].get("migration") or e["fields"].get("compatibility") or e["fields"].get("dependencies") for e in entries):
+            errors.append("跨端兼容或迁移需要专用验证适配器")
+        tests={}
+        adapter=self.adapters.get(config.get("adapter"))
+        if adapter is None:
+            errors.append("此单元尚无受控构建与验证适配器")
+        elif all(heads.values()):
+            try: tests=adapter.check(self.root,heads)
+            except (ValueError,OSError,KeyError) as exc: errors.append(str(exc))
+        snapshot={"schema_version":1,"project":key,"draft_revision":draft["revision"],"draft":fields,"heads":heads,
+                  "bases":bases,"environment":self.environment(key),"changes":entries,"tests":tests,"adapter":adapter.id if adapter else ""}
+        return {"errors":list(dict.fromkeys(errors)),"snapshot":snapshot,"hash":digest(snapshot)}
+
+    def active(self,key):
+        return self.db.execute("""SELECT * FROM snapshots WHERE project=? AND state NOT IN
+              ('cancelled','published','withdrawn')""",(key,)).fetchone()
+
+    def target(self,key,action,channel=""):
+        if action=="review":
+            if self.active(key): raise ValueError("已有锁定快照")
+            report=self.report(key)
+            if report["errors"]: raise ValueError("；".join(report["errors"]))
+            return report["hash"],report["snapshot"],""
+        snap=self.active(key)
+        if not snap: raise ValueError("没有可操作的活动快照")
+        body=json.loads(snap["body"])
+        if digest(body)!=snap["id"]: raise ValueError("快照校验失败")
+        if action!="cancel" and self.environment(key)!=body["environment"]:
+            raise ValueError("执行环境或发布配置已改变，请重新审核")
+        artifact=""
+        if action=="build":
+            if snap["state"] not in ("reviewed","build_failed"): raise ValueError("当前状态不能授权构建")
+        elif action=="publish":
+            if snap["state"] not in ("built","partial","publish_failed"): raise ValueError("当前状态不能授权发布")
+            if channel not in body["draft"]["channels"]: raise ValueError("渠道不在审核范围")
+            if self.db.execute("SELECT 1 FROM history WHERE snapshot=? AND channel=?",(snap["id"],channel)).fetchone():
+                raise ValueError("该渠道已验证发布")
+            artifact=self.artifact(snap["id"])["sha256"]
+        elif action=="cancel":
+            if snap["state"] not in ("reviewed","built","build_failed","build_queued"):
+                raise ValueError("任务已执行或渠道待核查，不能直接取消")
+        else:
+            raise ValueError("未知授权操作")
+        return snap["id"],body,artifact
+
+    def challenge(self,key,action,channel=""):
+        ident,body,artifact=self.target(key,action,channel)
+        return {"schema_version":1,"action":action,"project":key,"snapshot":ident,"version":body["draft"]["version"],
+                "channels":body["draft"]["channels"],"channel":channel,"artifact":artifact,"expires":now()+600,
+                "nonce":uid(),"authority":self.policy.get("authority","unconfigured")}
+
+    def authorize(self,key,envelope):
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        msg=envelope["message"]
+        actor=envelope["signer"]
+        principal=self.policy.get("keys",{}).get(actor,{})
+        action=msg["action"]
+        if action not in principal.get("actions",[]) or key not in principal.get("projects",[]):
+            raise PermissionError("没有对应项目及操作的授权公钥")
+        try:
+            Ed25519PublicKey.from_public_bytes(base64.b64decode(principal["public_key"],validate=True)).verify(
+                base64.b64decode(envelope["signature"],validate=True),canonical(msg).encode())
+        except (InvalidSignature,ValueError,TypeError):
+            raise PermissionError("签名校验失败") from None
+        if type(msg.get("expires")) is not int or not now()<msg["expires"]<=now()+600:
+            raise PermissionError("授权过期或有效期超限")
+        nonce=msg.get("nonce","")
+        if not re.fullmatch(r"[a-f0-9-]{36}",nonce) or self.db.execute("SELECT 1 FROM receipts WHERE nonce=?",(nonce,)).fetchone():
+            raise PermissionError("授权编号无效或已消费")
+        expected=self.challenge(key,action,msg.get("channel",""))
+        expected.update(nonce=nonce,expires=msg["expires"])
+        if expected!=msg: raise PermissionError("授权范围与当前快照、产物或渠道不匹配")
+        ident=msg["snapshot"]
+        db=self.db
+        db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(nonce,actor,canonical(msg),envelope["signature"],now()))
+        if action=="review":
+            final_report=self.report(key)
+            if final_report["errors"]: raise ValueError("审核复检失败")
+            body=final_report["snapshot"]
+            if digest(body)!=ident: raise ValueError("审核期间源码或记录发生变化")
+            db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?)",(ident,key,msg["version"],canonical(body),"reviewed",now()))
+            db.executemany("INSERT INTO members VALUES(?,?)",[(ident,e["id"]) for e in body["changes"]])
+        elif action=="cancel":
+            db.execute("UPDATE jobs SET state='cancelled',ended=? WHERE snapshot=? AND state='queued'",(now(),ident))
+            db.execute("UPDATE snapshots SET state='cancelled' WHERE id=?",(ident,))
+            db.execute("UPDATE drafts SET revision=revision+1 WHERE project=?",(key,))
+        else:
+            job=uid()
+            db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",(job,ident,action,msg["channel"],"queued",None,None,canonical({"receipt":nonce})))
+            db.execute("UPDATE snapshots SET state=? WHERE id=?",(action+"_queued",ident))
+        audit(db,actor,action,key,msg)
+        return {"snapshot":ident,"action":action,"job":job if action in ("build","publish") else None}
+
+    def artifact(self,ident):
+        row=self.db.execute("SELECT details FROM jobs WHERE snapshot=? AND action='build' AND state='done'",(ident,)).fetchone()
+        if not row: raise ValueError("尚无已验证产物")
+        return json.loads(row[0])["artifact"]
+
+    def run_one(self):
+        db=self.db
+        with writing(db):
+            job=db.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY rowid LIMIT 1").fetchone()
+            if not job: return False
+            ident,action=job["snapshot"],job["action"]
+            snap=db.execute("SELECT * FROM snapshots WHERE id=?",(ident,)).fetchone()
+            body=json.loads(snap["body"])
+            details=json.loads(job["details"])
+            db.execute("UPDATE jobs SET state='running',started=? WHERE id=?",(now(),job["id"]))
+            db.execute("UPDATE snapshots SET state=? WHERE id=?",(action+"_running",ident))
+        try:
+            receipt=db.execute("SELECT * FROM receipts WHERE nonce=?",(details["receipt"],)).fetchone()
+            msg=json.loads(receipt["body"])
+            if (now()>=msg["expires"] or digest(body)!=ident or msg["snapshot"]!=ident or
+                msg["action"]!=action or msg["channel"]!=job["channel"]):
+                raise ValueError("执行授权已失效")
+            adapter=self.adapters[self.projects[snap["project"]]["adapter"]]
+            if self.environment(snap["project"])!=body["environment"]: raise ValueError("排队期间执行环境改变")
+            if adapter.id!=body["adapter"]: raise ValueError("适配器版本已改变")
+            directory=self.state/"candidates"
+            directory.mkdir(exist_ok=True)
+            if action=="build":
+                path=directory/job["id"]
+                result=adapter.build(self.root,body,path)
+                if result["sha256"]!=file_hash(path) or result["size"]!=path.stat().st_size:
+                    raise ValueError("候选产物校验失败")
+                details["artifact"]={**result,"file":job["id"]}
+                state="built"
+            else:
+                info=self.artifact(ident)
+                path=directory/info["file"]
+                if file_hash(path)!=msg["artifact"] or info["sha256"]!=msg["artifact"]:
+                    raise ValueError("候选产物已变化")
+                details["result"]=adapter.publish(self.root,body,path,job["channel"])
+                if details["result"].get("sha256")!=info["sha256"]: raise ValueError("渠道回执与产物不匹配")
+                state="partial"
+            with writing(db):
+                if action=="publish":
+                    data={"version":msg["version"],"number":body["draft"]["number"],"notes":body["draft"]["notes"],
+                          "channel":job["channel"],"snapshot":ident,"kind":body["draft"].get("kind","stable"),
+                          "actor":receipt["actor"],**details["result"]}
+                    db.execute("INSERT INTO history VALUES(?,?,?,?,?)",(snap["project"],job["channel"],ident,canonical(data),now()))
+                    db.execute("INSERT OR REPLACE INTO channels VALUES(?,?,?,?,?,?)",
+                               (snap["project"],job["channel"],msg["version"],data["number"],ident,canonical(data)))
+                    count=db.execute("SELECT COUNT(*) FROM history WHERE snapshot=?",(ident,)).fetchone()[0]
+                    if count==len(body["draft"]["channels"]):
+                        state="published"
+                        db.execute("UPDATE entries SET archived=? WHERE id IN (SELECT entry FROM members WHERE snapshot=?)",(ident,ident))
+                        db.execute("DELETE FROM drafts WHERE project=?",(snap["project"],))
+                db.execute("UPDATE jobs SET state='done',details=?,ended=? WHERE id=?",(canonical(details),now(),job["id"]))
+                db.execute("UPDATE snapshots SET state=? WHERE id=?",(state,ident))
+                audit(db,"executor",state,snap["project"],{"job":job["id"],"snapshot":ident})
+        except Exception as exc:
+            # Transport failures can happen after a live swap. Never replay that job automatically.
+            state="build_failed" if action=="build" else "publish_uncertain"
+            details["error"]=str(exc)[:500] if isinstance(exc,(ValueError,FileNotFoundError)) else type(exc).__name__
+            with writing(db):
+                db.execute("UPDATE jobs SET state='failed',ended=?,details=? WHERE id=?",(now(),canonical(details),job["id"]))
+                db.execute("UPDATE snapshots SET state=? WHERE id=?",(state,ident))
+                audit(db,"executor",state,snap["project"],details)
+        return True
+
+    def recover_interrupted(self):
+        # Called once by the exclusive executor on startup, never by the desktop reader.
+        for job in rows(self.db,"SELECT * FROM jobs WHERE state='running'"):
+            state="build_failed" if job["action"]=="build" else "publish_uncertain"
+            details=json.loads(job["details"])
+            details["error"]="执行节点中断；请核对现场回执后处理"
+            self.db.execute("UPDATE jobs SET state='interrupted',ended=?,details=? WHERE id=?",(now(),canonical(details),job["id"]))
+            self.db.execute("UPDATE snapshots SET state=? WHERE id=?",(state,job["snapshot"]))
+            audit(self.db,"executor",state,"",{"job":job["id"]})

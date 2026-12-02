@@ -359,6 +359,9 @@ def main(argv=None):
     ap.add_argument("--timeout", type=int, default=25, help="下载测速采样秒数")
     ns = ap.parse_args(argv)
     if ns.cmd == "deploy":
+        from release_gate import deny
+        deny("ecs_pptfiles")
+    if ns.cmd == "deploy":
         return install_service()
     if ns.cmd == "probe":
         return probe()

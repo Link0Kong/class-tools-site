@@ -1,0 +1,252 @@
+{
+  "web": {
+    "name": "网页端",
+    "channels": [
+      "ecs",
+      "oss"
+    ],
+    "sources": [
+      {
+        "repo": "web",
+        "paths": [
+          ":(top,glob)*",
+          "tools",
+          "map",
+          "legal",
+          "docs",
+          "draw",
+          "group",
+          ".github",
+          "deploy/ecs_site.py",
+          "deploy/sync_tools.py",
+          "deploy/sync_legal.py"
+        ],
+        "start": "9533c8989970d4d68af44d97824f43453f09e5cf"
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  },
+  "server": {
+    "name": "共享服务端",
+    "channels": [
+      "ecs",
+      "cloud-functions"
+    ],
+    "sources": [
+      {
+        "repo": "web",
+        "paths": [
+          "deploy",
+          "briefdesk",
+          "jwxt",
+          "power",
+          "ppt",
+          "drop",
+          "attachments",
+          "vote",
+          "contracts",
+          ":(exclude)deploy/version_manager",
+          ":(exclude)deploy/ecs_site.py",
+          ":(exclude)deploy/sync_tools.py",
+          ":(exclude)deploy/sync_legal.py",
+          ":(exclude)deploy/android_release.py",
+          ":(exclude)deploy/tests/test_android_release.py",
+          ":(exclude)deploy/ecs_showcase.py"
+        ],
+        "start": "9533c8989970d4d68af44d97824f43453f09e5cf"
+      },
+      {
+        "repo": "mp-class-tools",
+        "paths": [
+          "cloudfunctions"
+        ],
+        "start": "d7df0edd71d2d91cf654d51decdcc2a0a7b8c1dd"
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  },
+  "android": {
+    "name": "Android",
+    "channels": [
+      "ecs",
+      "oss"
+    ],
+    "sources": [
+      {
+        "repo": "android-class-tools",
+        "paths": [
+          "."
+        ],
+        "start": "1012ca5fe790ca28956ba72f15e4e34e09dd284b"
+      },
+      {
+        "repo": "web",
+        "paths": [
+          "android",
+          "deploy/android_release.py",
+          "deploy/tests/test_android_release.py"
+        ],
+        "start": "9533c8989970d4d68af44d97824f43453f09e5cf"
+      }
+    ],
+    "observed": {
+      "version": "1.0.1-beta1",
+      "number": 200,
+      "channel": "ecs",
+      "evidence": "2026-12-02 公开更新清单及本地产物 SHA-256 一致；源码基线未验证"
+    },
+    "adapter": null
+  },
+  "harmony": {
+    "name": "HarmonyOS",
+    "channels": [
+      "delivery"
+    ],
+    "sources": [
+      {
+        "repo": "harmony-class-tools",
+        "paths": [
+          "."
+        ],
+        "start": "fed0fa3787c00dbe7c095f519d8da2fa59d863d8"
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  },
+  "mp": {
+    "name": "微信小程序",
+    "channels": [
+      "wechat"
+    ],
+    "sources": [
+      {
+        "repo": "mp-class-tools",
+        "paths": [
+          ".",
+          ":(exclude)cloudfunctions"
+        ],
+        "start": "d7df0edd71d2d91cf654d51decdcc2a0a7b8c1dd"
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  },
+  "windows": {
+    "name": "Windows",
+    "channels": [
+      "delivery"
+    ],
+    "sources": [
+      {
+        "repo": "windows-class-tools",
+        "paths": [
+          ".",
+          ":(exclude)service-console"
+        ],
+        "start": "0a145d71bd02dbee290b6b8e844da6815ee37a88"
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  },
+  "console": {
+    "name": "电脑控制端",
+    "channels": [
+      "delivery"
+    ],
+    "sources": [
+      {
+        "repo": "web",
+        "paths": [
+          "deploy/version_manager"
+        ],
+        "start": "9533c8989970d4d68af44d97824f43453f09e5cf"
+      },
+      {
+        "repo": "service-console",
+        "files": [
+          "*.cs",
+          "*.xaml",
+          "*.csproj",
+          "*.ps1",
+          "*.manifest",
+          "assets/*",
+          "checks/**/*.cs",
+          "checks/**/*.csproj"
+        ]
+      },
+      {
+        "repo": "windows-class-tools",
+        "paths": [
+          "src/ClassTools.Core/Visits",
+          "service-console/versions"
+        ],
+        "start": "0a145d71bd02dbee290b6b8e844da6815ee37a88"
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  },
+  "showcase": {
+    "name": "展示官网",
+    "channels": [
+      "ecs"
+    ],
+    "sources": [
+      {
+        "repo": "class-tools-showcase",
+        "paths": [
+          "."
+        ],
+        "start": "7f0c7ee4072990097c56faed6cfa3459a68d98c7"
+      },
+      {
+        "repo": "web",
+        "start": "9533c8989970d4d68af44d97824f43453f09e5cf",
+        "paths": [
+          "deploy/ecs_showcase.py"
+        ]
+      }
+    ],
+    "observed": null,
+    "adapter": "showcase"
+  },
+  "collector": {
+    "name": "本机采集与云端通知服务",
+    "channels": [
+      "local",
+      "ecs"
+    ],
+    "sources": [
+      {
+        "repo": "briefdesk",
+        "files": [
+          "scripts/*.py",
+          "scripts/*.ps1",
+          "cloud/*.py",
+          "cloudbase/*.py"
+        ]
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  },
+  "briefdesk": {
+    "name": "BriefDesk 采集应用（上游依赖）",
+    "channels": [],
+    "sources": [
+      {
+        "repo": "briefdesk/app",
+        "paths": [
+          "."
+        ],
+        "start": "e2075275be54063cd2f8a895738bed6fbbebc72d"
+      }
+    ],
+    "observed": null,
+    "adapter": null
+  }
+}

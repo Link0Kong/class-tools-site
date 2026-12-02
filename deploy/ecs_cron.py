@@ -800,6 +800,9 @@ def main(argv=None):
     p.set_defaults(func=cmd_uninstall)
 
     ns = ap.parse_args(argv)
+    if ns.cmd == "install" and not ns.dry_run:
+        from release_gate import deny
+        deny("ecs_cron")
     if not getattr(ns, "func", None):
         ap.print_help()
         return 0

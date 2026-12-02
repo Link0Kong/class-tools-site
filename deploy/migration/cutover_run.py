@@ -274,6 +274,8 @@ def main(argv=None):
     ap.add_argument("--confirm", action="store_true", help="rollback 必须显式确认")
     ap.add_argument("--dry-run", action="store_true", help="只打印将执行的步骤/命令，不执行")
     ns = ap.parse_args(argv)
+    if ns.mode in ("execute", "rollback") and not ns.dry_run:
+        raise SystemExit("发布门禁拒绝从开发工作区切换生产数据库。")
 
     LOG_PATH = os.path.join(r"G:\ClassTools\briefdesk\data\cloudbase_migration",
                             "cutover-run-%s-%s.log" % (ns.mode, time.strftime("%Y%m%d-%H%M%S")))

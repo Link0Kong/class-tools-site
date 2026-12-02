@@ -162,6 +162,9 @@ def main():
     parser.add_argument("action", choices=["deploy", "route", "probe"])
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    if args.action in ("deploy", "route") and not args.dry_run:
+        from release_gate import deny
+        deny("ecs_task_ai")
     script = {"deploy": install_script, "route": route_script, "probe": lambda: PROBE}[args.action]()
     if args.dry_run:
         print(script.replace("\r\n", "\n"))

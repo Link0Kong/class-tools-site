@@ -1,0 +1,28 @@
+# 版本管理实施审计 · 2026-12-02
+
+本次审计以 G:\ClassTools 的开发主副本为准。五端仓均有未提交的其他工作。初次扫描点见 projects.json，表示开始观察的提交。生产基线还需要已分发产物、渠道回执和提交三者对应。
+
+|发布单元|版本或渠道证据|构建、检查与风险|
+|---|---|---|
+|网页|web/tools 与独立 OSS、ECS 入口|静态资源预检、sync_tools 与 ecs_site 可独立覆盖站点，sync-index 有预压缩和远端步骤|
+|共享服务|web/deploy、jwxt、通知、PPT、地图及数据库脚本|各 ECS 服务独立安装或重载，部分命令默认部署。不要把日常通知、课表数据和首页投放操作归作代码发布|
+|Android|源码、公开 latest.json、本地已签 APK 均为 1.0.1-beta1 / 200，SHA-256 86fe88a88b4b4a68d4346e1903ae8502821bde8816ab4b2b28866f6e7c680d25。产物与提交的关系未验证|Gradle + 本机签名，assembleRelease 可串联 Python 推送 ECS/OSS。testDebugUnitTest 独立|
+|HarmonyOS|AppScope 为 1.0.9 / 1000031，另有 APP 交付文件。商店状态未知|Hvigor 应用与模块、签名配置和 DevEco。普通源码检查和单元测试独立|
+|微信小程序|utils/version.js 为 2.1.4，微信后台审核和线上版本未验证|开发者工具上传、微信平台审核，Node 用例，无仓内 push 发布工作流。cloudfunctions 为独立的服务端代码|
+|Windows 客户端|Directory.Build.props 为 0.1.1|WinUI 3、自包含 dotnet publish，Debug 单测。公开更新渠道未确认|
+|电脑控制端|ServiceConsole.csproj 为 1.7.5，已有同版本 EXE，目录未纳入 Git|.NET 10 WPF 一级导航，按页刷新。publish.ps1 可覆盖交付 EXE 和快捷方式。控制端还编译 Windows Visits 源码|
+|展示官网|独立 main 仓，dist 为真实静态输入，公开地址 /showcase/。下载条件原由 dist/index.html 提供|build_theme.py --check，ecs_showcase 打包、OSS 中转、云助手切目录。旧 dry-run 会落盘正式压缩包|
+|本机采集与服务|briefdesk/scripts 与 cloud 等无独立源码基线|有直接 SSH 部署和上传网页模板入口。采集、日常通知发布与软件发布分开|
+|BriefDesk 采集应用|briefdesk/app 独立上游 ren-yc/briefdesk，pyproject 0.1.0|外部产品 PyPI、TestPyPI 工作流是手动 dispatch 加 environment，构建与上传同 job。push/PR 的 wheel/sdist 仅用于 CI 检查。班级工具站没有上游索引的发布权限凭据证明|
+
+五端主仓与展示仓本地跟踪树未发现 Actions 发布工作流。额外 Android、Harmony 工作副本使用同一端的源码渠道，不另建版本。图标、共享契约和课表为输入依赖。其他域名的独立站点不纳入。Git 双远端同步上传源码，脚本会 add -A。执行前须隔离范围。远端分支保护、主机账号、外部 IDE 和供应商后台的实际权限需要管理员核实。
+
+控制端已有本机 Python 子进程、按页刷新、现网运维授权、服务操作审计和本地持久化。发布记录沿用本机工作模式，通过 SQLite 事务维护独立账本；不改生产业务表。普通开发身份与生产机器之间的信任不能由本机工作区中的口令代替。
+
+## 实施顺序与验收
+
+1. 封闭既有开发入口的发布副作用，保留只读、自检和日常业务操作。用脚本拒绝用例和开发编译核对。
+2. 从配置注册发布单元，以真实提交和文件范围同步。初始观察点与已验证生产基线独立，未归档变更持续累计。
+3. 接入控制端版本栏目、编辑池、版本草稿与阶段状态。以真实 Git 夹具、临时账本、跨进程重开验证。
+4. 锁定审核内容与 SHA。审核、构建和渠道发布分别签名，使用固定源码进行适配器测试，现网操作不纳入验收。
+5. 后续按渠道配置隔离身份、校验和回滚，再启用生产执行。各阶段实测情况与未接能力见 REPORT.md。

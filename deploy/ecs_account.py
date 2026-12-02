@@ -246,6 +246,9 @@ def main():
     ap.add_argument("action", choices=["deploy", "probe", "verify"])
     args = ap.parse_args()
     if args.action == "deploy":
+        from release_gate import deny
+        deny("ecs_account")
+    if args.action == "deploy":
         return install_service()
     if args.action == "probe":
         return probe()

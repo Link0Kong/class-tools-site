@@ -9,21 +9,7 @@
     （见 docs/公安联网备案/05_备案后与配套事项.md §2），所以挂在主站的 /showcase/ 子路径；
   - Caddy 是 `root * /var/www/tool` + `file_server`，目录放进去即可访问，**不需要改 Caddyfile**。
 
-流程（OSS 仍是静态内容唯一真源，和 sync_tools.py / ecs_site.py 同一口径）：
-  pack   → 本机把 dist 打成 tar.gz（部署名 showcase/site.tar.gz）
-  upload → 上传 OSS 公共读桶 tool-furina-fun（香港）
-  apply  → pack + upload + 云助手在 ECS 解包到 /var/www/tool/showcase（原子换目录 + 备案号自检）
-  verify → 本机校验线上字节、两个备案号、图标与静态资源
-
-用法（在 `web` 目录下，用系统 python）：
-  python deploy\\ecs_showcase.py apply            # 打包 + 上传 + 部署（最常用）
-  python deploy\\ecs_showcase.py verify           # 只校验线上
-  python deploy\\ecs_showcase.py pack             # 只打包
-  python deploy\\ecs_showcase.py apply --dry-run  # 只打印远端脚本
-  python deploy\\ecs_showcase.py apply --src "D:\\path\\to\\dist"   # 指定别的构建目录
-
-凭据：复用 `deploy/sync_tools.py::load_creds()`（环境变量或 deploy/creds.env 的
-ALIYUN_AK_ID / ALIYUN_AK_SECRET），脚本**不打印任何凭据**。
+日常命令为 verify 与 apply --dry-run。旧 pack、upload、apply 入口拒绝从开发工作区生成交付包或写入生产。控制端通过固定源码与独立签名执行，见 version_manager/README.md。
 """
 import argparse
 import hashlib
@@ -52,58 +38,13 @@ MIN_INDEX = 4000               # index.html 实际约 12 KB
 
 
 def pack(src=None, quiet=False):
-    src = os.path.abspath(src or SHOWCASE_SRC)
-    index = os.path.join(src, "index.html")
-    if not os.path.isfile(index):
-        raise SystemExit("展示页源码目录不对（找不到 index.html）：%s" % src)
-    html = open(index, encoding="utf-8").read()
-    for token in (ICP, GONGAN, "media/gongan.png",
-                  "https://beian.miit.gov.cn/",
-                  "https://beian.mps.gov.cn/#/query/webSearch?code=" + GONGAN_CODE):
-        if token not in html:
-            raise SystemExit("index.html 缺少备案信息标记：%s（先补页脚再发布）" % token)
-    if not os.path.isfile(os.path.join(src, "media", "gongan.png")):
-        raise SystemExit("缺少公安备案图标：media/gongan.png")
-
-    os.makedirs(os.path.dirname(TAR_PATH), exist_ok=True)
-    entries = []
-    for root, dirs, names in os.walk(src):
-        dirs.sort()
-        for n in sorted(names):
-            p = os.path.join(root, n)
-            entries.append((p, os.path.relpath(p, src).replace("\\", "/")))
-    mtime = int(os.path.getmtime(index))
-    with tarfile.open(TAR_PATH, "w:gz", compresslevel=6) as tf:
-        for p, arc in entries:
-            info = tf.gettarinfo(p, arcname=arc)
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            info.mtime = mtime
-            with open(p, "rb") as fh:
-                tf.addfile(info, fh)
-    size = os.path.getsize(TAR_PATH)
-    if size < MIN_TAR:
-        raise SystemExit("tar.gz 只有 %d B，明显不完整（至少 %d B）" % (size, MIN_TAR))
-    if not quiet:
-        print("[pack] %d 个文件 → %s（%.2f MB）" % (len(entries), TAR_PATH, size / 1048576.0))
-    return TAR_PATH
+    from release_gate import deny
+    deny("showcase.pack")
 
 
 def upload(quiet=False):
-    import oss2
-    import sync_tools
-
-    ak, sk = sync_tools.load_creds()
-    bucket = oss2.Bucket(oss2.Auth(ak, sk), "https://%s.aliyuncs.com" % sync_tools.REGION,
-                         sync_tools.BUCKET)
-    bucket.put_object_from_file(OSS_KEY, TAR_PATH, headers={
-        "Content-Type": "application/gzip", "Cache-Control": "no-cache"})
-    head = bucket.head_object(OSS_KEY)
-    local = os.path.getsize(TAR_PATH)
-    if head.content_length != local:
-        raise SystemExit("OSS 字节不一致：本地 %d / 远端 %d" % (local, head.content_length))
-    if not quiet:
-        print("[upload] OSS %s %d B（一致）" % (OSS_KEY, local))
+    from release_gate import deny
+    deny("showcase.upload")
 
 
 # ---------------------------------------------------------------- 远端脚本
@@ -164,18 +105,11 @@ echo "=== done: $(date -Is) ==="
 
 
 def apply(dry_run=False):
-    pack()
     if dry_run:
         print(build_apply_script())
         return 0
-    upload()
-    script = build_apply_script()
-    st, rc, out = ecs_site.run_script(script, timeout=900, wait=1200, label="showcase")
-    print(out)
-    print("[结果] status=%s exit=%s" % (st, rc))
-    if st != "Success" or rc not in (0, "0", None):
-        return 1
-    return verify()
+    from release_gate import deny
+    deny("showcase.apply")
 
 
 # ---------------------------------------------------------------- 本机校验
@@ -197,7 +131,7 @@ def verify():
         len(body), hashlib.sha256(body).hexdigest(),
         "MATCH" if body == local else "MISMATCH"))
     text = body.decode("utf-8", "replace")
-    ok = True
+    ok = body == local
     for token, name in ((ICP, "ICP 备案号"), (GONGAN, "公安联网备案号"),
                         ("https://beian.miit.gov.cn/", "工信部备案系统链接"),
                         ("code=" + GONGAN_CODE, "公安备案查询链接"),

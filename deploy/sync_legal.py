@@ -136,6 +136,8 @@ def main() -> int:
     parser.add_argument("--oss-only", action="store_true")
     parser.add_argument("--ecs-only", action="store_true")
     args = parser.parse_args()
+    from release_gate import deny
+    deny("sync_legal")
     if args.oss_only and args.ecs_only:
         raise SystemExit("--oss-only 与 --ecs-only 不能同时使用")
 

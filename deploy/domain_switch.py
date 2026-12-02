@@ -230,6 +230,9 @@ def main(argv=None) -> int:
     p_restore.add_argument("--file", required=True)
     p_restore.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
+    if ns.cmd in ("to-ecs", "restore") and not ns.dry_run:
+        from release_gate import deny
+        deny("domain_switch")
 
     if ns.cmd == "wait":
         return cmd_wait(ns.timeout)

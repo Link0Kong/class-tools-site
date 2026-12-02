@@ -937,6 +937,9 @@ def main(argv=None):
     ap.add_argument("--out", help="render 输出文件路径（默认打印到 stdout）")
     ap.add_argument("--dry-run", action="store_true", help="只打印远端脚本，不执行")
     ns = ap.parse_args(argv)
+    if ns.cmd in ("apply", "sync-index") and not ns.dry_run:
+        from release_gate import deny
+        deny("ecs_site")
 
     if ns.cmd == "sync-index":
         if ns.expected_sha and not re.fullmatch(r"[\da-f]{64}", ns.expected_sha):

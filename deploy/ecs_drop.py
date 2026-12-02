@@ -765,6 +765,9 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["deploy", "probe", "verify", "selftest", "diag"])
     ns = ap.parse_args(argv)
     if ns.cmd == "deploy":
+        from release_gate import deny
+        deny("ecs_drop")
+    if ns.cmd == "deploy":
         rc = install_service()
         if rc != 0:
             return rc

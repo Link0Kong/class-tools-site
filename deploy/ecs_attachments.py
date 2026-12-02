@@ -194,6 +194,8 @@ def main(argv=None):
         print(out)
         return 0 if st == "Success" else 1
     if cmd == "deploy":
+        from release_gate import deny
+        deny("ecs_attachments")
         st, rc, out = ecs_site.run_script(build_deploy_script(), label="att-deploy", timeout=300, wait=480)
         print(out)
         if st != "Success" or rc not in (0, "0", None):

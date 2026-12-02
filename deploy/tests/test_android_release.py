@@ -42,7 +42,9 @@ class ReleaseTest(unittest.TestCase):
             self.bash = shutil.which("bash")
             if not self.bash:
                 self.skipTest("Bash is required")
+        import release_gate
         for obj, key, value in [
+            (release_gate, "deny", lambda action: None),
             (release, "ANDROID_DIR", str(self.local)), (release, "ECS_ANDROID", "ecs"),
             (release, "verify_app_entrypoints", lambda apk: None),
             (release, "oss_bucket", lambda: self), (release, "http_code", self.read_url),
@@ -73,7 +75,7 @@ class ReleaseTest(unittest.TestCase):
         }
         """
         result = subprocess.run([str(self.bash), "-s"], cwd=self.root, input=curl + script,
-                                capture_output=True, text=True, timeout=15)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
         return ("Success" if result.returncode == 0 else "Failure",
                 result.returncode, result.stdout + result.stderr)
 
