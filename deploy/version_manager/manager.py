@@ -28,9 +28,10 @@ class Manager:
         action=req.get("action","")
         try:
             if req.get("schema_version")!=1: raise ValueError("不支持的协议版本")
-            if action not in READ|DEVELOPER|EDITOR|{"authorize"}: raise ValueError("未知操作")
+            protected={"authorize","prepare_windows","confirm_windows"}
+            if action not in READ|DEVELOPER|EDITOR|protected: raise ValueError("未知操作")
             if (action in EDITOR and role not in ("editor","operator") or
-                action=="authorize" and role!="operator" or role not in ("developer","editor","operator")):
+                action in protected and role!="operator" or role not in ("developer","editor","operator")):
                 raise PermissionError("当前身份不能执行该操作")
             if action not in ("overview","audit","jobs","history","manifest","plans","save_plan") and key not in self.projects:
                 raise ValueError("未知项目")
@@ -116,7 +117,8 @@ class Manager:
             entries=pool(db,key)
             reserved={r["entry"] for r in rows(db,"SELECT entry FROM members WHERE snapshot=?",active["id"])} if active else set()
             for e in entries: e["reserved"]=e["id"] in reserved
-            return {"config":self.projects[key],"sources":scanned,"draft":read_draft(db,key),
+            from windows_approval import enabled
+            return {"windows_approval":enabled(self.life,key),"config":self.projects[key],"sources":scanned,"draft":read_draft(db,key),
                     "entries":entries,"active":dict(active) if active else None}
         if action=="plans": return plans.list_plans(db)
         if action=="save_plan": return plans.save(db,self.projects,data,actor)
@@ -150,6 +152,12 @@ class Manager:
             return {"commit":sha,"files":files,"patch":preview_patch(self.root/repo,sha,files),
                     "stat":git(self.root/repo,"show","--format=","--no-ext-diff","--stat",sha,"--",*src["paths"])}
         if action=="check": return self.life.report(key)
+        if action=="prepare_windows":
+            from windows_approval import prepare
+            return prepare(self.life,key,data["operation"],data.get("channel",""))
+        if action=="confirm_windows":
+            from windows_approval import envelope
+            return self.life.authorize(key,envelope(self.life,data))
         if action=="challenge": return self.life.challenge(key,data["operation"],data.get("channel",""))
         if action=="authorize": return self.life.authorize(key,data)
         if action=="manifest":

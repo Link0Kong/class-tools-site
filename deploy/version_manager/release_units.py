@@ -4,10 +4,10 @@ import re
 import tempfile
 from pathlib import Path
 from adapters import Showcase, file_hash
-from build_worker import pack, safe_relative, unpack
+from build_worker import pack, safe_relative
 from channel_store import DirectoryStore, OssStore, checksum, public_digest
 from ledger import canonical, digest
-from managed_build import AndroidSigner, ContainerBuild, NATIVE, endpoint, export_inputs, git_inputs, pinned
+from managed_build import AndroidSigner, ContainerBuild, NATIVE, endpoint, git_inputs, pinned
 from platform_channels import StaticSite, deploy_function, wechat_upload
 from service_channel import ServiceChannel
 
@@ -181,7 +181,8 @@ class Platform(Unit):
             selection = self.selection()
             for repo, paths in selection.items():
                 for path in paths:
-                    if git(root/repo, "cat-file", "-t", heads[repo]+":"+path) != "blob":
+                    entry=git(root/repo,"ls-tree","-z",heads[repo],"--",path)
+                    if not re.fullmatch(r"100(?:644|755) blob [a-f0-9]+\t"+re.escape(path)+"\x00",entry):
                         raise ValueError("组件清单只接受普通文件")
             result = {"inputs":git_inputs(root, heads, selection), "profile":digest(self.config)}
         if self.key == "harmony":
@@ -194,7 +195,8 @@ class Platform(Unit):
     def check_draft(self, draft):
         routed=set()
         for channel in draft["channels"]:
-            conf = self.config["channels"][channel]
+            conf = self.config.get("channels",{}).get(channel)
+            if not conf: raise ValueError(channel+" 渠道尚未配置，需先接入执行环境")
             if self.key == "web":
                 site = StaticSite(channel,conf,None)
                 files = {repo+"/"+path for repo, paths in self.selection().items() for path in paths}
@@ -246,13 +248,12 @@ class Platform(Unit):
             else:
                 content = work/"content"
                 content.mkdir()
-                export_inputs(root, snap["tests"]["inputs"], work)
+                from sources import git
                 for repo, src in snap["tests"]["inputs"].items():
-                    target = content/repo
-                    unpack(work/(repo+".zip"), target)
-                    actual = {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}
-                    if actual != set(src["paths"]):
-                        raise ValueError("实际组件文件与审核清单不一致")
+                    for name in src["paths"]:
+                        target = content/repo/safe_relative(name)
+                        target.parent.mkdir(parents=True,exist_ok=True)
+                        target.write_bytes(git(root/repo,"cat-file","blob",src["sha"]+":"+name,binary=True))
                 pack(content, destination)
         return self.result(destination)
 

@@ -28,7 +28,10 @@ def call(request):
                 request,actor=getpass.getuser(),role="editor")
         finally:
             db.close()
-    token=json.loads(CONFIG.read_text("utf8"))["token"]
+    return remote(request, CONFIG)
+
+def remote(request, config):
+    token=json.loads(config.read_text("utf8"))["token"]
     query=urllib.request.Request(ENDPOINT,canonical(request).encode(),
             headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},method="POST")
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -73,7 +76,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command",choices=("request","replay","overview"))
     parser.add_argument("--file",type=Path)
+    parser.add_argument("--protected",action="store_true",help="只连接本机正式服务，不回退或重放开发登记")
     args=parser.parse_args()
+    if args.protected and args.command!="request": raise ValueError("正式服务仅支持独立请求")
     if args.command=="replay":
         results=[]
         for path in sorted((LOCAL/"outbox").glob("*.json")):
@@ -84,6 +89,10 @@ def main():
     if args.command=="overview": return submit({"schema_version":1,"action":"overview"})
     request=json.loads(args.file.read_text("utf-8-sig") if args.file else sys.stdin.buffer.read(1048577).decode("utf-8-sig"))
     if len(canonical(request).encode())>1048576: raise ValueError("请求过大")
+    if args.protected:
+        config=Path(r"C:\Program Files\ClassTools Release\enrollment\release-client.json")
+        if not config.is_file(): raise ValueError("请先安装本机正式执行环境，并为当前 Windows 用户开通访问")
+        return remote(request,config)
     return submit(request)
 
 if __name__=="__main__":

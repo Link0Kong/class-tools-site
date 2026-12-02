@@ -35,7 +35,7 @@ class Lifecycle:
         checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
                    ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py","executor.py",
                     "release_units.py","managed_build.py","channel_store.py","build_worker.py","platform_channels.py",
-                    "harmony_sign.py","service_channel.py","apk_entries.py")}
+                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py")}
         return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0],
                 "profile":digest(self.policy.get("adapters",{}).get(key,{}))}
 
@@ -99,8 +99,14 @@ class Lifecycle:
                 errors.append(str(exc))
         if any(not e["links"] and e["fields"]["disposition"]=="pending" for e in entries):
             errors.append("存在未关联源码的业务变更")
-        if any(e["fields"].get("migration") or e["fields"].get("compatibility") or e["fields"].get("dependencies") for e in entries):
-            errors.append("跨端兼容或迁移需要专用验证适配器")
+        risks=[e for e in entries if any(e["fields"].get(k) for k in ("migration","compatibility","dependencies"))]
+        risk_evidence={}
+        if risks:
+            from card_evidence import verify_scope
+            try:
+                risk_evidence=verify_scope(key,risks,heads,bases,self.policy.get("adapters",{}).get(key,{}))
+            except (ValueError,TypeError,KeyError,OSError) as exc:
+                errors.append(str(exc))
         tests={}
         adapter=self.adapters.get(config.get("adapter"))
         if adapter is None:
@@ -122,6 +128,7 @@ class Lifecycle:
             except (ValueError,OSError,KeyError,TypeError) as exc: errors.append(str(exc))
         snapshot={"schema_version":1,"project":key,"draft_revision":draft["revision"],"draft":fields,"heads":heads,
                   "bases":bases,"channel_bases":channel_bases,"environment":self.environment(key),"changes":entries,"tests":tests,"adapter":adapter.id if adapter else ""}
+        if risk_evidence: snapshot["risk_evidence"]=risk_evidence
         return {"errors":list(dict.fromkeys(errors)),"snapshot":snapshot,"hash":digest(snapshot)}
 
     def active(self,key):
@@ -178,6 +185,12 @@ class Lifecycle:
                 "nonce":uid(),"authority":self.policy.get("authority","unconfigured")}
 
     def verify_signature(self,key,envelope):
+        if envelope["signer"].startswith("windows:"):
+            from windows_approval import envelope as windows_envelope
+            msg=envelope["message"]
+            if key!=msg["project"] or windows_envelope(self,msg)!=envelope:
+                raise PermissionError("Windows 确认与账本记录不符")
+            return msg,envelope["signer"],msg["action"]
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         msg=envelope["message"]
