@@ -6,7 +6,7 @@ import sys
 import re
 from pathlib import Path
 from adapters import file_hash
-from ledger import audit, canonical, digest, now, pool, read_draft, rows, uid, writing
+from ledger import audit, canonical, digest, now, pool, public_text_ok, read_draft, rows, uid, writing
 from sources import commits, observe
 
 def version_key(value):
@@ -20,6 +20,16 @@ class Lifecycle:
         self.db,self.root,self.state=db,root,state
         self.projects,self.adapters,self.policy=projects,adapters,policy
 
+    def scan(self,key):
+        reports=[]
+        baseline=self.policy.get("baselines",{}).get(key,{})
+        for source in self.projects[key]["sources"]:
+            src=source
+            if "paths" in source and baseline.get("evidence") and source["repo"] in baseline.get("heads",{}):
+                src=dict(source,start=baseline["heads"][source["repo"]])
+            reports.append(observe(self.db,self.root,key,src))
+        return reports
+
     def environment(self,key):
         directory=Path(__file__).resolve().parent
         checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
@@ -32,7 +42,7 @@ class Lifecycle:
         draft=read_draft(db,key)
         fields=draft["fields"]
         errors=[]
-        reports=[observe(db,self.root,key,s) for s in config["sources"]]
+        reports=self.scan(key)
         heads={r["repo"]:r["head"] for r in reports}
         for r in reports:
             if r["error"]: errors.append(r["repo"]+" · "+r["error"])
@@ -50,11 +60,17 @@ class Lifecycle:
                 raise ValueError("请选择已注册的目标渠道")
             if not all(isinstance(fields.get(k),str) and fields[k].strip() for k in ("notes","rollback")):
                 raise ValueError("请补全公开说明与恢复方案")
+            channel_notes=fields.get("channel_notes",{})
+            if not isinstance(channel_notes,dict) or set(channel_notes)-set(channels):
+                raise ValueError("渠道说明与目标渠道不匹配")
+            for note in [fields["notes"],fields.get("short_notes",""),*channel_notes.values()]:
+                if not public_text_ok(note): raise ValueError("公开说明含内部路径、凭据或无效字段")
             if len(fields["notes"])>16000:
                 raise ValueError("公开说明超出长度限制")
             old=rows(db,"SELECT version,number FROM channels WHERE project=?",key)
             base=self.policy.get("baselines",{}).get(key,{})
             if base.get("version"): old.append(base)
+            if config.get("observed"): old.append(config["observed"])
             for previous in old:
                 if target<=version_key(previous["version"]) or number<=previous["number"]:
                     raise ValueError("版本或内部编号未递增")
@@ -112,8 +128,15 @@ class Lifecycle:
         artifact=""
         if action=="build":
             if snap["state"] not in ("reviewed","build_failed"): raise ValueError("当前状态不能授权构建")
-        elif action=="publish":
-            if snap["state"] not in ("built","partial","publish_failed"): raise ValueError("当前状态不能授权发布")
+        elif action in ("publish","verify_channel"):
+            if snap["state"] not in ("built","partial","publish_failed","external_review","publish_uncertain"):
+                raise ValueError("当前状态不能执行渠道操作")
+            previous=self.db.execute("""SELECT state,details FROM jobs WHERE snapshot=? AND channel=? AND action='publish'
+                ORDER BY rowid DESC LIMIT 1""",(snap["id"],channel)).fetchone()
+            if action=="publish" and previous:
+                raise ValueError("该渠道已提交，请核验回执")
+            if action=="verify_channel" and (not previous or not hasattr(self.adapters.get(self.projects[key].get("adapter")),"verify_channel")):
+                raise ValueError("该渠道没有待核验提交或回读适配器")
             if channel not in body["draft"]["channels"]: raise ValueError("渠道不在审核范围")
             if self.db.execute("SELECT 1 FROM history WHERE snapshot=? AND channel=?",(snap["id"],channel)).fetchone():
                 raise ValueError("该渠道已验证发布")
@@ -131,7 +154,7 @@ class Lifecycle:
                 "channels":body["draft"]["channels"],"channel":channel,"artifact":artifact,"expires":now()+600,
                 "nonce":uid(),"authority":self.policy.get("authority","unconfigured")}
 
-    def authorize(self,key,envelope):
+    def verify_signature(self,key,envelope):
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         msg=envelope["message"]
@@ -147,6 +170,10 @@ class Lifecycle:
             raise PermissionError("签名校验失败") from None
         if type(msg.get("expires")) is not int or not now()<msg["expires"]<=now()+600:
             raise PermissionError("授权过期或有效期超限")
+        return msg,actor,action
+
+    def authorize(self,key,envelope):
+        msg,actor,action=self.verify_signature(key,envelope)
         nonce=msg.get("nonce","")
         if not re.fullmatch(r"[a-f0-9-]{36}",nonce) or self.db.execute("SELECT 1 FROM receipts WHERE nonce=?",(nonce,)).fetchone():
             raise PermissionError("授权编号无效或已消费")
@@ -172,7 +199,7 @@ class Lifecycle:
             db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",(job,ident,action,msg["channel"],"queued",None,None,canonical({"receipt":nonce})))
             db.execute("UPDATE snapshots SET state=? WHERE id=?",(action+"_queued",ident))
         audit(db,actor,action,key,msg)
-        return {"snapshot":ident,"action":action,"job":job if action in ("build","publish") else None}
+        return {"snapshot":ident,"action":action,"job":job if action in ("build","publish","verify_channel") else None}
 
     def artifact(self,ident):
         row=self.db.execute("SELECT details FROM jobs WHERE snapshot=? AND action='build' AND state='done'",(ident,)).fetchone()
@@ -192,7 +219,8 @@ class Lifecycle:
             db.execute("UPDATE snapshots SET state=? WHERE id=?",(action+"_running",ident))
         try:
             receipt=db.execute("SELECT * FROM receipts WHERE nonce=?",(details["receipt"],)).fetchone()
-            msg=json.loads(receipt["body"])
+            msg,_,_=self.verify_signature(snap["project"],{
+                "message":json.loads(receipt["body"]),"signer":receipt["actor"],"signature":receipt["signature"]})
             if (now()>=msg["expires"] or digest(body)!=ident or msg["snapshot"]!=ident or
                 msg["action"]!=action or msg["channel"]!=job["channel"]):
                 raise ValueError("执行授权已失效")
@@ -213,17 +241,34 @@ class Lifecycle:
                 path=directory/info["file"]
                 if file_hash(path)!=msg["artifact"] or info["sha256"]!=msg["artifact"]:
                     raise ValueError("候选产物已变化")
-                details["result"]=adapter.publish(self.root,body,path,job["channel"])
+                if action=="verify_channel":
+                    previous=db.execute("SELECT details FROM jobs WHERE snapshot=? AND channel=? AND action='publish' ORDER BY rowid DESC LIMIT 1",
+                                        (ident,job["channel"])).fetchone()
+                    details["result"]=adapter.verify_channel(self.root,body,path,job["channel"],json.loads(previous[0]))
+                else:
+                    details["result"]=adapter.publish(self.root,body,path,job["channel"])
+                if details["result"].get("status")=="waiting_review":
+                    if not details["result"].get("submission_id") or details["result"].get("sha256")!=info["sha256"]:
+                        raise ValueError("外部平台送审回执不完整")
+                    with writing(db):
+                        db.execute("UPDATE jobs SET state='waiting_review',ended=?,details=? WHERE id=?",(now(),canonical(details),job["id"]))
+                        partial=db.execute("SELECT 1 FROM history WHERE snapshot=?",(ident,)).fetchone()
+                        db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else "external_review",ident))
+                        audit(db,"executor","external_review",snap["project"],details["result"])
+                    return True
                 if details["result"].get("sha256")!=info["sha256"]: raise ValueError("渠道回执与产物不匹配")
                 state="partial"
             with writing(db):
-                if action=="publish":
+                if action in ("publish","verify_channel"):
                     data={"version":msg["version"],"number":body["draft"]["number"],"notes":body["draft"]["notes"],
                           "channel":job["channel"],"snapshot":ident,"kind":body["draft"].get("kind","stable"),
                           "actor":receipt["actor"],**details["result"]}
                     db.execute("INSERT INTO history VALUES(?,?,?,?,?)",(snap["project"],job["channel"],ident,canonical(data),now()))
                     db.execute("INSERT OR REPLACE INTO channels VALUES(?,?,?,?,?,?)",
                                (snap["project"],job["channel"],msg["version"],data["number"],ident,canonical(data)))
+                    if action=="verify_channel":
+                        db.execute("UPDATE jobs SET state='verified' WHERE snapshot=? AND channel=? AND action='publish'",
+                                   (ident,job["channel"]))
                     count=db.execute("SELECT COUNT(*) FROM history WHERE snapshot=?",(ident,)).fetchone()[0]
                     if count==len(body["draft"]["channels"]):
                         state="published"

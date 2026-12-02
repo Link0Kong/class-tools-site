@@ -96,6 +96,7 @@ if ! curl -fsS --max-time 30 http://127.0.0.1/showcase/ | sha256sum | grep -q '^
   if [ -e "$backup/previous" ]; then mv "$backup/previous" "$live"; fi
   exit 1
 fi
+printf '%s\n' "$backup" > "/var/www/tool_backup/.showcase-receipt-__SUM__"
 echo "SHOWCASE_VERIFIED __SUM__ $backup"
 """
         script=script.replace("__URL__",ecs_site.OSS_BASE+"/"+object_name).replace("__SUM__",checksum).replace("__INDEX__",expected).replace("__PREVIOUS__",previous)
@@ -109,3 +110,34 @@ echo "SHOWCASE_VERIFIED __SUM__ $backup"
                 raise ValueError("公网首页摘要与候选产物不一致，需核查渠道")
         return {"url":"https://tool.furina.fun/showcase/","sha256":checksum,
                 "index_sha256":expected,"backup":match.group(1)}
+
+    def verify_channel(self, root, snapshot, artifact, channel, previous):
+        """Reconcile an ambiguous transport result without repeating a deployment."""
+        if channel != "ecs":
+            raise ValueError("未知展示渠道")
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import ecs_site
+        checksum = file_hash(artifact)
+        key = "showcase/candidates/" + checksum + ".tar.gz"
+        script = r"""set -euo pipefail
+exec 9>/var/lock/class-tools-showcase.lock
+flock -s 9
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+curl -fsSL --max-time 900 '__URL__' -o "$tmp/candidate.tgz"
+echo '__SUM__  '"$tmp/candidate.tgz" | sha256sum -c -
+mkdir "$tmp/tree"
+tar --no-same-owner -xzf "$tmp/candidate.tgz" -C "$tmp/tree"
+diff -qr "$tmp/tree" /var/www/tool/showcase >/dev/null
+cat "/var/www/tool_backup/.showcase-receipt-__SUM__"
+""".replace("__SUM__",checksum).replace("__URL__",ecs_site.OSS_BASE+"/"+key)
+        status,code,output = ecs_site.run_script(script,label="showcase-readback",timeout=1000,wait=1200)
+        backup = re.search(r"(?m)^(/var/www/tool_backup/showcase\.[a-zA-Z0-9]+)\s*$",output or "")
+        if status!="Success" or str(code)!="0" or not backup:
+            raise ValueError("现场目录或备份回执与候选不匹配，保留待核查状态")
+        url="https://tool.furina.fun/showcase/"
+        with urllib.request.urlopen(urllib.request.Request(url,headers={"Cache-Control":"no-cache","Accept-Encoding":"identity"}),timeout=30) as reply:
+            if reply.status!=200 or hashlib.sha256(reply.read()).hexdigest()!=snapshot["tests"]["index_sha256"]:
+                raise ValueError("公网回读未通过")
+        return {"url":url,"sha256":checksum,"backup":backup.group(1),"verified":"full-tree-and-public-index"}

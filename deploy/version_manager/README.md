@@ -4,7 +4,7 @@
 
 ## 开发登记
 
-选择实际受影响的单元。打开总览、刷新或停留在版本页的自动刷新都会观察已注册的源码。Git 提交自动生成「待补充」条目，原主题默认只在内部展示。进入待发布更新，补充标题、分类、测试证据与公开文案。一个提交可关联多条业务记录。合并、拆分、分类、上移、标记撤销和修订均保留原记录。取消展示只影响文案。
+选择实际受影响的单元。打开总览、刷新或停留在版本页的自动刷新都会观察已注册的源码。启用隔离执行器后，空闲时也会轮询各单元，约五分钟一轮。Git 提交自动生成「待补充」条目，原主题默认只在内部展示。进入待发布更新，补充标题、分类、测试证据与公开文案。一个提交可关联多条业务记录。合并、拆分、分类、上移、标记撤销和修订均保留原记录。取消展示只影响文案。
 
 在工作区根目录，用 UTF-8 JSON 文件登记任务，失败后可原样重试。
 
@@ -26,7 +26,7 @@ python -X utf8 web/deploy/version_manager/client.py overview
 2. 在「版本草稿」编辑目标版本、内部编号、渠道、说明和恢复方案。逐条选择对用户公开的文案后可以生成 Markdown 初稿。已有草稿覆盖前会询问。各渠道说明、简版和开发日志可分别编辑。
 3. 执行发布前检查。完整提交范围、工作区、记录、编号、渠道、适配器自检及核验过的正式基线都参与判断。兼容性或迁移缺少专项验证时阻断。初始观察点仅用于发现新提交。
 4. 审核、打包、每一渠道的发布分别导出独立签名请求。审核签的是完整快照摘要。范围包括各仓 SHA、变更各修订与关联、参数、渠道、验证证据和执行实现摘要。构建授权不能用于发布。签名的发布授权还绑定构建产物的 SHA-256。
-5. 打包完成后在任务页核对结果。授权后节点持久化排队，并在独立进程执行。新开发继续累计。只在全部选定渠道验证通过后归档快照成员。部分成功时只更新成功渠道。发布中断或结果未知进入人工核查，禁止自动重发。
+5. 打包完成后在任务页核对结果。授权后节点持久化排队，并在独立进程执行。新开发继续累计。只在全部选定渠道验证通过后归档快照成员。部分成功时只更新成功渠道。发布中断或结果未知进入人工核查。选择「核验渠道回执」可单独授权只读回查。展示官网会对照候选完整目录、备份回执和公网首页，全部匹配才归档。已送审的渠道可以继续核验，重复提交会被拦截。
 6. 「联合计划」记录顺序、依赖、迁移和恢复条件。已完成状态要求关联真实变更，已发布要求真实历史。项目配置支持提醒阈值和源码对比。提醒只产生提示。
 
 ## 受保护执行节点
@@ -39,7 +39,15 @@ python -X utf8 web/deploy/version_manager/client.py overview
 - 使用受限账户启动安装副本的 executor.py。固定监听 127.0.0.1:18763。每台客户端只在当前用户 AppData/Local/ClassTools/ServiceConsole/release-client.json 存放自身令牌的 token 字段，设置仅限该用户的 ACL。异机接入需要经认证的隧道，严禁公开管理 POST 接口。若开通公网版本数据，只代理 GET /v1/public/manifest。
 - 本地开发模式与受保护账本分开。首次启用前保存 SQLite 在线备份，迁移经过核对的开发记录，用可信源重新扫描。不要将开发库的审批、任务或历史导入生产。实际上线需独立验证 ACL、审核人签名、渠道凭据、备份恢复和平台约束。
 
-受信审批方先审阅版本、源码及回滚方案，将请求的 message 按 UTF-8 JSON 序列化（键排序、不转义 Unicode、逗号和冒号无空白）。返回含 message、signer、signature 的 JSON，signature 是 Ed25519 签名的 Base64。签名有效期最多十分钟，执行前再次核验。开发端没有签名命令或私钥。审核范围改变需取消或替换快照，重新取得授权。
+受信审批方先审阅版本、源码及回滚方案，将请求的 message 按 UTF-8 JSON 序列化（键排序、不转义 Unicode、逗号和冒号无空白）。返回含 message、signer、signature 的 JSON，signature 是 Ed25519 签名的 Base64。签名有效期最多十分钟，执行前再次核验。控制端不持有审批私钥。管理员可在独立工作站运行 sign_request.py：该工具先核对证据包摘要、实例、版本和有效期，显示完整证据，要求输入操作与版本，并通过隐藏输入解锁管理员独立保管的加密私钥。也可用已登记的硬件签名器签署相同规范字节。审核范围改变需取消或替换快照，重新取得授权。
+
+例如，在管理员独立签名机上处理已导出的审核请求。sign_request.py 和 ledger.py 随工具分发，由管理员保存受信副本。
+
+```console
+python sign_request.py review-request.json review-signed.json --authority 实例名 --signer 管理员标识 --encrypted-key 加密私钥路径
+```
+
+确认发布时可额外传 --artifact 核对所见文件的摘要。签名机不连接控制端，签好后通过界面导入签名回执。
 
 ## 接口与存储
 
@@ -50,7 +58,7 @@ python -X utf8 web/deploy/version_manager/client.py overview
 |查看|overview、project、jobs、history、audit、manifest、revisions、diff、compare|
 |开发|register、organize、save_draft、notes、check|
 |联合计划及提醒|plans、save_plan、settings、save_settings|
-|独立签名操作|challenge、authorize；message.action 为 review、build、publish 或 cancel|
+|独立签名操作|challenge、authorize；message.action 为 review、build、publish、verify_channel 或 cancel|
 
 发布账本分开保存 revisions、links、drafts、snapshots、members、receipts、jobs、channels、history、audit。保留原始修订和正式历史。公开投影只输出有实际发布回执的稳定 HTTPS 渠道，剔除内部操作者、机器路径、凭据与候选。既有 Android latest.json 在迁移期间继续生效，展示页只在识别到受支持的正式 Android 渠道时使用新投影。
 

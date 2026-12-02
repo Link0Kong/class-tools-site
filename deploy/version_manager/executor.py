@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from ledger import audit, canonical, db_open, writing
@@ -36,8 +37,18 @@ def serve():
         try:
             with writing(m.db):
                 m.life.recover_interrupted()
+            units=list(projects)
+            offset=0
+            next_scan=time.monotonic()
             while not stop.is_set():
-                if not m.life.run_one(): stop.wait(0.5)
+                if m.life.run_one():
+                    continue
+                if units and time.monotonic()>=next_scan:
+                    key=units[offset % len(units)]
+                    with writing(m.db): m.scan(key)
+                    offset+=1
+                    next_scan=time.monotonic()+max(1,300//len(units))
+                stop.wait(0.5)
         finally:
             m.db.close()
 

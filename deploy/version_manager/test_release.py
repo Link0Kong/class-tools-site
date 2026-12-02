@@ -15,6 +15,7 @@ from manager import Manager
 class LocalChannel:
     id="test-only"
     fail_build=False
+    wait_review=False
     def check(self,root,heads):
         return {"test":"Git fixture exists","heads":heads}
     def build(self,root,snap,out):
@@ -22,7 +23,11 @@ class LocalChannel:
         out.write_text(canonical(snap["heads"]))
         return {"size":out.stat().st_size,"sha256":file_hash(out)}
     def publish(self,root,snap,artifact,channel):
+        if self.wait_review:
+            return {"status":"waiting_review","submission_id":"platform-fixture","sha256":file_hash(artifact)}
         return {"sha256":file_hash(artifact),"url":"fixture/"+channel}
+    def verify_channel(self,root,snap,artifact,channel,previous):
+        return {"sha256":file_hash(artifact),"url":"fixture/"+channel,"verified":"platform-fixture"}
 
 class Acceptance(unittest.TestCase):
     def setUp(self):
@@ -41,7 +46,7 @@ class Acceptance(unittest.TestCase):
         self.signer=Ed25519PrivateKey.generate()
         self.policy={"authority":"isolated-fixture","baselines":{k:{"version":"1.0.0","number":1,
                   "evidence":"fixture reference","heads":{"src":self.base}} for k in self.cfg},
-                  "keys":{"tester":{"actions":["review","build","publish","cancel"],"projects":list(self.cfg),
+                  "keys":{"tester":{"actions":["review","build","publish","cancel","verify_channel"],"projects":list(self.cfg),
                   "public_key":base64.b64encode(self.signer.public_key().public_bytes_raw()).decode()}}}
         self.adapter=LocalChannel()
         self.open()
@@ -90,6 +95,7 @@ class Acceptance(unittest.TestCase):
             {"id":"combined","fields":{"title":"combined","related":[e["id"] for e in records]},
              "links":[e["links"][0] for e in records]}]})
         self.assertEqual(len(self.entries()),6)
+        self.assertEqual(next(u for u in self.req("overview") if u["project"]=="android")["pending"],1)
         self.assertEqual(len(self.req("revisions",{"id":records[0]["id"]})),2)
         self.assertFalse(self.req("jobs")); self.assertFalse(self.req("manifest"))
 
@@ -217,6 +223,33 @@ class Acceptance(unittest.TestCase):
             self.assertIn(checks["index_sha256"],script); self.assertNotIn("__PREVIOUS__",script)
             reply.read.return_value=b"wrong site"
             with self.assertRaisesRegex(ValueError,"公网"): adapter.publish(self.root,{"bases":heads,"tests":checks},out,"ecs")
+
+    def test_platform_review_waits_for_evidence_and_never_resubmits(self):
+        self.built()
+        self.approve("publish","one"); self.manager.life.run_one()
+        self.adapter.wait_review=True
+        self.approve("publish","two"); self.manager.life.run_one()
+        self.assertEqual(len(self.req("manifest")),1)
+        self.assertEqual(self.req("jobs")[0]["state"],"waiting_review")
+        with self.assertRaises(ValueError): self.approve("publish","two")
+        self.approve("verify_channel","two"); self.manager.life.run_one()
+        self.assertEqual(len(self.req("manifest")),2)
+        self.assertEqual(len(self.req("history")),2)
+        self.assertFalse(self.entries())
+
+    def test_queued_job_rechecks_signer_rights(self):
+        self.ready()
+        from sign_request import inspect_request
+        request=self.req("challenge",{"operation":"build"})
+        snapshot=json.loads(self.req("project")["active"]["body"])
+        self.assertEqual(inspect_request({"message":request,"snapshot":snapshot},"isolated-fixture"),request)
+        with self.assertRaises(ValueError):
+            inspect_request({"message":request,"snapshot":dict(snapshot,project="wrong")},"isolated-fixture")
+        self.approve("build")
+        self.policy["keys"]["tester"]["actions"].remove("build")
+        self.manager.life.run_one()
+        self.assertEqual(self.req("jobs")[0]["state"],"failed")
+        self.assertFalse(self.req("manifest"))
 
     def test_plans_reminders_and_public_projection(self):
         self.commit("fix"); entry=self.entries()[0]

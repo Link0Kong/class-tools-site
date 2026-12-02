@@ -3,7 +3,7 @@ import json
 import sqlite3
 import plans
 from ledger import audit, canonical, digest, event, now, pool, read_draft, rows, save_draft, uid, writing
-from sources import changed_files, git, observe, validate_link
+from sources import changed_files, git, preview_patch, validate_link
 from lifecycle import Lifecycle
 from adapters import Showcase
 
@@ -63,7 +63,7 @@ class Manager:
         return {"schema_version":1,"projects":units}
 
     def scan(self,key):
-        return [observe(self.db,self.root,key,s) for s in self.projects[key]["sources"]]
+        return self.life.scan(key)
 
     def register(self,key,data,actor):
         links=[validate_link(self.root,self.projects[key],link) for link in data.get("links",[])]
@@ -85,7 +85,10 @@ class Manager:
             units=[]
             for name,cfg in self.projects.items():
                 scanned=self.scan(name)
-                pending=pool(db,name)
+                records=pool(db,name)
+                reserved={r["entry"] for r in rows(db,"""SELECT m.entry FROM members m JOIN snapshots s ON s.id=m.snapshot
+                        WHERE s.project=? AND s.state NOT IN ('cancelled','published','withdrawn')""",name)}
+                pending=[r for r in records if r["id"] not in reserved and r["fields"]["disposition"] in ("pending","incomplete")]
                 draft=read_draft(db,name)["fields"]
                 active=self.life.active(name)
                 official=rows(db,"SELECT channel,version,number FROM channels WHERE project=?",name)
@@ -136,7 +139,8 @@ class Manager:
         if action=="diff":
             repo,sha=validate_link(self.root,self.projects[key],data)
             src=next(s for s in self.projects[key]["sources"] if s["repo"]==repo)
-            return {"commit":sha,"files":changed_files(self.root/repo,sha,src["paths"]),
+            files=changed_files(self.root/repo,sha,src["paths"])
+            return {"commit":sha,"files":files,"patch":preview_patch(self.root/repo,sha,files),
                     "stat":git(self.root/repo,"show","--format=","--no-ext-diff","--stat",sha,"--",*src["paths"])}
         if action=="check": return self.life.report(key)
         if action=="challenge": return self.life.challenge(key,data["operation"],data.get("channel",""))

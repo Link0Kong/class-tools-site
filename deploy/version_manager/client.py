@@ -8,7 +8,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
-from ledger import canonical, db_open, digest, uid
+from ledger import CREDENTIAL, canonical, db_open, digest, uid
 from manager import Manager
 
 HERE=Path(__file__).resolve().parent
@@ -55,6 +55,7 @@ def submit(request):
         if pending_errors and request["action"]!="overview":
             raise ValueError("本机仍有登记未核对：" + pending_errors[0])
     if request.get("action")=="register":
+        if CREDENTIAL.search(canonical(request.get("data",{}))): raise ValueError("登记含疑似凭据，请先脱敏")
         if not request.get("request_id"): raise ValueError("登记需要稳定的 request_id")
         folder=LOCAL/"outbox"
         folder.mkdir(parents=True,exist_ok=True)

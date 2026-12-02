@@ -13,6 +13,12 @@ FIELDS = {"title", "description", "type", "module", "impact", "task", "source", 
           "evidence", "compatibility", "migration", "dependencies", "user_visible", "public",
           "public_text", "order", "disposition", "related", "files"}
 FLAGS = {"public", "user_visible", "compatibility", "migration"}
+CREDENTIAL = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:ghp_|github_pat_|AKIA|LTAI)[A-Za-z0-9_]{14,}|"
+                        r"(?:Bearer|password|app_secret|access_token)[ :=]+[A-Za-z0-9_./+=-]{12,}", re.I)
+PRIVATE_LOCATION = re.compile(r"(?:[A-Za-z]:[\\/]|/(?:opt|var/www|home|root|etc)/)", re.I)
+
+def public_text_ok(text):
+    return isinstance(text,str) and not CREDENTIAL.search(text) and not PRIVATE_LOCATION.search(text)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY, project TEXT NOT NULL, body TEXT NOT NULL,
  revision INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, archived TEXT);
@@ -53,11 +59,13 @@ def db_open(directory):
     db = sqlite3.connect(directory / "versions.sqlite3", timeout=30, isolation_level=None)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA journal_mode=WAL")
+    if db.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+        db.execute("PRAGMA journal_mode=WAL")
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1):
+    if version not in (0, 1, 2):
         raise ValueError("账本版本需要升级")
-    db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=1; COMMIT;")
+    if version < 2:
+        db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=2; COMMIT;")
     return db
 
 @contextlib.contextmanager
@@ -105,6 +113,8 @@ def event(db, project, data, actor):
                 raise ValueError("关联列表格式错误")
         elif not isinstance(value,str) or len(value)>16000:
             raise ValueError("文本字段无效：" + key)
+    if CREDENTIAL.search(canonical(patch)):
+        raise ValueError("变更字段疑似包含凭据，请脱敏")
     body.update(patch)
     if (not body.get("title","").strip() or body["type"] not in TYPES or
         body["disposition"] not in ("pending","incomplete","merged","split","reverted","duplicate") or
@@ -112,6 +122,7 @@ def event(db, project, data, actor):
         raise ValueError("标题、分类或状态无效")
     if body["public"] and (not body.get("user_visible") or not body.get("public_text","").strip()):
         raise ValueError("公开说明需要独立的用户可见文案")
+    if body["public"] and not public_text_ok(body["public_text"]): raise ValueError("公开文案包含内部路径或凭据")
     stamp = now()
     db.execute("""INSERT INTO entries VALUES(?,?,?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET
         body=excluded.body,revision=excluded.revision,updated=excluded.updated""",

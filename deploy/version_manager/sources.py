@@ -4,7 +4,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from ledger import canonical, digest, event, now
+from ledger import CREDENTIAL, canonical, digest, event, now
 
 SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?\Z")
 
@@ -73,6 +73,7 @@ def observe(db, root, key, source):
                     continue
                 ident="git-"+digest([key,name,sha])
                 title=git(repo,"show","-s","--format=%s",sha) or "Git 提交"
+                if CREDENTIAL.search(title): title="Git 提交（原始主题需脱敏）"
                 fields={"title":title[:500],"files":changed_files(repo,sha,paths),"source":"git",
                         "disposition":"incomplete","description":"分支 "+report["branch"]}
                 event(db,key,{"id":ident,"fields":fields},"git")
@@ -93,3 +94,25 @@ def validate_link(root, config, link):
     if git(root/repo_name,"rev-parse","--verify",sha+"^{commit}")!=sha or not changed_files(root/repo_name,sha,source["paths"]):
         raise ValueError("提交未修改本发布单元")
     return repo_name,sha
+
+def preview_patch(repo, sha, names, limit=48000):
+    allowed=[]
+    for name in names:
+        lower=name.lower()
+        if (Path(name).suffix.lower() in (".py",".cs",".js",".ts",".ets",".kt",".kts",".css",".xaml",".wxml",".wxss",".md")
+                and not any(part in lower for part in ("secret","credential","roster","keystore","private","/data/"))):
+            allowed.append(name)
+    if not allowed:
+        return "该提交没有适合在控制端预览的文本文件"
+    proc=subprocess.Popen(["git","--literal-pathspecs","-C",str(repo),"show","--no-ext-diff","--no-textconv",
+                           "--format=","--unified=2",sha,"--",*allowed],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    try:
+        output=proc.stdout.read(limit+1)
+    finally:
+        proc.stdout.close()
+        if proc.poll() is None: proc.kill()
+        proc.wait(timeout=10)
+    lines=output[:limit].decode("utf8","replace").splitlines()
+    safe=["[已省略疑似凭据行]" if CREDENTIAL.search(line) else line[:1000] for line in lines]
+    if len(output)>limit: safe.append("… 已截断，请在仓库中查看该提交完整差异。")
+    return "\n".join(safe)
