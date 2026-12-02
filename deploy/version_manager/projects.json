@@ -25,7 +25,7 @@
       }
     ],
     "observed": null,
-    "adapter": null
+    "adapter": "web"
   },
   "server": {
     "name": "共享服务端",
@@ -65,7 +65,7 @@
       }
     ],
     "observed": null,
-    "adapter": null
+    "adapter": "server"
   },
   "android": {
     "name": "Android",
@@ -86,6 +86,7 @@
         "paths": [
           "android",
           "deploy/android_release.py",
+          "deploy/version_manager/apk_entries.py",
           "deploy/tests/test_android_release.py"
         ],
         "start": "9533c8989970d4d68af44d97824f43453f09e5cf"
@@ -97,7 +98,7 @@
       "channel": "ecs",
       "evidence": "2026-12-02 公开更新清单及本地产物 SHA-256 一致；源码基线未验证"
     },
-    "adapter": null
+    "adapter": "android"
   },
   "harmony": {
     "name": "HarmonyOS",
@@ -114,7 +115,7 @@
       }
     ],
     "observed": null,
-    "adapter": null
+    "adapter": "harmony"
   },
   "mp": {
     "name": "微信小程序",
@@ -132,7 +133,7 @@
       }
     ],
     "observed": null,
-    "adapter": null
+    "adapter": "mp"
   },
   "windows": {
     "name": "Windows",
@@ -150,7 +151,7 @@
       }
     ],
     "observed": null,
-    "adapter": null
+    "adapter": "windows"
   },
   "console": {
     "name": "电脑控制端",
@@ -171,6 +172,7 @@
           "*.cs",
           "*.xaml",
           "*.csproj",
+          "CloudProvider.py",
           "*.ps1",
           "*.manifest",
           "assets/*",
@@ -188,7 +190,7 @@
       }
     ],
     "observed": null,
-    "adapter": null
+    "adapter": "console"
   },
   "showcase": {
     "name": "展示官网",
@@ -232,7 +234,7 @@
       }
     ],
     "observed": null,
-    "adapter": null
+    "adapter": "collector"
   },
   "briefdesk": {
     "name": "BriefDesk 采集应用（上游依赖）",

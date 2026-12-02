@@ -5,15 +5,22 @@ import plans
 from ledger import audit, canonical, digest, event, now, pool, read_draft, rows, save_draft, uid, writing
 from sources import changed_files, git, preview_patch, validate_link
 from lifecycle import Lifecycle
-from adapters import Showcase
+from release_units import registry
+from sources import SHA
 
 READ={"overview","project","notes","diff","manifest","history","audit","jobs","check","challenge","revisions","plans","settings","compare"}
 DEVELOPER={"register"}
 EDITOR={"save_draft","organize","save_plan","save_settings"}
 class Manager:
     def __init__(self,db,root,state,projects,policy=None,adapters=None):
+        policy = policy or {}
+        # Optional administrator-maintained Git mirrors for formerly unversioned sources.
+        projects = {key: {**unit, "sources": [
+            {"repo": src["repo"], "paths": [":(glob)"+p for p in src["files"]], "start": start}
+            if "files" in src and SHA.fullmatch(start := policy.get("mirror_starts", {}).get(src["repo"], ""))
+            else src for src in unit["sources"]]} for key, unit in projects.items()}
         self.db,self.root,self.projects=db,root,projects
-        self.life=Lifecycle(db,root,state,projects,adapters if adapters is not None else {"showcase":Showcase()},policy or {})
+        self.life=Lifecycle(db,root,state,projects,adapters if adapters is not None else registry(projects,policy),policy)
 
     def dispatch(self,req,actor="local-developer",role="editor"):
         db=self.db

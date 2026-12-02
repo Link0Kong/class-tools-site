@@ -33,8 +33,11 @@ class Lifecycle:
     def environment(self,key):
         directory=Path(__file__).resolve().parent
         checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
-                   ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py")}
-        return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0]}
+                   ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py","executor.py",
+                    "release_units.py","managed_build.py","channel_store.py","build_worker.py","platform_channels.py",
+                    "harmony_sign.py","service_channel.py","apk_entries.py")}
+        return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0],
+                "profile":digest(self.policy.get("adapters",{}).get(key,{}))}
 
     def report(self,key):
         db=self.db
@@ -102,11 +105,23 @@ class Lifecycle:
         adapter=self.adapters.get(config.get("adapter"))
         if adapter is None:
             errors.append("此单元尚无受控构建与验证适配器")
-        elif all(heads.values()):
-            try: tests=adapter.check(self.root,heads)
-            except (ValueError,OSError,KeyError) as exc: errors.append(str(exc))
+        channel_bases={}
+        if adapter is not None and all(heads.values()):
+            try:
+                tests=adapter.check(self.root,heads)
+                if hasattr(adapter,"check_scope"):
+                    adapter.check_scope(self.root,heads,bases)
+                if hasattr(adapter,"check_draft"):
+                    adapter.check_draft(fields)
+                    for channel in fields["channels"]:
+                        row=db.execute("SELECT body FROM channels WHERE project=? AND channel=?",(key,channel)).fetchone()
+                        marker=json.loads(row[0]).get("marker") if row else base.get("channel_markers",{}).get(channel)
+                        if not isinstance(marker,str) or not re.fullmatch("[0-9a-f]{64}",marker):
+                            raise ValueError(channel+" 缺少已核验的渠道基线摘要")
+                        channel_bases[channel]=marker
+            except (ValueError,OSError,KeyError,TypeError) as exc: errors.append(str(exc))
         snapshot={"schema_version":1,"project":key,"draft_revision":draft["revision"],"draft":fields,"heads":heads,
-                  "bases":bases,"environment":self.environment(key),"changes":entries,"tests":tests,"adapter":adapter.id if adapter else ""}
+                  "bases":bases,"channel_bases":channel_bases,"environment":self.environment(key),"changes":entries,"tests":tests,"adapter":adapter.id if adapter else ""}
         return {"errors":list(dict.fromkeys(errors)),"snapshot":snapshot,"hash":digest(snapshot)}
 
     def active(self,key):
@@ -133,7 +148,7 @@ class Lifecycle:
                 raise ValueError("当前状态不能执行渠道操作")
             previous=self.db.execute("""SELECT state,details FROM jobs WHERE snapshot=? AND channel=? AND action='publish'
                 ORDER BY rowid DESC LIMIT 1""",(snap["id"],channel)).fetchone()
-            if action=="publish" and previous:
+            if action=="publish" and previous and previous["state"]!="retryable":
                 raise ValueError("该渠道已提交，请核验回执")
             if action=="verify_channel" and (not previous or not hasattr(self.adapters.get(self.projects[key].get("adapter")),"verify_channel")):
                 raise ValueError("该渠道没有待核验提交或回读适配器")
@@ -144,13 +159,21 @@ class Lifecycle:
         elif action=="cancel":
             if snap["state"] not in ("reviewed","built","build_failed","build_queued"):
                 raise ValueError("任务已执行或渠道待核查，不能直接取消")
+            if self.db.execute("""SELECT 1 FROM jobs WHERE snapshot=? AND action='publish'
+                    AND state!='retryable' LIMIT 1""",(snap["id"],)).fetchone():
+                raise ValueError("仍有已发布或未经核验的渠道，不能取消快照")
         else:
             raise ValueError("未知授权操作")
         return snap["id"],body,artifact
 
     def challenge(self,key,action,channel=""):
         ident,body,artifact=self.target(key,action,channel)
-        return {"schema_version":1,"action":action,"project":key,"snapshot":ident,"version":body["draft"]["version"],
+        extra={}
+        if action=="publish":
+            last=self.db.execute("SELECT id FROM jobs WHERE snapshot=? AND channel=? AND action='publish' ORDER BY rowid DESC LIMIT 1",
+                                 (ident,channel)).fetchone()
+            if last: extra["retry_of"]=last["id"]
+        return {**extra,"schema_version":1,"action":action,"project":key,"snapshot":ident,"version":body["draft"]["version"],
                 "channels":body["draft"]["channels"],"channel":channel,"artifact":artifact,"expires":now()+600,
                 "nonce":uid(),"authority":self.policy.get("authority","unconfigured")}
 
@@ -163,6 +186,8 @@ class Lifecycle:
         action=msg["action"]
         if action not in principal.get("actions",[]) or key not in principal.get("projects",[]):
             raise PermissionError("没有对应项目及操作的授权公钥")
+        if action in ("publish","verify_channel") and "channels" in principal and msg["channel"] not in principal["channels"]:
+            raise PermissionError("授权公钥没有该渠道的操作权限")
         try:
             Ed25519PublicKey.from_public_bytes(base64.b64decode(principal["public_key"],validate=True)).verify(
                 base64.b64decode(envelope["signature"],validate=True),canonical(msg).encode())
@@ -247,6 +272,16 @@ class Lifecycle:
                     details["result"]=adapter.verify_channel(self.root,body,path,job["channel"],json.loads(previous[0]))
                 else:
                     details["result"]=adapter.publish(self.root,body,path,job["channel"])
+                if details["result"].get("status")=="baseline_verified":
+                    if action!="verify_channel" or not body.get("channel_bases",{}).get(job["channel"]) or details["result"].get("marker")!=body["channel_bases"][job["channel"]]:
+                        raise ValueError("尚未完成发布，需单独授权回读")
+                    with writing(db):
+                        db.execute("UPDATE jobs SET state='retryable' WHERE id=(SELECT id FROM jobs WHERE snapshot=? AND channel=? AND action='publish' ORDER BY rowid DESC LIMIT 1)",(ident,job["channel"]))
+                        db.execute("UPDATE jobs SET state='done',ended=?,details=? WHERE id=?",(now(),canonical(details),job["id"]))
+                        partial=db.execute("SELECT 1 FROM history WHERE snapshot=?",(ident,)).fetchone()
+                        db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else "built",ident))
+                        audit(db,"executor","baseline_verified",snap["project"],{"job":job["id"],"channel":job["channel"]})
+                    return True
                 if details["result"].get("status")=="waiting_review":
                     if not details["result"].get("submission_id") or details["result"].get("sha256")!=info["sha256"]:
                         raise ValueError("外部平台送审回执不完整")
@@ -256,7 +291,8 @@ class Lifecycle:
                         db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else "external_review",ident))
                         audit(db,"executor","external_review",snap["project"],details["result"])
                     return True
-                if details["result"].get("sha256")!=info["sha256"]: raise ValueError("渠道回执与产物不匹配")
+                if details["result"].get("status") not in (None,"published") or details["result"].get("sha256")!=info["sha256"]:
+                    raise ValueError("渠道回执与产物不匹配")
                 state="partial"
             with writing(db):
                 if action in ("publish","verify_channel"):
