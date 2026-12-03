@@ -19,6 +19,8 @@ PRIVATE_LOCATION = re.compile(r"(?:[A-Za-z]:[\\/]|/(?:opt|var/www|home|root|etc)
 
 def public_text_ok(text):
     return isinstance(text,str) and not CREDENTIAL.search(text) and not PRIVATE_LOCATION.search(text)
+INBOX_SCHEMA="""CREATE TABLE IF NOT EXISTS delivery_inbox(id TEXT PRIMARY KEY, project TEXT NOT NULL,body TEXT NOT NULL,
+ actor TEXT NOT NULL,state TEXT NOT NULL,attempted INTEGER,error TEXT)"""
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY, project TEXT NOT NULL, body TEXT NOT NULL,
  revision INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, archived TEXT);
@@ -66,6 +68,8 @@ def db_open(directory):
         raise ValueError("账本版本需要升级")
     if version < 2:
         db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=2; COMMIT;")
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_inbox' AND type='table'").fetchone():
+        db.execute(INBOX_SCHEMA)
     return db
 
 @contextlib.contextmanager

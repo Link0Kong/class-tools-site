@@ -28,7 +28,7 @@ class Manager:
         action=req.get("action","")
         try:
             if req.get("schema_version")!=1: raise ValueError("不支持的协议版本")
-            protected={"authorize","prepare_windows","confirm_windows"}
+            protected={"authorize","prepare_windows","confirm_windows","enqueue_delivery"}
             if action not in READ|DEVELOPER|EDITOR|protected: raise ValueError("未知操作")
             if (action in EDITOR and role not in ("editor","operator") or
                 action in protected and role!="operator" or role not in ("developer","editor","operator")):
@@ -74,7 +74,7 @@ class Manager:
         return self.life.scan(key)
 
     def register(self,key,data,actor):
-        links=[validate_link(self.root,self.projects[key],link) for link in data.get("links",[])]
+        links=[validate_link(self.life.workspace(key),self.projects[key],link) for link in data.get("links",[])]
         ident=event(self.db,key,data,actor)
         self.db.executemany("INSERT OR IGNORE INTO links VALUES(?,?,?)",[(ident,*link) for link in links])
         for repo,sha in links:
@@ -118,7 +118,14 @@ class Manager:
             reserved={r["entry"] for r in rows(db,"SELECT entry FROM members WHERE snapshot=?",active["id"])} if active else set()
             for e in entries: e["reserved"]=e["id"] in reserved
             from windows_approval import enabled
-            return {"windows_approval":enabled(self.life,key),"config":self.projects[key],"sources":scanned,"draft":read_draft(db,key),
+            from autodelivery import channels
+            auto=channels(self.life,key)
+            issue=db.execute("SELECT action,detail FROM audit WHERE actor='release-policy' AND project=? ORDER BY id DESC LIMIT 1",(key,)).fetchone()
+            reason=json.loads(issue[1]).get("reason","") if issue and issue[0]=="auto_blocked" else ""
+            if auto and not self.life.policy.get("baselines",{}).get(key,{}).get("evidence") and not db.execute("SELECT 1 FROM channels WHERE project=?",(key,)).fetchone():
+                reason=reason or "首次上线前需核实现行版本和源码，并接入目标渠道。"
+            return {"auto_channels":auto,"auto_blocked":reason,
+                    "windows_approval":enabled(self.life,key),"config":self.projects[key],"sources":scanned,"draft":read_draft(db,key),
                     "entries":entries,"active":dict(active) if active else None}
         if action=="plans": return plans.list_plans(db)
         if action=="save_plan": return plans.save(db,self.projects,data,actor)
@@ -128,7 +135,7 @@ class Manager:
             source=next((s for s in self.projects[key]["sources"] if s.get("repo")==data["repo"] and "paths" in s),None)
             from sources import SHA
             if not source or any(not SHA.fullmatch(data[v]) for v in ("from","to")): raise ValueError("请输入同仓两个完整提交 SHA")
-            repo=self.root/source["repo"]
+            repo=self.life.workspace(key)/source["repo"]
             bounds=[data["from"],data["to"]]
             return {"commits":git(repo,"log","--oneline",bounds[0]+".."+bounds[1],"--",*source["paths"]),
                     "files":git(repo,"diff","--no-ext-diff","--stat",*bounds,"--",*source["paths"])}
@@ -146,11 +153,15 @@ class Manager:
         if action=="revisions":
             return rows(db,"SELECT revisions.* FROM revisions JOIN entries ON entries.id=entry WHERE project=? AND entry=? ORDER BY revisions.revision",key,data["id"])
         if action=="diff":
-            repo,sha=validate_link(self.root,self.projects[key],data)
+            root=self.life.workspace(key)
+            repo,sha=validate_link(root,self.projects[key],data)
             src=next(s for s in self.projects[key]["sources"] if s["repo"]==repo)
-            files=changed_files(self.root/repo,sha,src["paths"])
-            return {"commit":sha,"files":files,"patch":preview_patch(self.root/repo,sha,files),
-                    "stat":git(self.root/repo,"show","--format=","--no-ext-diff","--stat",sha,"--",*src["paths"])}
+            files=changed_files(root/repo,sha,src["paths"])
+            return {"commit":sha,"files":files,"patch":preview_patch(root/repo,sha,files),
+                    "stat":git(root/repo,"show","--format=","--no-ext-diff","--stat",sha,"--",*src["paths"])}
+        if action=="enqueue_delivery":
+            from delivery_inputs import enqueue
+            return enqueue(self,key,data,actor)
         if action=="check": return self.life.report(key)
         if action=="prepare_windows":
             from windows_approval import prepare

@@ -19,6 +19,7 @@
           ".github",
           "deploy/ecs_site.py",
           "deploy/sync_tools.py",
+          "deploy/version_manager/web_home_delivery.py",
           "deploy/sync_legal.py"
         ],
         "start": "9533c8989970d4d68af44d97824f43453f09e5cf"
@@ -86,6 +87,7 @@
         "paths": [
           "android",
           "deploy/android_release.py",
+          "deploy/version_manager/android_test.py",
           "deploy/version_manager/apk_entries.py",
           "deploy/tests/test_android_release.py"
         ],
@@ -103,7 +105,8 @@
   "harmony": {
     "name": "HarmonyOS",
     "channels": [
-      "delivery"
+      "delivery",
+      "appgallery"
     ],
     "sources": [
       {
@@ -138,7 +141,8 @@
   "windows": {
     "name": "Windows",
     "channels": [
-      "delivery"
+      "delivery",
+      "platform"
     ],
     "sources": [
       {

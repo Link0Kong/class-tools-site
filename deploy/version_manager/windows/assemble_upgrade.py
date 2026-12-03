@@ -1,0 +1,44 @@
+"""Build an offline update of an existing host with its future-only Git cutoffs."""
+import argparse
+import json
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+from assemble import CSC, HERE, VM, MODULES
+from sources import git
+
+def assemble(folder):
+    workspace=VM.parents[2]
+    catalog=json.loads((VM/"projects.json").read_text("utf8"))
+    remotes,starts={},{}
+    for name in sorted({src["repo"] for unit in catalog.values() for src in unit["sources"] if "paths" in src}):
+        repo=workspace/name
+        if not (repo/".git").exists(): continue
+        starts[name]=git(repo,"rev-parse","HEAD^{commit}")
+        if not {"origin","gitee"}.issubset(git(repo,"remote").splitlines()): continue
+        urls=[git(repo,"remote","get-url",remote) for remote in ("origin","gitee")]
+        if not all(re.fullmatch(r"https://(?:github|gitee)\.com/[\w.-]+/[\w.-]+",u) for u in urls):
+            raise ValueError("只支持已核实的 HTTPS 源码地址")
+        remotes[name]={"branch":git(repo,"symbolic-ref","--short","HEAD"),"urls":urls}
+    folder.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        stage=Path(tmp)
+        archive=stage/"payload.zip"
+        with ZipFile(archive,"w",ZIP_DEFLATED) as z:
+            for module in MODULES: z.write(VM/(module+".py"),"modules/"+module+".py")
+            z.write(VM/"projects.json","catalog.json")
+            z.write(HERE/"upgrade.py","upgrade.py")
+            z.writestr("inputs.json",json.dumps({"remotes":remotes,"starts":starts}))
+        manifest=stage/"elevated.manifest"
+        manifest.write_text('<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>',encoding="utf8")
+        exe=folder/"ClassTools.AutoDeliverySetup.exe"
+        subprocess.run([str(CSC),"/nologo","/target:winexe","/platform:x64","/codepage:65001","/optimize+",
+                        "/reference:System.Windows.Forms.dll","/reference:System.IO.Compression.FileSystem.dll",
+                        "/win32manifest:"+str(manifest),"/resource:"+str(archive)+",host","/out:"+str(exe),str(HERE/"Upgrade.cs")],check=True)
+    return exe
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder",type=Path)
+    print(assemble(parser.parse_args().folder.resolve()))

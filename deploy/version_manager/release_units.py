@@ -318,7 +318,7 @@ class Platform(Unit):
         if any(observed.get(k) != v for k,v in request.items() if k != "baseline"):
             raise ValueError("平台观察回执与申请的项目、渠道、快照或候选不一致")
         status = observed.get("status")
-        if status == "waiting_review" and channel == "wechat" and observed.get("submission_id"):
+        if status == "waiting_review" and channel in ("wechat","appgallery","platform") and observed.get("submission_id"):
             return {"status":status,"submission_id":observed["submission_id"],"sha256":request["sha256"]}
         if (status == "baseline_verified" and observed.get("marker") == request["baseline"]
                 and observed.get("pending") is False and observed.get("evidence")):

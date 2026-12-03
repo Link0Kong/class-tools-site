@@ -33,6 +33,8 @@ def serve():
     def manager():
         return Manager(db_open(STATE),root,STATE,projects,policy)
     def worker():
+        from autodelivery import tick
+        from delivery_inputs import receive
         m=manager()
         try:
             with writing(m.db):
@@ -45,9 +47,11 @@ def serve():
                     continue
                 if units and time.monotonic()>=next_scan:
                     key=units[offset % len(units)]
+                    receive(m,key)
                     with writing(m.db): m.scan(key)
+                    tick(m.life,key)
                     offset+=1
-                    next_scan=time.monotonic()+max(1,300//len(units))
+                    next_scan=time.monotonic()+max(1,45//len(units))
                 stop.wait(0.5)
         finally:
             m.db.close()

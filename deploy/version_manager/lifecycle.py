@@ -20,6 +20,11 @@ class Lifecycle:
         self.db,self.root,self.state=db,root,state
         self.projects,self.adapters,self.policy=projects,adapters,policy
 
+    def workspace(self,key):
+        if key in self.policy.get("tracked_projects",[]) and (self.state/"sources"/key/".ready").is_file():
+            return self.state/"sources"/key
+        return self.root
+
     def scan(self,key):
         reports=[]
         baseline=self.policy.get("baselines",{}).get(key,{})
@@ -27,7 +32,7 @@ class Lifecycle:
             src=source
             if "paths" in source and baseline.get("evidence") and source["repo"] in baseline.get("heads",{}):
                 src=dict(source,start=baseline["heads"][source["repo"]])
-            reports.append(observe(self.db,self.root,key,src))
+            reports.append(observe(self.db,self.workspace(key),key,src))
         return reports
 
     def environment(self,key):
@@ -35,7 +40,7 @@ class Lifecycle:
         checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
                    ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py","executor.py",
                     "release_units.py","managed_build.py","channel_store.py","build_worker.py","platform_channels.py",
-                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py")}
+                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","autodelivery.py","delivery_inputs.py")}
         return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0],
                 "profile":digest(self.policy.get("adapters",{}).get(key,{}))}
 
@@ -91,7 +96,7 @@ class Lifecycle:
                 errors.append(name+" 缺少可复现的提交范围")
                 continue
             try:
-                actual=set(commits(self.root/name,bases[name],heads[name],source["paths"]))
+                actual=set(commits(self.workspace(key)/name,bases[name],heads[name],source["paths"]))
                 registered={sha for repo,sha in links if repo==name}
                 if actual!=registered:
                     errors.append(name+" 的实际提交与更新池不一致，请核查基线、历史改写或缺失记录")
@@ -114,9 +119,9 @@ class Lifecycle:
         channel_bases={}
         if adapter is not None and all(heads.values()):
             try:
-                tests=adapter.check(self.root,heads)
+                tests=adapter.check(self.workspace(key),heads)
                 if hasattr(adapter,"check_scope"):
-                    adapter.check_scope(self.root,heads,bases)
+                    adapter.check_scope(self.workspace(key),heads,bases)
                 if hasattr(adapter,"check_draft"):
                     adapter.check_draft(fields)
                     for channel in fields["channels"]:
@@ -211,7 +216,13 @@ class Lifecycle:
         return msg,actor,action
 
     def authorize(self,key,envelope):
+        from autodelivery import ACTOR
+        if envelope.get("signer")==ACTOR: raise PermissionError("自动交付由执行服务内部发起")
         msg,actor,action=self.verify_signature(key,envelope)
+        return self.accept(key,msg,actor,envelope["signature"])
+
+    def accept(self,key,msg,actor,proof):
+        action=msg["action"]
         nonce=msg.get("nonce","")
         if not re.fullmatch(r"[a-f0-9-]{36}",nonce) or self.db.execute("SELECT 1 FROM receipts WHERE nonce=?",(nonce,)).fetchone():
             raise PermissionError("授权编号无效或已消费")
@@ -220,7 +231,7 @@ class Lifecycle:
         if expected!=msg: raise PermissionError("授权范围与当前快照、产物或渠道不匹配")
         ident=msg["snapshot"]
         db=self.db
-        db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(nonce,actor,canonical(msg),envelope["signature"],now()))
+        db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(nonce,actor,canonical(msg),proof,now()))
         if action=="review":
             final_report=self.report(key)
             if final_report["errors"]: raise ValueError("审核复检失败")
@@ -257,8 +268,12 @@ class Lifecycle:
             db.execute("UPDATE snapshots SET state=? WHERE id=?",(action+"_running",ident))
         try:
             receipt=db.execute("SELECT * FROM receipts WHERE nonce=?",(details["receipt"],)).fetchone()
-            msg,_,_=self.verify_signature(snap["project"],{
-                "message":json.loads(receipt["body"]),"signer":receipt["actor"],"signature":receipt["signature"]})
+            import autodelivery
+            msg=json.loads(receipt["body"])
+            if receipt["actor"]==autodelivery.ACTOR:
+                autodelivery.check(self,snap["project"],msg,body,receipt["signature"])
+            else:
+                self.verify_signature(snap["project"],{"message":msg,"signer":receipt["actor"],"signature":receipt["signature"]})
             if (now()>=msg["expires"] or digest(body)!=ident or msg["snapshot"]!=ident or
                 msg["action"]!=action or msg["channel"]!=job["channel"]):
                 raise ValueError("执行授权已失效")
@@ -269,7 +284,7 @@ class Lifecycle:
             directory.mkdir(exist_ok=True)
             if action=="build":
                 path=directory/job["id"]
-                result=adapter.build(self.root,body,path)
+                result=adapter.build(self.workspace(snap["project"]),body,path)
                 if result["sha256"]!=file_hash(path) or result["size"]!=path.stat().st_size:
                     raise ValueError("候选产物校验失败")
                 details["artifact"]={**result,"file":job["id"]}
@@ -282,9 +297,9 @@ class Lifecycle:
                 if action=="verify_channel":
                     previous=db.execute("SELECT details FROM jobs WHERE snapshot=? AND channel=? AND action='publish' ORDER BY rowid DESC LIMIT 1",
                                         (ident,job["channel"])).fetchone()
-                    details["result"]=adapter.verify_channel(self.root,body,path,job["channel"],json.loads(previous[0]))
+                    details["result"]=adapter.verify_channel(self.workspace(snap["project"]),body,path,job["channel"],json.loads(previous[0]))
                 else:
-                    details["result"]=adapter.publish(self.root,body,path,job["channel"])
+                    details["result"]=adapter.publish(self.workspace(snap["project"]),body,path,job["channel"])
                 if details["result"].get("status")=="baseline_verified":
                     if action!="verify_channel" or not body.get("channel_bases",{}).get(job["channel"]) or details["result"].get("marker")!=body["channel_bases"][job["channel"]]:
                         raise ValueError("尚未完成发布，需单独授权回读")

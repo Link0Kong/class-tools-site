@@ -69,12 +69,7 @@ def run(args, directory):
     subprocess.run([executable, *args[1:]], cwd=directory, stdin=subprocess.DEVNULL, check=True, timeout=1800)
 
 
-def prepare_android(src, version, number):
-    path = src / "app/build.gradle.kts"
-    text = path.read_text("utf8")
-    text = replace_once(text, r'^(\s*)versionName = "[^"]+"$', '        versionName = "' + version + '"')
-    text = replace_once(text, r'^\s*versionCode = \d+$', '        versionCode = ' + str(number))
-    # This derived file exists only in the disposable VM. Keep publishUpdateChannel denied.
+def android_gate(text):
     gate = r'^val packageTasks = Regex\([\s\S]+?(?=^tasks.register\("publishUpdateChannel"\))'
     match = re.search(gate, text, re.MULTILINE)
     if not match or hashlib.sha256(match[0].encode()).hexdigest() not in {
@@ -82,7 +77,15 @@ def prepare_android(src, version, number):
         "a882021735d32ffdf63a96a342ac8184059072a7160c2eab135eeb99f45aa6d6",
     }:
         raise ValueError("Gradle 门禁已改变，需重新核对离线构建配方")
-    text = replace_once(text, gate, '')
+    return match[0]
+
+
+def prepare_android(src, version, number):
+    path = src / "app/build.gradle.kts"
+    text = path.read_text("utf8")
+    text = replace_once(text, r'^(\s*)versionName = "[^"]+"$', '        versionName = "' + version + '"')
+    text = replace_once(text, r'^\s*versionCode = \d+$', '        versionCode = ' + str(number))
+    text = text.replace(android_gate(text), '', 1)
     path.write_text(text, encoding="utf8")
 
 
@@ -130,7 +133,9 @@ def native(project, root, output, draft):
         # Select the SDK's standard project task only in the isolated source copy.
         hvigor = src / "hvigorfile.ts"
         gate = r"^hvigor\.afterNodeEvaluate\(node => \{\n  for \(const task of node\.getAllTasks\(\)\) \{\n[^\n]+\n      task\.beforeRun\(\(\) => \{ throw new Error\('发布门禁拒绝开发工作区生成分发包'\); \}\);\n    \}\n  \}\n\}\);"
-        hvigor.write_text(replace_once(hvigor.read_text("utf8"), gate, ""), encoding="utf8")
+        text=hvigor.read_text("utf8")
+        if "开发工作区生成分发包" in text:
+            hvigor.write_text(replace_once(text, gate, ""), encoding="utf8")
         run(["hvigorw", "--mode", "project", "-p", "product=default", "-p", "buildMode=release",
              "assembleApp", "--no-daemon"], src)
         shutil.copyfile(one((src/"build/outputs").rglob("*-unsigned.app")), output)
@@ -139,7 +144,8 @@ def native(project, root, output, draft):
         path = src / ("src/ClassTools.App/ClassTools.App.csproj" if project == "windows" else "ServiceConsole.csproj")
         text = path.read_text("utf8")
         for gate in ("RequireManagedRelease", "DenyDirectDistribution"):
-            text = replace_once(text, '<Target Name="' + gate + r'"[\s\S]*?</Target>', "")
+            if '<Target Name="' + gate + '"' in text:
+                text = replace_once(text, '<Target Name="' + gate + r'"[\s\S]*?</Target>', "")
         path.write_text(text, encoding="utf8")
         publish = root / "publish"
         run(["dotnet", "publish", str(path), "-c", "Release", "-r", "win-x64", "--self-contained",
