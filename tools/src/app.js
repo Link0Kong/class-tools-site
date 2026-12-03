@@ -4335,7 +4335,7 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
   writeCache:function(sel,row){try{localStorage.setItem(POWER.key(),JSON.stringify({sel:sel,row:row||null,ts:Date.now()}));}catch(e){}},
   norm:function(r){
     if(!r)return null;
-    var q=Number(r.quantity),ok=isFinite(q);
+    var q=Number(r.quantity),ok=r.quantity!=null && String(r.quantity).trim()!=="" && isFinite(q);
     return {id:String(r.id||""),label:String(r.label||""),building:String(r.building||""),room:String(r.room||""),
       q:ok?q:null,unit:String(r.unit||"度"),low:!!r.low||(ok&&q<PW_LOW),upd:String(r.updated_at||"")};
   },
@@ -4352,7 +4352,8 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
       return base+ms30*60*1000-8*3600*1000;
     }
     (list||[]).forEach(function(r){
-      var q=Number(r&&r.quantity),t=Date.parse(r&&r.ts);
+      if(!r||r.quantity==null||String(r.quantity).trim()==="")return;
+      var q=Number(r.quantity),t=Date.parse(r.ts);
       if(!isFinite(q)||!isFinite(t))return;
       var slot=slotOf(t),dist=Math.abs(t-slot),old=slotMap[slot];
       /* 同一半小时多个来源：保留离刻度最近的真实采样（例如 12:00 优先于 12:01）。
@@ -5032,14 +5033,7 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
     }
     var pts=sel?POWER.ptsFor(rng):null;
     var d=pts?POWER.deriveRange(pts):null;
-    if(chip){
-      chip.hidden=!(d&&d.recharge);
-      if(d&&d.recharge){
-        chip.textContent="期间有充值";
-        chip.setAttribute("title","充值跳变已从趋势中扣除，曲线按实际用电趋势显示");
-      }else{chip.removeAttribute("title");}
-    }
-    if(title)title.textContent=meta.title+((d&&d.recharge)?" · 已折算充值":"");
+    if(chip)chip.hidden=true;
     var dedEl=$("#pwDeduct");
     if(dedEl){
       var dn=(d&&d.deductN)||0;
@@ -5069,22 +5063,28 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
     if(canvas)canvas.style.width=W+"px";
     if(scroll)scroll.style.overflowX="hidden";
     var H=Math.max(90,box.clientHeight||120),padX=8,padY=10;
-    /* v2026-11-12：大额充值会让剩余电量整体抬高、把日常下降压成平线。
-       若区间内出现充值跳变，绘图值改为「扣除充值累计后的折算剩余」（保持连续下降），
-       真实剩余仍在图例/详情中显示；同时标出充值位置。 */
-    var vals=[],cumRech=0,rechIdx=[],i;
-    for(i=0;i<n;i++){
+    /* 从最新实测余额向前折算。每次充值只抬高之前的绘图值，原始余额留给游标。 */
+    var vals=new Array(n),cumRech=0,rechIdx=[],i;
+    for(i=n-1;i>=0;i--){
+      vals[i]=Number(pts[i].q)+cumRech;
       if(i>0){
         var dq=Number(pts[i].q)-Number(pts[i-1].q);
-        if(dq>0.5){cumRech+=dq;rechIdx.push(i);}      /* 充值/修正：加回累计，折算值连续 */
+        if(dq>0.5){cumRech+=dq;rechIdx.push(i);}
       }
-      vals.push(Number(pts[i].q)-cumRech);
+    }
+    if(cumRech>0){
+      if(title)title.textContent=meta.title+" · 已折算充值";
+      if(chip){
+        chip.hidden=false;chip.textContent="期间有充值";
+        chip.setAttribute("title","历史刻度已折算至最新余额，点击采样点可查看当时余额");
+      }
     }
     var lo=vals[0],hi=vals[0];
     for(i=1;i<n;i++){if(vals[i]<lo)lo=vals[i];if(vals[i]>hi)hi=vals[i];}
     /* 全房通用平态（§3）：数值几乎不变时线段垂直居中，避免贴边 */
     var flat=(hi-lo)<PW_CH;
-    if(hi-lo<0.05)hi=lo+0.05;
+    if(flat){lo=vals[n-1]-0.05;hi=vals[n-1]+0.05;}
+    else if(hi-lo<0.05)hi=lo+0.05;
     var coords=[],t0=(pts[0].slot!=null?pts[0].slot:pts[0].t),
         t1=(pts[n-1].slot!=null?pts[n-1].slot:pts[n-1].t),span=Math.max(1,t1-t0);
     for(i=0;i<n;i++){
@@ -5120,21 +5120,23 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
     }
     box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="'+meta.title+'">'+
       '<path class="pw-trend-area" d="'+area+'"/>'+
-      '<line class="pw-trend-grid" x1="0" y1="'+(H*0.32).toFixed(1)+'" x2="'+W+'" y2="'+(H*0.32).toFixed(1)+'"/>'+
-      '<line class="pw-trend-grid" x1="0" y1="'+(H*0.72).toFixed(1)+'" x2="'+W+'" y2="'+(H*0.72).toFixed(1)+'"/>'+
+      (flat?[H/2]:[padY,H/2,H-padY]).map(function(y){
+        return '<line class="pw-trend-grid" x1="0" y1="'+y+'" x2="'+W+'" y2="'+y+'"/>';
+      }).join("")+
       rlines+
       '<path class="pw-trend-line" d="'+line+'" vector-effect="non-scaling-stroke"/>'+
       '</svg>'+dots+
       '<span class="pw-tdot" style="left:'+(last[0]/W*100).toFixed(3)+'%;top:'+(last[1]/H*100).toFixed(3)+'%"></span>';
     var mid=(hi+lo)/2;
+    var precision=hi-lo<0.2?2:1;
     if(yax){
-      yax.setAttribute("title",cumRech>0?"已扣除充值跳变的折算剩余（度）":"剩余电量（度）");
+      yax.setAttribute("title",cumRech>0?"按最新采样余额折算的剩余电量（度）":"剩余电量（度）");
       /* 平线：只标中心值一个刻度，避免三个相同数字看起来像渲染异常 */
       yax.innerHTML=flat
-        ?('<span class="pw-ylab" style="top:50%">'+mid.toFixed(1)+'</span>')
-        :('<span class="pw-ylab" style="top:'+(padY/H*100).toFixed(1)+'%">'+hi.toFixed(1)+'</span>'+
-          '<span class="pw-ylab" style="top:50%">'+mid.toFixed(1)+'</span>'+
-          '<span class="pw-ylab" style="top:'+((H-padY)/H*100).toFixed(1)+'%">'+lo.toFixed(1)+'</span>');
+        ?('<span class="pw-ylab" style="top:50%">'+mid.toFixed(precision)+'</span>')
+        :('<span class="pw-ylab" style="top:'+(padY/H*100).toFixed(1)+'%">'+hi.toFixed(precision)+'</span>'+
+          '<span class="pw-ylab" style="top:50%">'+mid.toFixed(precision)+'</span>'+
+          '<span class="pw-ylab" style="top:'+((H-padY)/H*100).toFixed(1)+'%">'+lo.toFixed(precision)+'</span>');
     }
     POWER._chart={pts:pts,coords:coords,W:W,H:H,rng:rng};
     POWER.xRender();

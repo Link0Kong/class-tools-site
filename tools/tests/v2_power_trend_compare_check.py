@@ -594,6 +594,7 @@ def main():
             ts = int(datetime.fromisoformat(pt["ts"]).timestamp() * 1000)
             if ts >= cut:
                 pt["quantity"] = round(float(pt["quantity"]) + 30.0, 4)   # 模拟充值 +30 度
+        hist_rech[REAL_ROOM][-2]["quantity"] = None  # 空采样不能制造一次归零和充值
         pr = new_page(b, port, hist_rech, rows, cache=ud_blob(), w=1280, h=900)
         open_power(pr)
         time.sleep(1.2)
@@ -612,9 +613,11 @@ def main():
         T("E2 充值徽标可见且说明折算", extra["chipVisible"] and "充值" in (extra["chipText"] or ""), extra["chipText"])
         T("E3 图例显示充值金额（约 +30 度，已折算）",
           bool(re.search(r"充值 \+2[89]\.\d+ 度（已折算）", extra["legend"] or "")), extra["legend"][:120])
-        T("E4 图上标出充值位置竖线", int(extra["rline"]) >= 1, extra["rline"])
+        T("E4 只标记真实充值，跳过空读数", int(extra["rline"]) == 1, extra["rline"])
         ys = [x for x in (extra["yl"] or []) if x == x]
         T("E5 y 轴按折算后用电范围显示（不再被 +30 度撑满）", bool(ys) and (max(ys) - min(ys)) <= 10, extra["yl"])
+        latest = hist_rech[REAL_ROOM][-1]["quantity"]
+        T("充值后纵轴末端对齐最后一次实测余额", bool(ys) and abs(min(ys) - latest) <= 0.051, (ys, latest))
         T("E6 充值折算页 0 JS 报错", not extra["errs"], extra["errs"])
         pr.close()
     finally:
