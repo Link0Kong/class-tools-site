@@ -1,13 +1,13 @@
 # 构建与发布适配器
 
-版本管理执行器按 projects.json 的 adapter 字段选取实现。开发账本可登记、预检和编辑。实际执行仍需受保护的安装副本、经核实的基线及逐次人工签名。以下配置由执行节点维护，文中的路径和摘要均为占位。
+版本管理执行器按 projects.json 的 adapter 字段选取实现。开发账本可登记、预检和编辑。实际执行仍需受保护的安装副本、经核实的基线及绑定整次发布快照的人工确认。以下配置由执行节点维护，文中的路径和摘要均为占位。
 
 ## Android
 
 1. 审核固定 Android 提交及 Web 更新契约提交、版本草稿、变更成员、两个目标渠道和各自的旧清单 SHA-256。审核通过后可以继续开发。打包只读取快照里的 Git 对象。
-2. 独立构建授权启动按镜像摘要固定的离线 SDK 容器。只读挂载 Git 导出和受保护配方，仅开放空的输出目录。版本号和构建门禁的派生改写发生在容器临时副本。镜像须提供 Python 3.11+、工程匹配的 Gradle、Java 17、Android SDK 和离线依赖。需要嵌入客户端的厂商配置使用 client_files 显式登记。签名库和云凭据留在容器外。
+2. 确认发布后，执行器启动按镜像摘要固定的离线 SDK 容器。只读挂载 Git 导出和受保护配方，仅开放空的输出目录。版本号和构建门禁的派生改写发生在容器临时副本。镜像须提供 Python 3.11+、工程匹配的 Gradle、Java 17、Android SDK 和离线依赖。需要嵌入客户端的厂商配置使用 client_files 显式登记。签名库和云凭据留在容器外。
 3. 执行器检查 DEX 中实际定义的 ClassToolsApp 和 MainActivity，执行 16 KiB 页对齐、签名和 apksigner verify，核验唯一签名者、证书摘要和 v2/v3 签名。aapt 回读包名、版本名、内部编号及 debuggable。成功后候选进入私有目录。
-4. ECS 和 OSS 分别需要一份绑定同一候选 SHA-256、目标渠道和快照的发布签名。ECS 使用管理员挂载的现网 android 目录，要求同目录原子替换和单写者。上传版本化 APK 后回读公开地址，然后切换 latest.json。OSS 使用受保护身份的 oss2 客户端写入 android 前缀，保留 .apk.bin。两个渠道的 apkUrl 均为既有 ECS HTTPS 直链。先发 OSS 时，只有同一 APK 已经能从 ECS 下载才能切换 OSS 清单。
+4. ECS 和 OSS 分别校验人工确认的渠道范围、同一候选 SHA-256 和快照。ECS 使用管理员挂载的现网 android 目录，要求同目录原子替换和单写者。上传版本化 APK 后回读公开地址，然后切换 latest.json。OSS 使用受保护身份的 oss2 客户端写入 android 前缀，保留 .apk.bin。两个渠道的 apkUrl 均为既有 ECS HTTPS 直链。先发 OSS 时，只有同一 APK 已经能从 ECS 下载才能切换 OSS 清单。
 5. 每次切换保存旧清单原始字节，历史安装包原位保留。读取到已切换的清单、APK 和对应备用文件后才记发布历史。一端完成时只更新该端。所有选定渠道都完成后才归档本次快照的成员。
 
 受保护 policy.json 中，为 Android 配置以下字段。
@@ -20,7 +20,7 @@
 |adapters.android.build.client_files|可选。仅支持 oppo.properties、honor.properties、vivo.properties，各自指向预配的客户端嵌入配置及其 SHA-256。请按正式功能核对需启用的厂商能力|
 |adapters.android.sign|java、apksigner、zipalign、aapt 各为工具引用，其中 apksigner 指向 SDK 的 JAR。certificate 是正式签名证书的 64 位小写十六进制 SHA-256。keystore、alias、store_password_file 和可选 key_password_file 由签名节点提供|
 |adapters.android.ecs_directory|指向 ECS 正在对外提供的 android 目录的绝对挂载路径，目录支持临时文件与原子改名|
-|keys 中的操作权限|actions 分配 review、build、publish、verify_channel 和 cancel，projects 限定发布单元。发布及回读签名者还可用 channels 限定可操作的渠道|
+|keys 中的操作权限|旧分步签名保留 review、build、publish、verify_channel 和 cancel。整次发布使用 release，重试使用 resume_release，projects 限定发布单元。发布及回读签名者还可用 channels 限定可操作的渠道|
 
 工具引用形如 `{"path":"C:/ReleaseTools/tool.exe","sha256":"<工具文件的 SHA-256>"}`。安装目录、工具、解释器、依赖缓存、只读镜像及容器运行时只允许受信账户修改。私钥及口令保存在受保护的凭据目录中。配置存路径，日志和审核包只记录工具配置摘要及允许展示的证据。OSS 沿用独立服务账户环境中的 ALIYUN_AK_ID 和 ALIYUN_AK_SECRET。两个渠道的正式可写目录各保留唯一写入者，关闭旧脚本、控制台用户和其他服务的平行写入权限。可对目录或桶单独备份。
 

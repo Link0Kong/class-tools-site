@@ -28,6 +28,6 @@ internal static class Upgrade
                 if(process.ExitCode!=0) throw new IOException("升级未完成。详情见 "+stage.FullName+@"\upgrade.log");
             }
             return 0;
-        } catch(Exception ex) { MessageBox.Show(ex.Message,"班级工具站 · 更新自动交付"); return 2; }
+        } catch(Exception ex) { MessageBox.Show(ex.Message,"班级工具站 · 更新发布执行节点"); return 2; }
     }
 }

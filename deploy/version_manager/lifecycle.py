@@ -6,7 +6,7 @@ import sys
 import re
 from pathlib import Path
 from adapters import file_hash
-from ledger import audit, canonical, digest, now, pool, public_text_ok, read_draft, rows, uid, writing
+from ledger import CREDENTIAL, audit, canonical, digest, now, pool, public_text_ok, read_draft, rows, uid, writing
 from sources import commits, observe
 
 def version_key(value):
@@ -25,14 +25,14 @@ class Lifecycle:
             return self.state/"sources"/key
         return self.root
 
-    def scan(self,key):
+    def scan(self,key,record=True):
         reports=[]
         baseline=self.policy.get("baselines",{}).get(key,{})
         for source in self.projects[key]["sources"]:
             src=source
             if "paths" in source and baseline.get("evidence") and source["repo"] in baseline.get("heads",{}):
                 src=dict(source,start=baseline["heads"][source["repo"]])
-            reports.append(observe(self.db,self.workspace(key),key,src))
+            reports.append(observe(self.db,self.workspace(key),key,src,record))
         return reports
 
     def environment(self,key):
@@ -40,23 +40,24 @@ class Lifecycle:
         checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
                    ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py","executor.py",
                     "release_units.py","managed_build.py","channel_store.py","build_worker.py","platform_channels.py",
-                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","autodelivery.py","delivery_inputs.py")}
+                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","manual_release.py","workspace.py","delivery_inputs.py","web_home_delivery.py")}
         return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0],
                 "profile":digest(self.policy.get("adapters",{}).get(key,{}))}
 
-    def report(self,key):
+    def report(self,key,manual=False):
         db=self.db
         config=self.projects[key]
-        draft=read_draft(db,key)
+        from workspace import release_draft
+        draft=release_draft(self,key) if manual else read_draft(db,key)
         fields=draft["fields"]
         errors=[]
-        reports=self.scan(key)
+        reports=self.scan(key,record=not manual)
         heads={r["repo"]:r["head"] for r in reports}
         for r in reports:
             if r["error"]: errors.append(r["repo"]+" · "+r["error"])
             if r["dirty"]: errors.append(r["repo"]+" 有未提交变更")
         entries=pool(db,key)
-        if not entries or any(e["fields"]["disposition"]=="incomplete" for e in entries):
+        if not manual and (not entries or any(e["fields"]["disposition"]=="incomplete" for e in entries)):
             errors.append("更新池为空或仍有未补充的变更")
         try:
             target=version_key(fields.get("version",""))
@@ -66,7 +67,7 @@ class Lifecycle:
             channels=fields.get("channels",[])
             if not isinstance(channels,list) or not channels or len(set(channels))!=len(channels) or set(channels)-set(config["channels"]):
                 raise ValueError("请选择已注册的目标渠道")
-            if not all(isinstance(fields.get(k),str) and fields[k].strip() for k in ("notes","rollback")):
+            if not all(isinstance(fields.get(k),str) and fields[k].strip() for k in (("rollback",) if manual else ("notes","rollback"))):
                 raise ValueError("请补全公开说明与恢复方案")
             channel_notes=fields.get("channel_notes",{})
             if not isinstance(channel_notes,dict) or set(channel_notes)-set(channels):
@@ -141,9 +142,9 @@ class Lifecycle:
               ('cancelled','published','withdrawn')""",(key,)).fetchone()
 
     def target(self,key,action,channel=""):
-        if action=="review":
+        if action in ("release","review"):
             if self.active(key): raise ValueError("已有锁定快照")
-            report=self.report(key)
+            report=self.report(key,manual=action=="release")
             if report["errors"]: raise ValueError("；".join(report["errors"]))
             return report["hash"],report["snapshot"],""
         snap=self.active(key)
@@ -153,10 +154,13 @@ class Lifecycle:
         if action!="cancel" and self.environment(key)!=body["environment"]:
             raise ValueError("执行环境或发布配置已改变，请重新审核")
         artifact=""
-        if action=="build":
+        if action=="resume_release":
+            if snap["state"] not in ("build_failed","built","partial","publish_uncertain","external_review","external_upload","reviewed"):
+                raise ValueError("发布正在进行")
+        elif action=="build":
             if snap["state"] not in ("reviewed","build_failed"): raise ValueError("当前状态不能授权构建")
         elif action in ("publish","verify_channel"):
-            if snap["state"] not in ("built","partial","publish_failed","external_review","publish_uncertain"):
+            if snap["state"] not in ("built","partial","publish_failed","external_review","external_upload","publish_uncertain"):
                 raise ValueError("当前状态不能执行渠道操作")
             previous=self.db.execute("""SELECT state,details FROM jobs WHERE snapshot=? AND channel=? AND action='publish'
                 ORDER BY rowid DESC LIMIT 1""",(snap["id"],channel)).fetchone()
@@ -189,11 +193,12 @@ class Lifecycle:
                 "channels":body["draft"]["channels"],"channel":channel,"artifact":artifact,"expires":now()+600,
                 "nonce":uid(),"authority":self.policy.get("authority","unconfigured")}
 
-    def verify_signature(self,key,envelope):
+    def verify_signature(self,key,envelope,at=None):
+        clock=now() if at is None else at
         if envelope["signer"].startswith("windows:"):
             from windows_approval import envelope as windows_envelope
             msg=envelope["message"]
-            if key!=msg["project"] or windows_envelope(self,msg)!=envelope:
+            if key!=msg["project"] or windows_envelope(self,msg,at=at)!=envelope:
                 raise PermissionError("Windows 确认与账本记录不符")
             return msg,envelope["signer"],msg["action"]
         from cryptography.exceptions import InvalidSignature
@@ -204,6 +209,8 @@ class Lifecycle:
         action=msg["action"]
         if action not in principal.get("actions",[]) or key not in principal.get("projects",[]):
             raise PermissionError("没有对应项目及操作的授权公钥")
+        if action in ("release","resume_release") and "channels" in principal and set(msg["channels"])-set(principal["channels"]):
+            raise PermissionError("授权公钥没有全部目标渠道的发布权限")
         if action in ("publish","verify_channel") and "channels" in principal and msg["channel"] not in principal["channels"]:
             raise PermissionError("授权公钥没有该渠道的操作权限")
         try:
@@ -211,13 +218,12 @@ class Lifecycle:
                 base64.b64decode(envelope["signature"],validate=True),canonical(msg).encode())
         except (InvalidSignature,ValueError,TypeError):
             raise PermissionError("签名校验失败") from None
-        if type(msg.get("expires")) is not int or not now()<msg["expires"]<=now()+600:
+        if type(msg.get("expires")) is not int or not clock<msg["expires"]<=clock+600:
             raise PermissionError("授权过期或有效期超限")
         return msg,actor,action
 
     def authorize(self,key,envelope):
-        from autodelivery import ACTOR
-        if envelope.get("signer")==ACTOR: raise PermissionError("自动交付由执行服务内部发起")
+        if envelope.get("signer") in ("confirmed-release","release-policy"): raise PermissionError("执行步骤只能由节点从人工确认生成")
         msg,actor,action=self.verify_signature(key,envelope)
         return self.accept(key,msg,actor,envelope["signature"])
 
@@ -232,13 +238,15 @@ class Lifecycle:
         ident=msg["snapshot"]
         db=self.db
         db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(nonce,actor,canonical(msg),proof,now()))
-        if action=="review":
-            final_report=self.report(key)
+        if action in ("review","release"):
+            final_report=self.report(key,manual=action=="release")
             if final_report["errors"]: raise ValueError("审核复检失败")
             body=final_report["snapshot"]
             if digest(body)!=ident: raise ValueError("审核期间源码或记录发生变化")
             db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?)",(ident,key,msg["version"],canonical(body),"reviewed",now()))
             db.executemany("INSERT INTO members VALUES(?,?)",[(ident,e["id"]) for e in body["changes"]])
+        elif action=="resume_release":
+            pass  # A fresh grant permits a verified retry of this exact snapshot.
         elif action=="cancel":
             db.execute("UPDATE jobs SET state='cancelled',ended=? WHERE snapshot=? AND state='queued'",(now(),ident))
             db.execute("UPDATE snapshots SET state='cancelled' WHERE id=?",(ident,))
@@ -268,10 +276,10 @@ class Lifecycle:
             db.execute("UPDATE snapshots SET state=? WHERE id=?",(action+"_running",ident))
         try:
             receipt=db.execute("SELECT * FROM receipts WHERE nonce=?",(details["receipt"],)).fetchone()
-            import autodelivery
+            import manual_release
             msg=json.loads(receipt["body"])
-            if receipt["actor"]==autodelivery.ACTOR:
-                autodelivery.check(self,snap["project"],msg,body,receipt["signature"])
+            if receipt["actor"]==manual_release.ACTOR:
+                manual_release.check(self,snap["project"],msg,body,receipt["signature"])
             else:
                 self.verify_signature(snap["project"],{"message":msg,"signer":receipt["actor"],"signature":receipt["signature"]})
             if (now()>=msg["expires"] or digest(body)!=ident or msg["snapshot"]!=ident or
@@ -300,6 +308,9 @@ class Lifecycle:
                     details["result"]=adapter.verify_channel(self.workspace(snap["project"]),body,path,job["channel"],json.loads(previous[0]))
                 else:
                     details["result"]=adapter.publish(self.workspace(snap["project"]),body,path,job["channel"])
+                if CREDENTIAL.search(canonical(details["result"])):
+                    details.pop("result")
+                    raise ValueError("渠道回执含敏感字段，已隐藏，等待重新核验")
                 if details["result"].get("status")=="baseline_verified":
                     if action!="verify_channel" or not body.get("channel_bases",{}).get(job["channel"]) or details["result"].get("marker")!=body["channel_bases"][job["channel"]]:
                         raise ValueError("尚未完成发布，需单独授权回读")
@@ -310,13 +321,14 @@ class Lifecycle:
                         db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else "built",ident))
                         audit(db,"executor","baseline_verified",snap["project"],{"job":job["id"],"channel":job["channel"]})
                     return True
-                if details["result"].get("status")=="waiting_review":
+                if details["result"].get("status") in ("uploaded","waiting_review"):
+                    status=details["result"]["status"]
                     if not details["result"].get("submission_id") or details["result"].get("sha256")!=info["sha256"]:
                         raise ValueError("外部平台送审回执不完整")
                     with writing(db):
-                        db.execute("UPDATE jobs SET state='waiting_review',ended=?,details=? WHERE id=?",(now(),canonical(details),job["id"]))
+                        db.execute("UPDATE jobs SET state=?,ended=?,details=? WHERE id=?",(status,now(),canonical(details),job["id"]))
                         partial=db.execute("SELECT 1 FROM history WHERE snapshot=?",(ident,)).fetchone()
-                        db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else "external_review",ident))
+                        db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else ("external_upload" if status=="uploaded" else "external_review"),ident))
                         audit(db,"executor","external_review",snap["project"],details["result"])
                     return True
                 if details["result"].get("status") not in (None,"published") or details["result"].get("sha256")!=info["sha256"]:
@@ -337,14 +349,15 @@ class Lifecycle:
                     if count==len(body["draft"]["channels"]):
                         state="published"
                         db.execute("UPDATE entries SET archived=? WHERE id IN (SELECT entry FROM members WHERE snapshot=?)",(ident,ident))
-                        db.execute("DELETE FROM drafts WHERE project=?",(snap["project"],))
+                        # Keep an increasing revision so a stale autosave cannot resurrect an old release.
+                        db.execute("UPDATE drafts SET body='{}',revision=revision+1 WHERE project=?",(snap["project"],))
                 db.execute("UPDATE jobs SET state='done',details=?,ended=? WHERE id=?",(canonical(details),now(),job["id"]))
                 db.execute("UPDATE snapshots SET state=? WHERE id=?",(state,ident))
                 audit(db,"executor",state,snap["project"],{"job":job["id"],"snapshot":ident})
         except Exception as exc:
             # Transport failures can happen after a live swap. Never replay that job automatically.
             state="build_failed" if action=="build" else "publish_uncertain"
-            details["error"]=str(exc)[:500] if isinstance(exc,(ValueError,FileNotFoundError)) else type(exc).__name__
+            details["error"]=str(exc)[:500] if isinstance(exc,ValueError) and public_text_ok(str(exc)) else type(exc).__name__
             with writing(db):
                 db.execute("UPDATE jobs SET state='failed',ended=?,details=? WHERE id=?",(now(),canonical(details),job["id"]))
                 db.execute("UPDATE snapshots SET state=? WHERE id=?",(state,ident))

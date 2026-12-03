@@ -1,0 +1,165 @@
+"""One editable document per release unit, projected from the existing ledger."""
+import json
+
+from ledger import canonical, pool, public_text_ok, read_draft, rows
+from lifecycle import version_key
+
+
+def public_notes(entries):
+    return {e["id"]: (e["revision"], e["fields"]["public_text"]) for e in entries
+            if e["fields"].get("public") and e["fields"]["disposition"] == "pending"}
+
+
+def document(db, key):
+    draft = read_draft(db, key)
+    fields = draft["fields"]
+    notes = fields.get("notes", "")
+    public = public_notes(pool(db, key))
+    covered = fields.get("covered", {})
+    lines = set(notes.splitlines())
+    for ident, (revision, note) in public.items():
+        if covered.get(ident) == revision or note in lines:
+            continue
+        notes += ("\n" if notes and not notes.endswith("\n") else "") + note
+        lines.add(note)
+    # Includes only entries the editor actually saw. Concurrent additions remain outside its edit.
+    return {"notes": notes, "version": fields.get("version", ""), "revision": draft["revision"],
+            "seen": {ident: rev for ident, (rev, _) in public.items()}}
+
+
+def edit(life, key, data):
+    db = life.db
+    old = read_draft(db, key)
+    if data["revision"] != old["revision"]:
+        raise ValueError("另一窗口已保存修改，请先合并最新文本")
+    active = life.active(key)
+    if active and active["state"] != "build_failed":
+        raise ValueError("本次发布说明已锁定，新增登记将保留到下次发布")
+    seen = data["seen"]
+    public = public_notes(pool(db, key))
+    if not isinstance(seen, dict) or any(k not in public or public[k][0] != v for k, v in seen.items()):
+        raise ValueError("已有登记发生修订，请合并最新文本")
+    notes, version = data["notes"], data["version"]
+    if not public_text_ok(notes) or len(notes) > 16000 or not isinstance(version, str) or len(version) > 80:
+        raise ValueError("说明含内部路径、凭据或超过长度限制")
+    if active:
+        # A failed build has never reached any channel. Release its members for the edited retry.
+        db.execute("UPDATE snapshots SET state='cancelled' WHERE id=?", (active["id"],))
+    fields = {**old["fields"], "version": version, "notes": notes, "covered": seen}
+    db.execute("INSERT OR REPLACE INTO drafts VALUES(?,?,?)", (key, old["revision"]+1, canonical(fields)))
+    return document(db, key)
+
+
+def history(db, key):
+    records = []
+    seen = set()
+    for row in db.execute("""SELECT h.*, s.state FROM history h LEFT JOIN snapshots s ON s.id=h.snapshot
+            WHERE h.project=? AND (s.state='published' OR s.id IS NULL) ORDER BY h.at DESC,h.rowid DESC""", (key,)):
+        if row["snapshot"] in seen:
+            continue
+        seen.add(row["snapshot"])
+        body = json.loads(row["body"])
+        records.append({"version": body["version"], "at": row["at"], "notes": body.get("notes", ""),
+                        "component": body.get("component", ""), "snapshot": row["snapshot"]})
+    return records
+
+
+def current(life, key):
+    records = history(life.db, key)
+    full=next((r for r in records if not r["component"]),None)
+    if full:
+        return full
+    baseline = life.policy.get("baselines", {}).get(key, {})
+    if baseline.get("evidence") and baseline.get("version"):
+        return {"version": baseline["version"], "at": baseline.get("released_at")}
+    # An observed Android update manifest can point at a beta. Do not promote it to stable.
+    return {}
+
+
+def page(life, key):
+    from windows_approval import enabled
+    state = document(life.db, key)
+    active = life.active(key)
+    official = current(life, key)
+    suggestion = ""
+    try:
+        major, minor, patch, stage, _ = version_key(official.get("version", ""))
+        suggestion = f"{major}.{minor}.{patch + int(stage == 3)}"
+    except ValueError:
+        pass
+    details = []
+    snapshot = active or life.db.execute("SELECT * FROM snapshots WHERE project=? ORDER BY at DESC,rowid DESC LIMIT 1", (key,)).fetchone()
+    if snapshot:
+        for job in life.db.execute("SELECT action,channel,state,details FROM jobs WHERE snapshot=? ORDER BY rowid", (snapshot["id"],)):
+            error = json.loads(job["details"]).get("error", "")
+            details.append({"stage": job["action"], "channel": job["channel"], "state": job["state"],
+                            "error": error if public_text_ok(error) else "详细错误含私有信息，已隐藏"})
+    issue = life.db.execute("SELECT action,detail FROM audit WHERE project=? ORDER BY id DESC LIMIT 1",(key,)).fetchone()
+    blocked = json.loads(issue["detail"]).get("reason","") if active and issue and issue["action"]=="release_blocked" else ""
+    retry = False
+    if active:
+        from manual_release import grant
+        approval = grant(life, active["id"])
+        retry = active["state"] in ("built","reviewed","partial","external_review","external_upload","publish_uncertain") and not approval
+        if approval and active["state"] in ("built","partial"):
+            recent = life.db.execute("""SELECT j.state,r.signature FROM jobs j JOIN receipts r
+                ON r.nonce=json_extract(j.details,'$.receipt') WHERE j.snapshot=? AND j.action='publish'
+                AND j.rowid=(SELECT MAX(k.rowid) FROM jobs k WHERE k.snapshot=j.snapshot
+                    AND k.channel=j.channel AND k.action='publish')""",(active["id"],))
+            retry = any(j["state"]=="retryable" and j["signature"]==approval["nonce"] for j in recent)
+    internal=[e["fields"]["title"] for e in pool(life.db,key)
+              if e["fields"]["disposition"]=="pending" and not e["fields"].get("public") and public_text_ok(e["fields"]["title"])]
+    return {**state, "internal":internal, "retry":retry,"blocked":blocked,"current": official, "suggestion": suggestion, "enabled": enabled(life, key),
+            "active": active["state"] if active else "", "log": details,
+            "channels": release_channels(life,key)}
+
+
+def release_channels(life, key):
+    configured = life.policy.get("release_channels", {}).get(key)
+    if configured is not None:
+        return configured
+    channels = life.projects[key]["channels"]
+    installed = life.policy.get("adapters", {}).get(key, {}).get("channels", {})
+    return [c for c in channels if c in installed] if installed else channels
+
+
+def release_draft(life, key):
+    saved = read_draft(life.db, key)
+    doc = document(life.db, key)
+    previous = rows(life.db, "SELECT number FROM channels WHERE project=?", key)
+    base = life.policy.get("baselines", {}).get(key, {})
+    observed = life.projects[key].get("observed") or {}
+    number = max([0, base.get("number", 0), observed.get("number", 0)] + [r["number"] for r in previous]) + 1
+    fields = {k:v for k,v in saved["fields"].items() if k in ("minimum","compatibility","rollback")}
+    version=doc["version"]
+    if not version and current(life,key).get("version"):
+        major,minor,patch,stage,_=version_key(current(life,key)["version"])
+        version=f"{major}.{minor}.{patch+int(stage==3)}"
+    fields.update(version=version, number=number, channels=release_channels(life,key), notes=doc["notes"],
+                  kind=doc["version"].split("-")[-1].rstrip("0123456789") if "-" in doc["version"] else "stable")
+    fields.setdefault("rollback", "停止后续渠道，按已核验的渠道基线与备份恢复。")
+    return {"revision": saved["revision"], "fields": fields}
+
+def adopt(manager, data, actor):
+    """Import editable developer records only. Authority, jobs and official receipts stay on the host."""
+    db = manager.db
+    for key, unit in data["units"].items():
+        if key not in manager.projects or manager.life.active(key):
+            raise ValueError("项目缺少配置或有进行中的发布：" + key)
+        existing = {e["id"]: e for e in pool(db, key)}
+        for entry in unit["entries"]:
+            old = existing.get(entry["id"])
+            if old:
+                if old["fields"] != entry["fields"] or old["links"] != entry["links"]:
+                    raise ValueError("两本账的同名记录不同，请核对：" + entry["id"])
+                continue
+            manager.register(key, {"id":entry["id"],"fields":entry["fields"],"links":entry["links"]}, actor)
+        doc = unit["document"]
+        before = read_draft(db,key)
+        if before["fields"] and (before["fields"].get("version","") != doc["version"] or
+                                 before["fields"].get("notes","") != doc["notes"]):
+            raise ValueError("执行节点已有不同的编辑稿，请先核对：" + key)
+        imported = public_notes(pool(db,key))
+        seen = {i:imported[i][0] for i in doc["seen"] if i in imported}
+        edit(manager.life,key,{**doc,"revision":before["revision"],"seen":seen})
+    return {"accepted":True}

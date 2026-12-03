@@ -12,7 +12,7 @@ internal static class Approval
 {
     private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
     private static readonly Dictionary<string,string> Actions = new Dictionary<string,string> {
-        {"review","锁定此次审核的源码与说明"}, {"build","仅生成私有候选包"},
+        {"release","构建并发布到以下渠道"}, {"resume_release","继续已确认的发布"}, {"review","锁定此次审核的源码与说明"}, {"build","仅生成私有候选包"},
         {"publish","发布到指定正式渠道"}, {"verify_channel","只读核验渠道回执"}, {"cancel","取消当前快照"}
     };
     [STAThread]
@@ -33,19 +33,18 @@ internal static class Approval
             string action = (string)msg["action"];
             if ((string)msg["nonce"] != id || !Actions.ContainsKey(action)) return 2;
             long expires = Convert.ToInt64(msg["expires"]);
-            string details = "操作　"+Actions[action]+"\n发布单元　"+msg["project"]+
-                "\n版本　"+msg["version"]+"\n渠道　"+(action=="publish" || action=="verify_channel" ? msg["channel"] :
-                    string.Join("、", ((System.Collections.IEnumerable)msg["channels"]).Cast<object>()))+"\n实例　"+msg["authority"]+
-                "\n快照　"+msg["snapshot"]+"\n候选摘要　"+msg["artifact"]+"\n\n源码";
-            foreach (var item in (Dictionary<string,object>)snap["heads"])
-                details += "\n"+item.Key+"　"+item.Value;
-            details += "\n\n更新说明\n"+draft["notes"]+"\n\n恢复方案\n"+draft["rollback"];
+            var channels=string.Join("、", ((System.Collections.IEnumerable)msg["channels"]).Cast<object>());
+            string notes=Convert.ToString(draft["notes"]);
+            string details="发布项目　"+(pack.ContainsKey("name") ? pack["name"] : msg["project"])+"\n当前正式版本　"+
+                (pack.ContainsKey("current") ? pack["current"] : "未核实")+"\n下次发布版本　"+msg["version"]+
+                "\n执行操作　"+((action=="release" || action=="resume_release") && pack.ContainsKey("operation") ? pack["operation"] : Actions[action])+" · "+channels+"\n\n更新说明\n"+
+                (notes.Length==0 ? "本次没有更新说明。确认继续发布？" : notes);
             using (var box = new Form { Text="班级工具站 · 管理员确认",Width=680,Height=510,
                     StartPosition=FormStartPosition.CenterScreen }) {
                 var display=new TextBox { Multiline=true, ReadOnly=true, Dock=DockStyle.Fill,
                     ScrollBars=ScrollBars.Vertical,Text=details.Replace("\n",Environment.NewLine) };
                 var buttons=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=48 };
-                var yes=new Button { Text="确认本次操作",AutoSize=true,DialogResult=DialogResult.OK };
+                var yes=new Button { Text=action=="release" || action=="resume_release" ? "确认发布" : "确认本次操作",AutoSize=true,DialogResult=DialogResult.OK };
                 var no=new Button { Text="取消",DialogResult=DialogResult.Cancel };
                 buttons.Controls.Add(no); buttons.Controls.Add(yes);
                 box.Controls.Add(display); box.Controls.Add(buttons);

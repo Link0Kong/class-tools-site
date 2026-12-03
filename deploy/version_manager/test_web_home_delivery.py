@@ -53,37 +53,17 @@ class StaticDelivery(unittest.TestCase):
         git(self.repo,"commit","-qm",title)
         return git(self.repo,"rev-parse","HEAD")
 
-    def test_resume_same_source_after_partial_delivery(self):
-        head=self.commit("new")
-        links=[dict(repo="web",sha=head)]
-        fields=dict(test_status="passed",evidence="browser test")
-        def partial(files,before):
-            self.online[0]=files.copy()
-            raise ValueError("lost receipt")
-        with patch.object(w,"publish",side_effect=partial),self.assertRaises(ValueError):
-            w.deliver(links,fields)
-        self.assertEqual(json.loads((self.state/"route.json").read_text())["commit"],self.start)
+    def test_frozen_homepage_recovery_and_scope(self):
+        adapter=w.Homepage({"sources":[{"repo":"web","paths":["."]}]})
+        head=self.commit("homepage")
+        snap={"heads":{"web":head},"bases":{"web":self.start}}
+        snap["tests"]=adapter.check(self.repo.parent,snap["heads"])
+        snap["channel_bases"]={k:w.sha(self.online[0]["index.html"]) for k in ("oss","ecs")}
+        adapter.check_scope(self.repo.parent,snap["heads"],snap["bases"])
         self.commit("later")
-        def finish(files,before):
-            self.assertEqual(files,self.online[0])
-            self.online[1]=files.copy()
-            for site in w.SITES: w.verify(site,files)
-        with patch.object(w,"publish",side_effect=finish): record=w.deliver(links,fields)
-        self.assertEqual(record["commit"],head)
-        with patch.object(w,"publish",side_effect=AssertionError): self.assertEqual(w.deliver(links,fields),record)
-
-    def test_uncovered_commit_and_bad_build_do_not_publish(self):
-        self.commit("first change")
-        head=self.commit("second change")
-        with patch.object(w,"publish",side_effect=AssertionError),self.assertRaises(ValueError):
-            w.deliver([dict(repo="web",sha=head)],dict(test_status="passed",evidence="test"))
-        (self.repo/"tools/src/app.js").write_text("stale",encoding="ascii")
-        git(self.repo,"commit","-qam","mismatch")
-        with self.assertRaises(ValueError): w.candidate(self.repo,git(self.repo,"rev-parse","HEAD"))
-
-    def test_transport_readback_after_ecs_response_loss(self):
-        previous=w.candidate(self.repo,self.start)
-        files=w.candidate(self.repo,self.commit("homepage"))
+        artifact=self.state/"candidate.zip"
+        info=adapter.build(self.repo.parent,snap,artifact)
+        files=w.candidate(self.repo,head)
         objects=self.online[0]
         writes=[]
         class Bucket:
@@ -91,14 +71,18 @@ class StaticDelivery(unittest.TestCase):
             def put_object(self,path,blob,headers):
                 writes.append(path)
                 objects[path]=blob
-        def ecs(script,**kwargs):
-            self.assertIn(w.sha(previous["index.html"]),script)
-            self.assertIn(w.sha(files["index.html"]),script)
-            self.online[1]=files.copy()
-            raise OSError("connection lost")
-        bucket=Bucket()
-        with self.assertRaises(OSError): w.publish_channels(files,previous,bucket,ecs)
+        self.assertEqual(adapter.verify_channel(self.repo.parent,snap,artifact,"ecs",{})["status"],"baseline_verified")
+        w.publish_oss(files,snap["channel_bases"]["oss"],Bucket())
         self.assertEqual(writes[-1],"index.html")
-        count=len(writes)
-        w.publish_channels(files,previous,bucket,lambda *args,**kwargs:self.fail("unexpected second ECS write"))
-        self.assertEqual(len(writes),count)
+        self.assertEqual(adapter.verify_channel(self.repo.parent,snap,artifact,"oss",{})["sha256"],info["sha256"])
+        self.online[1]=files.copy()  # Service switched, transport acknowledgement was lost.
+        with patch.object(w,"transports",side_effect=AssertionError("duplicate write")):
+            self.assertEqual(adapter.publish(self.repo.parent,snap,artifact,"ecs")["sha256"],info["sha256"])
+        self.assertTrue(artifact.with_name(artifact.name+".ecs.previous").exists())
+        (self.repo/"other").write_text("outside")
+        git(self.repo,"add","other"); git(self.repo,"commit","-qm","outside")
+        with self.assertRaisesRegex(ValueError,"范围"):
+            adapter.check_scope(self.repo.parent,{"web":git(self.repo,"rev-parse","HEAD")},snap["bases"])
+        (self.repo/"tools/src/app.js").write_text("stale",encoding="ascii")
+        git(self.repo,"commit","-qam","mismatch")
+        with self.assertRaises(ValueError): w.candidate(self.repo,git(self.repo,"rev-parse","HEAD"))

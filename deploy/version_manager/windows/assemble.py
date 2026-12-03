@@ -25,7 +25,7 @@ ARCHIVES={
     "pycparser-3.0-py3-none-any.whl":"b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992",
     "tzdata-2026.2-py2.py3-none-any.whl":"bbe9af844f658da81a5f95019480da3a89415801f6cc966806612cc7169bffe7"}
 MODULES=("adapters apk_entries build_worker channel_store executor harmony_sign ledger lifecycle managed_build "
-         "manager plans platform_channels release_units service_channel sources windows_approval card_evidence autodelivery delivery_inputs").split()
+         "manager workspace platform_channels release_units service_channel sources windows_approval card_evidence manual_release delivery_inputs web_home_delivery").split()
 
 def compile_cs(out, files, references, manifest=None):
     opts=["/nologo","/target:winexe","/platform:x64","/codepage:65001","/optimize+","/out:"+str(out)]

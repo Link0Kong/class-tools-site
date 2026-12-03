@@ -27,7 +27,7 @@ def changed_files(repo, sha, paths):
     value=git(repo,"diff-tree","--root","-m","--no-renames","--no-commit-id","--name-only","-r","-z",sha,"--",*paths)
     return sorted(set(filter(None,value.split("\0"))))
 
-def observe(db, root, key, source):
+def observe(db, root, key, source, record=True):
     name=source["repo"]
     repo=root/name
     previous=db.execute("SELECT cursor,report FROM scans WHERE project=? AND repo=?",(key,name)).fetchone()
@@ -52,7 +52,7 @@ def observe(db, root, key, source):
             old=json.loads(previous[1]).get("hashes",{}) if previous else {}
             changed=sorted(k for k in files.keys()|old.keys() if files.get(k)!=old.get(k))
             report.update(hashes=files,head=fingerprint,error="此源目录没有 Git 基线，正式审核阻断")
-            if previous and changed:
+            if record and previous and changed:
                 ident="local-"+digest([key,name,cursor,fingerprint])
                 if not db.execute("SELECT 1 FROM entries WHERE id=?",(ident,)).fetchone():
                     event(db,key,{"id":ident,"fields":{"title":"本机源码变更待补充","files":changed,
@@ -66,7 +66,7 @@ def observe(db, root, key, source):
             dirty=git(repo,"status","--porcelain=v1","--no-renames","-z","--",*paths)
             report.update(branch=git(repo,"rev-parse","--abbrev-ref","HEAD"),head=head,
                           dirty=list(filter(None,dirty.split("\0"))),last_change=git(repo,"log","-1","--format=%cI",head,"--",*paths))
-            for sha in commits(repo,cursor,head,paths):
+            for sha in commits(repo,cursor,head,paths) if record else ():
                 existing=db.execute("""SELECT 1 FROM links JOIN entries ON entries.id=entry
                    WHERE project=? AND repo=? AND sha=?""",(key,name,sha)).fetchone()
                 if existing:
@@ -83,7 +83,7 @@ def observe(db, root, key, source):
         report["error"]=str(exc)
         if previous and "files" in source:
             report["hashes"]=json.loads(previous[1]).get("hashes",{})
-    db.execute("INSERT OR REPLACE INTO scans VALUES(?,?,?,?)",(key,name,cursor,canonical(report)))
+    if record: db.execute("INSERT OR REPLACE INTO scans VALUES(?,?,?,?)",(key,name,cursor,canonical(report)))
     return report
 
 def validate_link(root, config, link):
@@ -94,25 +94,3 @@ def validate_link(root, config, link):
     if git(root/repo_name,"rev-parse","--verify",sha+"^{commit}")!=sha or not changed_files(root/repo_name,sha,source["paths"]):
         raise ValueError("提交未修改本发布单元")
     return repo_name,sha
-
-def preview_patch(repo, sha, names, limit=48000):
-    allowed=[]
-    for name in names:
-        lower=name.lower()
-        if (Path(name).suffix.lower() in (".py",".cs",".js",".ts",".ets",".kt",".kts",".css",".xaml",".wxml",".wxss",".md")
-                and not any(part in lower for part in ("secret","credential","roster","keystore","private","/data/"))):
-            allowed.append(name)
-    if not allowed:
-        return "该提交没有适合在控制端预览的文本文件"
-    proc=subprocess.Popen(["git","--literal-pathspecs","-C",str(repo),"show","--no-ext-diff","--no-textconv",
-                           "--format=","--unified=2",sha,"--",*allowed],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
-    try:
-        output=proc.stdout.read(limit+1)
-    finally:
-        proc.stdout.close()
-        if proc.poll() is None: proc.kill()
-        proc.wait(timeout=10)
-    lines=output[:limit].decode("utf8","replace").splitlines()
-    safe=["[已省略疑似凭据行]" if CREDENTIAL.search(line) else line[:1000] for line in lines]
-    if len(output)>limit: safe.append("… 已截断，请在仓库中查看该提交完整差异。")
-    return "\n".join(safe)

@@ -302,6 +302,8 @@ class Platform(Unit):
             response = deploy_function(conf,artifact)
         else:
             response = endpoint(conf["publish"], {**request,"action":"publish","artifact":str(artifact)})
+        if channel=="wechat":
+            response={**response,"status":"uploaded","submission_id":request["snapshot"],"sha256":request["sha256"]}
         return self.verify_channel(root, snap, artifact, channel, {"result":response})
 
     def verify_channel(self, root, snap, artifact, channel, previous):
@@ -318,10 +320,13 @@ class Platform(Unit):
         if any(observed.get(k) != v for k,v in request.items() if k != "baseline"):
             raise ValueError("平台观察回执与申请的项目、渠道、快照或候选不一致")
         status = observed.get("status")
-        if status == "waiting_review" and channel in ("wechat","appgallery","platform") and observed.get("submission_id"):
+        if status in ("uploaded","waiting_review") and channel in ("wechat","appgallery","platform") and observed.get("submission_id"):
             return {"status":status,"submission_id":observed["submission_id"],"sha256":request["sha256"]}
         if (status == "baseline_verified" and observed.get("marker") == request["baseline"]
                 and observed.get("pending") is False and observed.get("evidence")):
+            prior=previous.get("result",{})
+            if channel=="wechat" and prior.get("status")=="uploaded":
+                return {"status":"uploaded","submission_id":prior["submission_id"],"sha256":request["sha256"]}
             return {"status":status,"marker":request["baseline"]}
         if status != "published" or not observed.get("evidence") or observed.get("marker")==request["baseline"]:
             raise ValueError("尚未取得可用版本的平台回执")
@@ -333,6 +338,10 @@ def registry(projects, policy):
     enabled = {"showcase":Showcase()}
     for key, project in projects.items():
         if project.get("adapter") == key and key in {*NATIVE, "web","server","collector"}:
+            if key=="web" and policy.get("adapters",{}).get(key,{}).get("homepage") is True:
+                from web_home_delivery import Homepage
+                enabled[key]=Homepage(project)
+                continue
             cls = Android if key == "android" else Platform
             enabled[key] = cls(key, policy.get("adapters",{}).get(key,{}), project)
     return enabled

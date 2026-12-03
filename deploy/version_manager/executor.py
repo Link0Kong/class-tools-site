@@ -33,26 +33,15 @@ def serve():
     def manager():
         return Manager(db_open(STATE),root,STATE,projects,policy)
     def worker():
-        from autodelivery import tick
-        from delivery_inputs import receive
+        from manual_release import tick
         m=manager()
         try:
             with writing(m.db):
                 m.life.recover_interrupted()
-            units=list(projects)
-            offset=0
-            next_scan=time.monotonic()
             while not stop.is_set():
-                if m.life.run_one():
+                if m.life.run_one() or tick(m.life):
                     continue
-                if units and time.monotonic()>=next_scan:
-                    key=units[offset % len(units)]
-                    receive(m,key)
-                    with writing(m.db): m.scan(key)
-                    tick(m.life,key)
-                    offset+=1
-                    next_scan=time.monotonic()+max(1,45//len(units))
-                stop.wait(0.5)
+                stop.wait(2)
         finally:
             m.db.close()
 

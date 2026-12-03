@@ -14,13 +14,12 @@ FIELDS = {"title", "description", "type", "module", "impact", "task", "source", 
           "public_text", "order", "disposition", "related", "files"}
 FLAGS = {"public", "user_visible", "compatibility", "migration"}
 CREDENTIAL = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:ghp_|github_pat_|AKIA|LTAI)[A-Za-z0-9_]{14,}|"
-                        r"(?:Bearer|password|app_secret|access_token)[ :=]+[A-Za-z0-9_./+=-]{12,}", re.I)
+                        r"(?:Bearer\s+[A-Za-z0-9_./+=-]{8,}|(?:password|passwd|app_secret|access_token|refresh_token|api[_-]?key|secret_access_key|token)"
+                        r"[\"']?\s*[:=]\s*[\"']?[^\s,}\"']+)", re.I)
 PRIVATE_LOCATION = re.compile(r"(?:[A-Za-z]:[\\/]|/(?:opt|var/www|home|root|etc)/)", re.I)
 
 def public_text_ok(text):
     return isinstance(text,str) and not CREDENTIAL.search(text) and not PRIVATE_LOCATION.search(text)
-INBOX_SCHEMA="""CREATE TABLE IF NOT EXISTS delivery_inbox(id TEXT PRIMARY KEY, project TEXT NOT NULL,body TEXT NOT NULL,
- actor TEXT NOT NULL,state TEXT NOT NULL,attempted INTEGER,error TEXT)"""
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY, project TEXT NOT NULL, body TEXT NOT NULL,
  revision INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, archived TEXT);
@@ -40,8 +39,6 @@ CREATE TABLE IF NOT EXISTS channels(project TEXT,channel TEXT,version TEXT,numbe
  PRIMARY KEY(project,channel));
 CREATE TABLE IF NOT EXISTS history(project TEXT,channel TEXT,snapshot TEXT,body TEXT,at INTEGER,PRIMARY KEY(snapshot,channel));
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at INTEGER,actor TEXT,action TEXT,project TEXT,detail TEXT);
-CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,revision INTEGER,body TEXT);
-CREATE TABLE IF NOT EXISTS preferences(project TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,digest TEXT,result TEXT);
 """
 def now():
@@ -68,8 +65,6 @@ def db_open(directory):
         raise ValueError("账本版本需要升级")
     if version < 2:
         db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=2; COMMIT;")
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_inbox' AND type='table'").fetchone():
-        db.execute(INBOX_SCHEMA)
     return db
 
 @contextlib.contextmanager
@@ -136,7 +131,7 @@ def event(db, project, data, actor):
     return ident
 
 def pool(db, project):
-    records = rows(db,"SELECT * FROM entries WHERE project=? AND archived IS NULL ORDER BY created,id",project)
+    records = rows(db,"SELECT * FROM entries WHERE project=? AND archived IS NULL ORDER BY created,rowid",project)
     for r in records:
         r["fields"] = json.loads(r.pop("body"))
         r["links"] = rows(db,"SELECT repo,sha FROM links WHERE entry=? ORDER BY repo,sha",r["id"])

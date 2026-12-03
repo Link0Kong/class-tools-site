@@ -94,6 +94,7 @@ class AndroidLifecycle(unittest.TestCase):
         self.open()
         (self.repo/"feature.txt").write_text("locked")
         commit(self.repo,"feature")
+        self.manager.scan("android")
         entry = self.req("project")["entries"][0]
         self.req("register",{"id":entry["id"],"revision":entry["revision"],"fields":{"disposition":"pending"}})
         self.req("save_draft",{"revision":0,"fields":{"version":"1.1.0-beta1","number":2,"channels":["ecs","oss"],
@@ -133,6 +134,7 @@ class AndroidLifecycle(unittest.TestCase):
             self.approve("publish","ecs")
         (self.repo/"feature.txt").write_text("next")
         commit(self.repo,"next")
+        self.manager.scan("android")
         self.execute("build")
         self.assertFalse(self.req("history"))
         self.assertEqual(next((self.state/"candidates").iterdir()).read_bytes(),b"locked-fixture-signed")

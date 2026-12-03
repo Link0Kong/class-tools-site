@@ -65,6 +65,7 @@ class Acceptance(unittest.TestCase):
         return self.manager.dispatch({"schema_version":1,"project":key,"action":action,"data":data or {},
              "request_id":req_id or uid()},"fixture",role)
     def entries(self,key="android"):
+        with writing(self.db): self.manager.scan(key)  # Explicit legacy importer. UI reads never scan.
         return self.req("project",key=key)["entries"]
     def fill(self):
         entries=self.entries()
@@ -182,9 +183,11 @@ class Acceptance(unittest.TestCase):
         data={"id":"manual","fields":{"title":"record"}}
         self.assertEqual(self.req("register",data,req_id="retry"),self.req("register",data,req_id="retry"))
         (self.repo/"android").write_text("dirty")
+        self.entries()
         self.assertTrue(self.req("project")["sources"][0]["dirty"])
         self.git("checkout","--","android"); self.git("checkout","-q","-b","other",self.base)
         self.commit("divergent")
+        self.entries()
         self.assertTrue(self.req("project")["sources"][0]["error"])
     def test_modified_artifact_never_published(self):
         self.built(); self.approve("publish","one")
@@ -251,13 +254,7 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(self.req("jobs")[0]["state"],"failed")
         self.assertFalse(self.req("manifest"))
 
-    def test_plans_reminders_and_public_projection(self):
-        self.commit("fix"); entry=self.entries()[0]
-        result=self.req("save_plan",{"title":"联合课程","units":[{"project":"android","stage":"implemented","entry":entry["id"]}]})
-        self.assertEqual(self.req("plans")[0]["id"],result["id"])
-        with self.assertRaises(ValueError): self.req("save_plan",{"title":"unsupported","units":[{"project":"server","stage":"published"}]})
-        self.req("save_settings",{"count":1,"age_days":0})
-        self.assertTrue(next(u for u in self.req("overview") if u["project"]=="android")["reminders"])
+    def test_public_projection(self):
         self.assertEqual(self.manager.public_manifest(),{"schema_version":1,"projects":{}})
         for kind,expected in [("beta",False),("stable",True)]:
             rec={"version":"1.1.0","number":2,"channel":"one","notes":"公开","kind":kind,

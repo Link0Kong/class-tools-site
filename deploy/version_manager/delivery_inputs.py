@@ -1,28 +1,11 @@
 """Receive source registrations and fetch only the upstreams pinned by the installed policy."""
-import json
 import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 
-from ledger import canonical, digest, now, writing
 from sources import SHA, git
-
-def enqueue(manager,key,data,actor):
-    from autodelivery import channels
-    if not channels(manager.life,key): raise PermissionError("当前项目未开通自动交付")
-    request=data["request"]
-    if (request.get("schema_version")!=1 or request.get("action")!="register" or request.get("project")!=key
-            or not isinstance(request.get("request_id"),str) or not 0<len(request["request_id"])<=160):
-        raise ValueError("自动交付仅接收本单元的变更登记")
-    value=canonical(request)
-    ident=key+"/"+request["request_id"]
-    existing=manager.db.execute("SELECT body FROM delivery_inbox WHERE id=?",(ident,)).fetchone()
-    if existing and existing[0]!=value: raise ValueError("自动交付登记编号冲突")
-    manager.db.execute("INSERT OR IGNORE INTO delivery_inbox(id,project,body,actor,state) VALUES(?,?,?,?,?)",
-                       (ident,key,value,actor,"waiting"))
-    return {"accepted":True,"id":ident}
 
 def upstream(repo,*args):
     env={**os.environ,"GIT_TERMINAL_PROMPT":"0","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull}
@@ -67,26 +50,3 @@ def sync(life,key):
         if git(dest,"rev-parse",refs[0]+"^{commit}")!=refs[0]: raise ValueError("拉取期间远端分支已变化")
     for repo,sha in heads.items(): upstream(root/repo,"checkout","--quiet","--detach",sha)
     (root/".ready").touch()
-
-def receive(manager,key):
-    db=manager.db
-    waiting=db.execute("SELECT * FROM delivery_inbox WHERE project=? AND state='waiting' AND (attempted IS NULL OR attempted<=?) ORDER BY rowid LIMIT 50",(key,now()-90)).fetchall()
-    if not waiting or manager.life.active(key): return
-    def failed(row,exc):
-        message=str(exc) if not isinstance(exc,subprocess.TimeoutExpired) else "同步源码超时"
-        with writing(db): db.execute("UPDATE delivery_inbox SET attempted=?,error=? WHERE id=?",(now(),message[:350],row["id"]))
-    try:
-        sync(manager.life,key)
-        with writing(db): manager.scan(key)
-    except (ValueError,OSError,PermissionError,subprocess.TimeoutExpired) as exc:
-        for row in waiting: failed(row,exc)
-        return
-    for row in waiting:
-        try:
-            request=json.loads(row["body"])
-            # Prefix transport idempotency keys so a desktop request cannot collide with the importer.
-            request["request_id"]="relay-"+digest([key,request])
-            manager.dispatch(request,row["actor"],"developer")
-            with writing(db): db.execute("UPDATE delivery_inbox SET state='done',error=NULL WHERE id=?",(row["id"],))
-        except (ValueError,OSError,TypeError,KeyError,PermissionError,subprocess.TimeoutExpired) as exc:
-            failed(row,exc)

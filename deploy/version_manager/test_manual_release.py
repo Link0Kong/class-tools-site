@@ -1,0 +1,191 @@
+"""Offline acceptance through the editor, confirmation, durable worker and simulated channels."""
+import json
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+
+import client
+import manual_release
+import test_release
+from ledger import db_open, now, uid
+from manager import Manager
+
+
+class ManualRelease(unittest.TestCase):
+    def setUp(self):
+        self.f = test_release.Acceptance()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        self.f.policy["keys"]["tester"]["actions"] += ["release","resume_release"]
+        self.req = self.f.req
+        self.life = self.f.manager.life
+
+    def note(self, text="修复课表", key="android"):
+        sha = self.f.commit(text,key)
+        return self.req("append",{"id":uid(),"note":text,"links":[{"repo":"src","sha":sha}]},key)
+
+    def edit(self, notes=None, version="1.1.0", doc=None):
+        doc = doc or self.req("page")
+        return self.req("edit",{**doc,"notes":doc["notes"] if notes is None else notes,"version":version})
+
+    def step(self):
+        self.assertTrue(manual_release.tick(self.life))
+        self.assertTrue(self.life.run_one())
+
+    def test_no_release_from_edit_register_old_policy_or_replay(self):
+        self.f.policy["auto_delivery"]={"id":"old","projects":{"android":["one"]}}
+        with patch.object(client,"LOCAL",self.f.state), patch.object(client,"call",side_effect=lambda r:self.f.manager.dispatch(r)):
+            r=client.request("append","android",{"id":"safe","note":"改进显示"},"idem")
+            for _ in range(2): self.assertEqual(client.submit(r),{"id":"safe"})
+        self.edit()
+        self.assertFalse(manual_release.tick(self.life))
+        self.assertFalse(self.life.run_one())
+        self.assertEqual(self.req("release_history"),[])
+        self.assertEqual(self.req("page")["current"]["version"],"1.0.0")
+        with self.assertRaises(PermissionError): self.req("prepare_windows",{"operation":"release"},role="developer")
+
+    def test_editor_races_and_archive_only_snapshot(self):
+        self.note("第一项")
+        old=self.req("page")
+        self.note("第二项")
+        result=self.edit("改写第一项",doc=old)
+        self.assertEqual(result["notes"],"改写第一项\n第二项")
+        with self.assertRaisesRegex(ValueError,"合并"): self.edit("过期内容",doc=old)
+        self.note("服务端改进","server")
+        self.assertEqual(self.req("page",key="server")["notes"],"服务端改进")
+        self.f.approve("release")
+        with self.assertRaises(ValueError): self.f.approve("release")
+        self.note("构建期间追加")
+        self.step(); self.step()
+        self.assertEqual(self.req("release_history"),[])
+        self.step()
+        history=self.req("release_history")
+        self.assertEqual(len(history),1)
+        self.assertEqual(history[0]["notes"],"改写第一项\n第二项")
+        self.assertEqual(self.req("page")["notes"],"构建期间追加")
+        self.assertEqual(self.req("page")["version"],"")
+        with self.assertRaises(ValueError): self.edit(doc=old)
+
+    def test_upload_wait_for_review_and_confirmed_readback(self):
+        self.note(); self.edit(); self.f.approve("release"); self.step()
+        self.step()
+        self.f.adapter.wait_review=True
+        self.step()
+        self.assertEqual(self.req("release_history"),[])
+        self.assertFalse(manual_release.tick(self.life))
+        with patch("manual_release.now",return_value=now()+301):
+            self.step()
+        self.assertEqual(len(self.req("release_history")),1)
+        self.assertEqual(sum(j["action"]=="publish" for j in self.req("jobs")),2)
+
+    def test_failure_can_edit_and_retry_without_loss(self):
+        self.note(); self.edit(); self.f.approve("release")
+        self.f.adapter.fail_build=True
+        self.step()
+        self.assertEqual(self.req("page")["active"],"build_failed")
+        self.assertFalse(manual_release.tick(self.life))
+        self.note("第二项"); self.edit("修订说明")
+        self.assertEqual(self.req("page")["current"]["version"],"1.0.0")
+        self.f.adapter.fail_build=False; self.f.approve("release")
+        for _ in range(3): self.step()
+        self.assertEqual(self.req("release_history")[0]["notes"],"修订说明")
+
+    def test_empty_notes_duplicate_version_and_stale_confirmation(self):
+        self.edit("",version="1.0.0")
+        with self.assertRaisesRegex(ValueError,"递增"): self.f.approve("release")
+        self.edit("",version="1.0.1")
+        msg=self.req("challenge",{"operation":"release"})
+        self.note()
+        with self.assertRaises(PermissionError): self.req("authorize",self.f.envelope(msg))
+        self.edit("")
+        self.f.approve("release")
+        for _ in range(3): self.step()
+        self.assertEqual(self.req("release_history")[0]["notes"],"")
+
+    def test_concurrent_developers_and_restart(self):
+        def append(i):
+            db=db_open(self.f.state)
+            try:
+                m=Manager(db,self.f.root,self.f.state,self.f.cfg,{},{"local":self.f.adapter})
+                return m.dispatch(client.request("append","server",{"id":f"item-{i}","note":f"更新 {i}"}),role="developer")
+            finally: db.close()
+        with ThreadPoolExecutor(max_workers=4) as executor: list(executor.map(append,range(10)))
+        self.f.db.close(); self.f.open()
+        self.assertEqual(set(self.req("page",key="server")["notes"].splitlines()),{f"更新 {i}" for i in range(10)})
+
+    def test_unregistered_commit_cannot_be_published_or_created_by_browsing(self):
+        self.f.commit("unregistered")
+        self.req("catalog"); self.req("project"); self.req("overview"); self.edit()
+        with self.assertRaisesRegex(ValueError,"实际提交"): self.f.approve("release")
+        self.assertFalse(self.req("project")["entries"])
+
+    def test_legacy_draft_and_history_read_without_overwriting_private_entries(self):
+        self.req("register",{"id":"legacy","fields":{"title":"内部处理","public":False}})
+        self.req("save_draft",{"revision":0,"fields":{"version":"2.0.0","notes":"已整理"}})
+        self.note("追加")
+        self.assertEqual(self.req("page")["notes"],"已整理\n追加")
+        for channel in ("one","two"):
+            self.f.db.execute("INSERT INTO history VALUES(?,?,?,?,?)",("android",channel,"legacy-snapshot",
+                json.dumps({"version":"0.9.0","notes":"历史说明"}),100))
+        self.assertEqual(len(self.req("release_history")),1)
+        self.assertEqual(self.req("release_history")[0]["notes"],"历史说明")
+
+    def test_pair_development_ledger_and_keep_verified_history(self):
+        self.note(); self.edit("整理后的说明")
+        host=self.f.root/"host"
+        config=self.f.root/"unused-client"
+        with patch.object(client,"LOCAL",self.f.state),patch.object(client,"CONFIG",config):
+            def serve(req,_):
+                db=db_open(host)
+                try: return Manager(db,self.f.root,host,self.f.cfg,self.f.policy,{"local":self.f.adapter}).dispatch(req,"fixture","operator")
+                finally: db.close()
+            with patch.object(client,"remote",side_effect=serve):
+                self.assertTrue(client.connect()["connected"])
+                self.assertTrue(client.connect()["connected"])
+                self.assertEqual(client.call(client.request("page","android"))["notes"],"整理后的说明")
+                client.submit(client.request("append","android",{"id":"later","note":"接入后追加"}))
+                self.assertEqual(client.call(client.request("page","android"))["notes"],"整理后的说明\n接入后追加")
+                self.assertEqual(self.req("page")["notes"],"整理后的说明")
+                self.assertFalse(client.call(client.request("jobs","android")))
+
+    def test_retry_after_lost_receipt_only_verifies_until_baseline_confirmed(self):
+        self.note(); self.edit(); self.f.approve("release"); self.step()
+        with patch.object(self.f.adapter,"publish",side_effect=OSError("lost response")) as publish:
+            self.step()
+            self.assertFalse(manual_release.tick(self.life))
+            self.assertEqual(publish.call_count,1)
+        with patch("manual_release.now",return_value=now()+301):
+            self.step()
+        self.step()
+        self.assertEqual(len(self.req("release_history")),1)
+        self.assertEqual(sum(j["action"]=="publish" for j in self.req("jobs")),2)
+
+    def test_error_receipt_hides_private_values(self):
+        self.note(); self.edit(); self.f.approve("release")
+        with patch.object(self.f.adapter,"build",side_effect=ValueError("token="+"sample-value")): self.step()
+        self.assertNotIn("sample-value",str(self.req("jobs")))
+        self.assertNotIn("sample-value",str(self.req("page")))
+
+    def test_desktop_confirmation_cancellation_and_durable_worker_restart(self):
+        import windows_approval as windows
+        from workspace import document
+        from ledger import digest
+        f=self.f
+        self.note(); self.edit()
+        f.policy["windows_admin"]={"actions":["review","build","publish","verify_channel"],"channels":["one","two"]}
+        requests=f.root/"confirm"; requests.mkdir()
+        grants=f.root/"grants"; grants.mkdir()
+        with patch.object(windows,"enabled",return_value=True), patch.object(windows,"REQUESTS",requests), patch.object(windows,"GRANTS",grants):
+            args={"operation":"release","document":document(f.db,"android")}
+            msg=self.req("prepare_windows",args)
+            with self.assertRaises(PermissionError): self.req("confirm_windows",msg)
+            self.assertFalse(manual_release.tick(self.life)); self.assertFalse(self.req("jobs"))
+            pack=json.loads((requests/(msg["nonce"]+".json")).read_text("utf8"))
+            self.assertEqual(pack["current"],"1.0.0")
+            self.assertEqual(pack["snapshot"]["draft"]["notes"],"修复课表")
+            (grants/(msg["nonce"]+".json")).write_text(json.dumps({"sid":"S-1-5-21-1000","digest":digest(pack)}))
+            self.req("confirm_windows",msg)
+            with self.assertRaises(PermissionError): self.req("confirm_windows",msg)
+            f.db.close(); f.open(); self.life=f.manager.life
+            for _ in range(3): self.step()
+            self.assertEqual(self.req("release_history")[0]["version"],"1.1.0")

@@ -16,7 +16,10 @@ def enabled(life, project):
 
 def scope(life, msg):
     policy = life.policy.get("windows_admin", {})
-    if (not enabled(life, msg["project"]) or msg["action"] not in policy.get("actions", [])
+    whole=msg["action"] in ("release","resume_release")
+    allowed=policy.get("actions",[])
+    if (not enabled(life, msg["project"]) or (not whole and msg["action"] not in allowed)
+            or (whole and (not {"review","build","publish","verify_channel"}.issubset(allowed) or set(msg["channels"])-set(policy.get("channels",[]))))
             or (msg["channel"] and msg["channel"] not in policy.get("channels", []))):
         raise PermissionError("此实例未开通该项目、操作或渠道的 Windows 确认")
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", msg["nonce"]):
@@ -30,13 +33,27 @@ def prepare(life, project, operation, channel):
     ident, snap, _ = life.target(project, operation, channel)
     if ident != msg["snapshot"]:
         raise ValueError("准备确认时快照已变化，请重试")
+    operations={
+        "android":"构建签名 APK、上传文件并回读更新清单",
+        "harmony":"构建签名应用、交付并核验渠道回执",
+        "mp":"构建小程序、上传微信平台并等待正式发布回执",
+        "web":"构建静态资源、部署并回读线上文件",
+        "showcase":"打包展示官网、备份部署并回读首页",
+        "server":"构建服务组件、部署并核对运行回执",
+        "collector":"部署采集组件并核验运行状态",
+        "console":"构建控制端并核验交付文件",
+        "windows":"构建 Windows 客户端并核验交付渠道",
+    }
     with (REQUESTS/(msg["nonce"]+".json")).open("x", encoding="utf8", newline="") as f:
-        f.write(canonical({"message":msg,"snapshot":snap}))
+        from workspace import current
+        f.write(canonical({"message":msg,"snapshot":snap,"current":current(life,project).get("version","未核实"),"name":life.projects[project]["name"],
+                           "operation":operations.get(project,"构建并核验发布渠道")}))
     return msg
 
-def envelope(life, msg):
+def envelope(life, msg, at=None):
+    clock=now() if at is None else at
     scope(life, msg)
-    if type(msg.get("expires")) is not int or not now() < msg["expires"] <= now()+600:
+    if type(msg.get("expires")) is not int or not clock < msg["expires"] <= clock+600:
         raise PermissionError("本次 Windows 确认已过期，请重新点击")
     path = GRANTS/(msg["nonce"]+".json")
     if not path.is_file():

@@ -1,24 +1,18 @@
-"""Install a future-only automatic policy alongside the existing protected Windows executor."""
+"""Upgrade a commissioned host to manually approved releases."""
 import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.request
-import uuid
 from pathlib import Path
 
 ROOT=Path(r"C:\Program Files\ClassTools Release")
 VM=ROOT/"deploy/version_manager"
 DB=Path(r"C:\ProgramData\ClassTools Release\versions.sqlite3")
 SC=Path(os.environ["SystemRoot"])/"System32/sc.exe"
-CATALOG={"web":["oss","ecs"],"server":["ecs"],"mp":["wechat"],"harmony":["appgallery"],
-         "windows":["platform"],"console":["delivery"],"showcase":["ecs"],"collector":["local","ecs"]}
-HELD_CARD="home-context-editorial-v3-20261202"
-
 def service(action):
     subprocess.run([str(SC),action,"ClassToolsRelease"],check=True,capture_output=True)
     desired="STOPPED" if action=="stop" else "RUNNING"
@@ -49,10 +43,9 @@ def install(stage):
         current=new.get(key,previous)
         new[key]={**current,**previous,"channels":list(dict.fromkeys(previous["channels"]+current["channels"]))}
     with sqlite3.connect(DB,timeout=30) as guard:
-        guard.execute("BEGIN IMMEDIATE")
         if guard.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
             raise ValueError("存在正在交付的快照，请完成后再升级")
-        service("stop")
+    service("stop")
     backup=stage/"previous"
     changes=[]
     try:
@@ -61,26 +54,33 @@ def install(stage):
             if db.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
                 raise ValueError("存在正在交付的快照，请完成后再升级")
             with sqlite3.connect(DB.parent/("pre-upgrade-"+stage.name+".sqlite3")) as dest: db.backup(dest)
-            held={key:[r[0] for r in db.execute("SELECT id FROM entries WHERE project=? AND archived IS NULL",(key,))] for key in CATALOG}
-        held["server"]=sorted(set(held["server"]+[HELD_CARD]))
-        policy.setdefault("auto_delivery",{"id":str(uuid.uuid4()),"since":int(time.time()),"projects":CATALOG,
-                                           "held_entries":held,"start_heads":manifest["starts"]})
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_inbox'").fetchone() and db.execute(
+                    "SELECT 1 FROM delivery_inbox WHERE state='waiting'").fetchone():
+                raise ValueError("旧节点仍有未接收的开发登记，请先核对并备份")
+        old_rule=policy.pop("auto_delivery",{})
+        policy.setdefault("release_channels",old_rule.get("projects",{}))
         policy["source_remotes"]=manifest["remotes"]
-        policy["tracked_projects"]=[key for key in CATALOG if all(s.get("paths") and s["repo"] in manifest["remotes"] for s in new[key]["sources"])]
-        def replace(name,content):
-            target=VM/name
+        policy["tracked_projects"]=[key for key in new if all(s.get("paths") and s["repo"] in manifest["remotes"] for s in new[key]["sources"])]
+        def replace(name,content,base=VM):
+            target=base/name
             if target.exists(): shutil.copy2(target,backup/name)
-            tmp=VM/(name+".upgrade-tmp")
+            tmp=base/(name+".upgrade-tmp")
             tmp.write_bytes(content)
             os.replace(tmp,target)
             changes.append(target)
         for src in sorted((stage/"modules").glob("*.py")): replace(src.name,src.read_bytes())
+        replace("ClassTools.Approval.exe",(stage/"ClassTools.Approval.exe").read_bytes(),ROOT)
         replace("policy.json",json.dumps(policy,ensure_ascii=False).encode())
         replace("projects.json",json.dumps(new,ensure_ascii=False).encode())
-        subprocess.run([str(ROOT/"runtime/python.exe"),"-I","-B","-c","import executor,manager,autodelivery,delivery_inputs"],check=True)
+        for name in ("autodelivery.py","plans.py"):
+            target=VM/name
+            if target.exists():
+                os.replace(target,backup/name)
+                changes.append(target)
+        subprocess.run([str(ROOT/"runtime/python.exe"),"-I","-B","-c","import executor,manager,manual_release,delivery_inputs"],check=True)
         service("start")
         ready()
-        replace("auto-enabled.json",json.dumps({"projects":CATALOG,"since":policy["auto_delivery"]["since"]}).encode())
+        (VM/"auto-enabled.json").unlink(missing_ok=True)
     except Exception:
         status=subprocess.check_output([str(SC),"query","ClassToolsRelease"])
         if b"STOPPED" not in status: service("stop")
