@@ -1,0 +1,34 @@
+[Unit]
+Description=ClassTools Knowledge Studio
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ctknowledge
+Group=ctknowledge
+WorkingDirectory=/opt/class-tools/knowledge/current/deploy
+EnvironmentFile=/etc/class-tools/knowledge.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONNOUSERSITE=1
+ExecStart=/opt/class-tools/knowledge/runtime/bin/python -m knowledge serve --port 18762
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+TasksMax=96
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,48 @@
+# 知识工坊客户端接入与验收
+
+## 实施顺序
+
+1. 以服务端文章 ACL 和发布快照为准。网页负责 KMD 完整渲染，客户端通过同源的知识 API 查询广场。入口使用现有工具标识注册机制。
+2. Android Compose 提供搜索、翻页和收藏视图。受限 WebView 加载共享核心，顶层页面通过指定来源的消息临时取得会话。系统返回先退出阅读或编辑，再退出工具。
+3. 微信使用分包原生广场及阅读页。按已公布的 KMD 字段展示支持的组件，未知版本取作者降级说明。分享卡片指向原生页，重开后由服务端重新判权。
+4. HarmonyOS ArkWeb 接入共享页面。Windows 与本机 WPF 控制端复用系统浏览器和网页班级登录，控制端身份不映射为知识管理员。
+5. 在各端运行本地回归、构建和可用的设备验收。仅本地测试环境可发布验收文章。
+
+## 依据与边界
+
+Android Developers 说明传统 JavaScriptInterface 会在所有 frame 暴露对象。知识页用内存消息、HTTPS 目标来源限制与顶层地址检查。[Android WebView 安全指南](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)
+
+微信官方文档明确个人类型小程序暂不支持 web-view，其他主体使用业务域名须配置后台，wx.request 要求已配置的 HTTPS 服务器域名。仓库中的 AppID、请求配置和开发工具的域名校验开关不能证明该账号线上主体或白名单状态。本次采用原生阅读，在分享时仅传文章定位；业务域名与请求域名的后台状态需在微信公众平台核验。[web-view](https://developers.weixin.qq.com/miniprogram/dev/component/web-view.html) · [网络](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/network.html) · [转发](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/share.html)
+
+## 客户端交付与测试（2026-12-02）
+
+| 客户端 | 实际交付 | 本地证据 | 待验 |
+| --- | --- | --- | --- |
+| Android 枫丹工具箱 | Compose 原生知识广场、实时搜索、最新/推荐/热门/收藏/历史、分页、授权创作入口；阅读和编辑使用受限 WebView；站点分享链接解析、系统分享、系统文件选择器导入与 8 MiB 以内 Blob 导出。按返回键先退出当前网页历史，再返回广场和原工具导航。 | JDK 17，Gradle offline `:app:testDebugUnitTest`，192 个 suite 共 **2151 项，2149 通过，2 跳过，0 失败**。两项跳过用例需显式开启 staging，分别为在线登录读取和 PPT 在线媒体。已验证可信分享地址、会话请求头、搜索参数、六篇原生封面解码及像素结果。 | API 37 的 ct-a37-tall 分别用只读冷启动、旧快照和关闭加速尝试，ADB 始终显示 offline，已停止测试进程。未取得新原生界面、真实 WebView 消息投递、SAF 文件保存、系统返回或设备截图；待经独立授权的候选构建运行该链路。 |
+| 微信 | 原生分包广场与阅读器，查询、收藏、阅读进度、朋友/朋友圈分享、受限 MathML 图形、静态 SVG、表格、图表数据、声明式函数与实验、测验、分步及播放。逐批向 WXML 传递内容；隐藏时清除文章和播放计时器，重新打开需重新判权。 | 官方 WCC、WCSC 编译通过；`tests/knowledge_test.cjs` 对六篇协议文档通过。`tests/knowledge_devtools.cjs` 在官方开发者工具内逐篇打开六篇服务端发布的文章，验证二次函数从初值改变至 −2，重置、自测正确反馈、收藏、返回广场、撤回后的旧链接 404 与清除正文均通过。[广场](evidence/wechat-plaza.png) · [二次函数](evidence/wechat-quadratic.png) | 工具环境使用虚构凭据、单独项目和 loopback API；正式 request 域名配置、截图在真机上的贴合程度、分享发送到真实群聊、平台主体类型尚待人工核验。 |
+| HarmonyOS | 工具目录、精确匹配 `/knowledge/` 的 App Linking、受限 ArkWeb、进度与重试、返回历史、仅在主窗口加载受信地址时发送同源会话。 | SDK 26，`default@CompileArkTS` 成功；`hdc list targets` 显示空。 | 未生成 HAP，尚待在设备验证消息投递、手势/返回、主题、上传与导出；外部 HTTPS 参考链接交给浏览器。 |
+| Windows 班级客户端 | WinUI 导航与搜索目录注册，页面通过系统浏览器进入知识广场或创作工作台。 | WinUI Debug 编译成功，`ClassTools.Tests` **209 项通过**。隔离源码副本按正常 `--tab=knowledge` 启动真实窗口，独立目录恢复虚构读者 DPAPI 会话，测试注入的 HttpClient 拒绝网络请求，UI Automation 找到两处操作入口。[实际窗口](evidence/windows-knowledge.png) | 操作系统默认浏览器需要另行通过网页身份校验；共享阅读器的内容流程见网页验收。 |
+| 电脑服务控制端 | WPF「知识工坊」导航及内容管理、创作与草稿、知识广场三处入口，打开共享页面对应路由。 | .NET Debug 编译成功。离屏创建真实 MainWindow 并触发左侧导航，核对三个按钮，未触发窗口 Loaded 的在线监控。[实际面板](evidence/console-knowledge.png) | 管理员权限由知识服务认定；二次登录及三种路由的正式环境跳转，待获准部署后核验。 |
+
+微信全仓 `node tests/unit.js` 首次返回 **619 通过，2 失败**。两项均在原有电费页测试中：`power 页增量 43：13/16 隐藏 24h（自动 7 天）+ 自然周期同期比较 + 切回实时房恢复 24h` 读取空比较结果的 basis，`power 页 v2：75 天历史 → 30d 同期比较显示（70d 分片请求 3 次）+ 徽标带本月基准` 未产生期望的 30 天比较值。本任务没有改动电费实现或上述断言。12 月 3 日 00:09 的复跑结果为 **620 通过，1 失败**。该次电费增量 43 的「24h 今日 0.20 vs 昨日 0.10 → +100%」断言失败，75 天比较通过。知识目录、页面主题和既有合规扫描均通过。
+
+## 原生广场封面
+
+两端均从服务端返回的文章封面引用构造当前文章的资源地址，仅在列表项可见时带班级身份读取，没有磁盘图片缓存。每张原图的传输上限为 256 KiB；滚出视口或页面离开时释放图片。图片已显示期间每 30 秒通过轻量授权接口复查发布版本。Android 同时最多读取两张，SVG 在原生 Canvas 上栅格化为 320 × 128 像素。六篇验收封面逐篇经过 Robolectric 原生图形栈并检测到可见像素差异。微信按序读取，可见图片合计上限 1 MiB。官方微信开发者工具已滚动到六篇并验证对应封面；单元测试另行核对未进入视口时没有发起请求。[微信广场截图](evidence/wechat-plaza.png)
+
+## 微信渲染边界与复用
+
+本次分包源码含捆绑运行时约 431 KiB，精确发布体积以微信开发者工具构建报告为准。用 `mp-class-tools/tests/build_knowledge_runtime.cjs` 从网页锁文件依赖中构建；分发许可证位于 `mp-class-tools/pages/knowledge/vendor/NOTICES.txt`。Markdown 采用 markdown-it 15.0.3（MIT），关闭 HTML，通过平台 WXML 安全文本呈现代码；正文里的 `![说明](asset:资源ID)` 支持直接引用和 Markdown 引用式写法，接近视口时通过文章图片接口读取，再以内存数据展示在所属段落、表格或列表之后。外部图片链接、超出单图 256 KiB、单篇显示总额 1 MiB 或超出请求数量上限时保留替代文字。数学内容采用 KaTeX 0.19.1（MIT）的 MathML 输出。微信 rich-text 实测出现分式错排，适配层改将已知 MathML 布局转为 SVG，支持上下标、分式、根号、上下装饰及向量，复杂公式保留原始 TeX。图表通过带数字的系列列表和数值条降级，复杂结构图、自由绘图及未来版本通过作者说明降级。脚本实验静态展示。[KaTeX 安全选项](https://katex.org/docs/security.html) · [markdown-it 源码](https://github.com/markdown-it/markdown-it)
+
+参数联动共用网页 `expression.js` 与 jsep 1.6.0（MIT）的表达式解析器。每个实验保存局部参数；点击和滑块输入更新当前块，普通操作不向服务端提交参数。已实现有界曲线、缩放到容器的坐标轴、图元、图形属性绑定、派生文字、表格过滤及数据系列。移动端只在读者主动翻页后加载后续内容。大型表格、数据系列在此端限 50 行/点；Mermaid、嵌套布局及高级编辑操作可转网页查看。[jsep](https://github.com/EricSmekens/jsep)
+
+官方开发者工具另外验证了班级成员查看私有插图、外班成员被拒、有效匿名分享、错误分享、页面隐藏后重新授权，以及撤回后正文和图片清除。测试在临时 SQLite 服务上通过正式草稿、上传、发布、资源和撤回接口运行。断网事件下替代文字仍可见，恢复后重新载入。账号变化直接清空在读内容。在持续停留且已有插图的页面上，每 30 秒检查发布版本和权限，网络故障时释放图片。图片授权专项覆盖不可见段落、清单外引用、同图去重、MIME、字节限制，以及账号切换后丢弃迟到的响应。[微信实际插图截图](evidence/wechat-authorized-asset.png)
+
+## 复验入口
+
+- Android 从对应仓运行 `gradlew.bat :app:testDebugUnitTest --offline`。设备可用时重新验证登录态、打开六篇验收文章、系统返回、放大与缩放、下载、切换账号、撤回及清除权限。
+- 微信从对应仓执行 `node tests/build_knowledge_runtime.cjs`、`node tests/knowledge_test.cjs`、`node tests/knowledge_media_test.cjs`、`node tests/knowledge_devtools.cjs ../web/docs/knowledge-studio/evidence`。DevTools 用例通过正式接口保存草稿并发布至单次临时数据库，退出测试进程后销毁测试库。
+- HarmonyOS 使用 SDK 26 的 `hvigorw.bat --mode module -p product=default -p module=entry@default default@CompileArkTS --no-daemon`。
+- Windows 从对应仓执行 `dotnet test tests/ClassTools.Tests/ClassTools.Tests.csproj -c Debug` 和 `pwsh -File tests/knowledge_ui_check.ps1`。控制端从 service-console 执行 `dotnet run --project checks/ui/UiCheck.csproj -- --knowledge -`，标准输出包括面板截图的 Base64 编码及断言结果。
+
+新内容沿用服务端已有 KMD 协议与模板时，各端下次读取即可获得最新版本。新增微信原生渲染行为、修改客户端导航或原生 WebView 会话能力时需要重新发布相应客户端。私有文章本任务按在线重验处理，断网时显示重试提示；未授权的离线缓存不参与阅读。

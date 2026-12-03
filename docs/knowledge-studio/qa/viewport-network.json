@@ -1,0 +1,19 @@
+{
+  "browser": "158.0.4370.45",
+  "emulatedWidths": [
+    "390px",
+    "412px",
+    "375px",
+    "768px"
+  ],
+  "largeFontRem": 1.35,
+  "lowPerformanceFallback": true,
+  "keyboardSkipPreservedEditor": true,
+  "throttling": {
+    "latencyMs": 180,
+    "downKiBps": 200,
+    "upKiBps": 60
+  },
+  "coldMemberTitleMs": 2117,
+  "functionOperable": true
+}

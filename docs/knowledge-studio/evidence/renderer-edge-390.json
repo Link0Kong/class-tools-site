@@ -1,0 +1,109 @@
+{
+  "checks": [
+    "KMD 元数据、嵌套及未知块无损往返",
+    "所有注册组件默认值通过 schema",
+    "超过 1 MiB 自含图片往返 JSON",
+    "超过 1 MiB 自含图片往返 KMD",
+    "超过 1 MiB 自含图片往返 MD",
+    "交换图片引用完整性与错误定位",
+    "代码和 SVG 专用栅栏区分",
+    "局部错误保留源码和行号",
+    "独立 CSV 和 HTML 导入",
+    "SVG 白名单过滤不支持标签和属性",
+    "作者 SVG 无外载资源属性",
+    "数学表达式只解释允许节点",
+    "Mermaid 具独立 opaque origin 与受限脚本权限",
+    "语义 SVG 随主题更新并保留教学色和版式",
+    "注册组件在移动视口初始化",
+    "KaTeX、Mermaid、ECharts 实际输出",
+    "滑块局部更新",
+    "实验重置",
+    "知识测验即时反馈",
+    "表格筛选",
+    "导出重新验证并显示失败",
+    "图表筛选与可访问图例联动",
+    "图表及筛选 CSV 下载都要求授权",
+    "HTML 资源替代与未知组件降级",
+    "自由绘图插入并回调编辑器",
+    "页面卸载释放视图",
+    "长文仅初始化可见图表",
+    "低性能模式可按需加载",
+    "未来最低阅读器要求整文安全降级",
+    "全部 12 种数据展示模式",
+    "八类 Mermaid 结构图与可读标签",
+    "验收文章 藏在班级工具站背后的数据库",
+    "数据库文章用同一批筛选行驱动统计图",
+    "内连接按主题键匹配、选择后保留两行",
+    "分组求和保留首现顺序并使用行数值",
+    "验收文章 看得见的二次函数",
+    "验收文章 C 语言中的变量、数组和指针",
+    "验收文章 电场力如何做功",
+    "验收文章 一次网络请求经历了什么",
+    "验收文章 算法如何完成排序"
+  ],
+  "failures": [],
+  "errors": [],
+  "diagramErrors": [],
+  "lessons": {
+    "database": {
+      "blocks": 12,
+      "issues": [],
+      "elapsedMs": 212
+    },
+    "quadratic": {
+      "blocks": 5,
+      "issues": [],
+      "elapsedMs": 4
+    },
+    "c-pointers": {
+      "blocks": 5,
+      "issues": [],
+      "elapsedMs": 3
+    },
+    "electric-work": {
+      "blocks": 5,
+      "issues": [],
+      "elapsedMs": 2
+    },
+    "network-request": {
+      "blocks": 6,
+      "issues": [],
+      "elapsedMs": 182
+    },
+    "sorting": {
+      "blocks": 5,
+      "issues": [],
+      "elapsedMs": 10
+    }
+  },
+  "renderer": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "viewport": 390,
+  "components": 24,
+  "elapsedMs": 5823,
+  "heapBytes": 41449888,
+  "lazyDocumentBlocks": 110,
+  "lazyChartInstances": 4,
+  "lazyInitialMs": 1,
+  "lazyObservationMs": 301,
+  "eagerMs": 79,
+  "eagerChartInstances": 22,
+  "theme": "light",
+  "heapAfterSuite": {
+    "usedSize": 19767588,
+    "totalSize": 41234432,
+    "embedderHeapUsedSize": 12929200,
+    "backingStorageSize": 4774017
+  },
+  "offline": {
+    "function": true,
+    "slider": true,
+    "geometry": true,
+    "trace": true,
+    "step": true,
+    "quiz": true,
+    "grade": true,
+    "anime": true,
+    "fallback": true,
+    "networkRequests": 0
+  }
+}

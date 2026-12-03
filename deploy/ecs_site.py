@@ -326,12 +326,29 @@ def _access_log(name):
 
 def _caddy_http(precompress=False):
     return r""":80 {
+				request>uri query {
+					delete share
+				}
 	encode zstd gzip
 __SEC_HTTP__
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8090
 	}
 	# 通知附件服务（签名 URL；见 attachments/CONTRACT.md）
+# Workshop assets are served by the same versioned installation as its API.
+KNOWLEDGE_ROUTE = """	@knowledge path /knowledge/* /knowledge-api/*
+	handle @knowledge {
+		reverse_proxy 127.0.0.1:18762
+	}
+	redir /knowledge /knowledge/ 308
+"""
+
+
+KNOWLEDGE_HTTP = """	@knowledge path /knowledge /knowledge/* /knowledge-api/*
+	redir @knowledge https://tool.furina.fun{uri} 308
+"""
+
+
 	handle /att/* {
 		reverse_proxy 127.0.0.1:8091
 	}
@@ -374,9 +391,10 @@ __SEC_HTTP__
 	__SITE_HANDLER__
 	header /board* Cache-Control "no-cache"
 __CACHE_HEADERS__
+__KNOWLEDGE_ROUTE__
 }
 """.replace("__PROD_API_ROUTE__", _prod_api_route()) \
-   .replace("__APP_LINK_ROUTES__", APP_LINK_ROUTES) \
+   .replace("__KNOWLEDGE_ROUTE__", KNOWLEDGE_HTTP).replace("__APP_LINK_ROUTES__", APP_LINK_ROUTES) \
    .replace("__SEC_HTTP__", SEC_HEADERS + _access_log("tool-http-access.log")) \
    .replace("__CACHE_HEADERS__", CACHE_HEADERS) \
    .replace("__SITE_HANDLER__", _site_handler(precompress))
@@ -439,6 +457,7 @@ __HOME_CONTEXT_ROUTE__
 	__SITE_HANDLER__
 	header /board* Cache-Control "no-cache"
 __CACHE_HEADERS__
+__KNOWLEDGE_ROUTE__
 }
 
 # IP 直连 / 备案前调试入口（域名 HTTPS 启用后仍保留）
@@ -491,10 +510,11 @@ __SEC_HTTP__
 	__SITE_HANDLER__
 	header /board* Cache-Control "no-cache"
 __CACHE_HEADERS__
+__KNOWLEDGE_HTTP__
 }
 """.replace("__LE_EMAIL__", LE_EMAIL) \
      .replace("__PROD_API_ROUTE__", _prod_api_route()) \
-     .replace("__APP_LINK_ROUTES__", APP_LINK_ROUTES) \
+     .replace("__KNOWLEDGE_ROUTE__", KNOWLEDGE_ROUTE).replace("__KNOWLEDGE_HTTP__", KNOWLEDGE_HTTP).replace("__APP_LINK_ROUTES__", APP_LINK_ROUTES) \
      .replace("__SEC_HTTPS__", HSTS_HEADER + SEC_HEADERS + _access_log("tool-access.log")) \
      .replace("__TASK_AI_ROUTE__", TASK_AI_ROUTE) \
      .replace("__HOME_CONTEXT_ROUTE__", HOME_CONTEXT_ROUTE) \

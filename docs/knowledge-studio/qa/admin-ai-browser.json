@@ -1,0 +1,25 @@
+{
+  "testedAt": "2026-12-02T16:26:56.778346+00:00",
+  "browser": "Edge Chromium 158.0.4370.45",
+  "viewport": [
+    1440,
+    960
+  ],
+  "service": "production Flask routes with disposable SQLite, loopback HTTP",
+  "identity": "three synthetic class sessions",
+  "model": "injected test adapter; no external provider",
+  "providerCalls": 2,
+  "pageErrors": [],
+  "externalOrigins": [],
+  "publishedVersions": 1,
+  "checks": [
+    "未确认发送时浏览器没有调用 AI，文章表为空",
+    "新文章在预览阶段未写入数据库，未附带账号或当前文档",
+    "整篇应用后仅保存草稿",
+    "选中组件经确认才发出，预览保持原修订；应用保留原组件 ID",
+    "创作者保存个人模板；管理员通过管理界面推广后本班成员可获取",
+    "送审后未出现在成员广场，创作者自行发布被服务端拒绝",
+    "管理员从审核列表发布；成员读取新正文，数据库仅一份正式版本",
+    "浏览器没有未处理脚本错误或外部 HTTP 请求"
+  ]
+}

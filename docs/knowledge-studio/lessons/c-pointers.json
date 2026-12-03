@@ -1,0 +1,204 @@
+{
+  "protocolVersion": 1,
+  "id": "c-pointers",
+  "title": "C 语言中的变量、数组和指针",
+  "summary": "在四条 C 语句中观察对象、地址和解引用。",
+  "cover": "asset:cover-c-pointers",
+  "author": "",
+  "category": "程序设计",
+  "tags": [
+    "程序设计"
+  ],
+  "collection": "知识工坊实验课",
+  "blocks": [
+    {
+      "id": "b18",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 同一块内存的两种读法\n数组 a 保存三个整数，指针变量 p 保存其中一个元素的地址。下面使用符号地址，具体字节地址和 int 宽度取决于实现。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 同一块内存的两种读法\n数组 a 保存三个整数，指针变量 p 保存其中一个元素的地址。下面使用符号地址，具体字节地址和 int 宽度取决于实现。",
+      "fallback": "## 同一块内存的两种读法\n数组 a 保存三个整数，指针变量 p 保存其中一个元素的地址。下面使用符号地址，具体字节地址和 int 宽度取决于实现。",
+      "assets": []
+    },
+    {
+      "id": "b19",
+      "type": "svg",
+      "version": 1,
+      "props": {
+        "source": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 435 88\"><rect x=\"9\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"68\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">a[0] = 4</text><path d=\"M127 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"154\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"213\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">a[1] = 7</text><path d=\"M272 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"299\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"358\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">a[2] = 9</text></svg>"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "三个相邻 int 元素。相邻位置相差 sizeof(int) 字节。",
+      "fallback": "三个相邻 int 元素。相邻位置相差 sizeof(int) 字节。",
+      "assets": []
+    },
+    {
+      "id": "b17",
+      "type": "code-trace",
+      "version": 1,
+      "props": {
+        "language": "c",
+        "source": "int a[3] = {4, 7, 9};\nint *p = a;\n++p;\n*p = 12;",
+        "steps": [
+          {
+            "title": "初始化数组",
+            "text": "数组对象内有三个连续的 int。",
+            "line": 1,
+            "array": [
+              4,
+              7,
+              9
+            ],
+            "active": [
+              0,
+              1,
+              2
+            ],
+            "variables": {
+              "a[1]": 7
+            }
+          },
+          {
+            "title": "取得首元素地址",
+            "text": "p 指向 a[0]。",
+            "line": 2,
+            "array": [
+              4,
+              7,
+              9
+            ],
+            "active": [
+              0
+            ],
+            "variables": {
+              "p": "&a[0]",
+              "*p": 4
+            }
+          },
+          {
+            "title": "向后移动一个元素",
+            "text": "指针加一按元素大小前进。",
+            "line": 3,
+            "array": [
+              4,
+              7,
+              9
+            ],
+            "active": [
+              1
+            ],
+            "variables": {
+              "p": "&a[1]",
+              "*p": 7
+            }
+          },
+          {
+            "title": "修改指向的对象",
+            "text": "通过 *p 改写 a[1]。",
+            "line": 4,
+            "array": [
+              4,
+              12,
+              9
+            ],
+            "active": [
+              1
+            ],
+            "variables": {
+              "p": "&a[1]",
+              "*p": 12
+            }
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "预定义执行轨迹显示 p 从 a[0] 移向 a[1]，该元素从 7 变成 12。",
+      "fallback": "预定义执行轨迹显示 p 从 a[0] 移向 a[1]，该元素从 7 变成 12。",
+      "assets": []
+    },
+    {
+      "id": "b20",
+      "type": "steps",
+      "version": 1,
+      "props": {
+        "steps": [
+          {
+            "title": "读变量",
+            "text": "读取 p 得到地址。"
+          },
+          {
+            "title": "读对象",
+            "text": "读取 *p 得到该地址处 int 的值。"
+          },
+          {
+            "title": "检查边界",
+            "text": "指向最后一个元素之后的位置可以用于比较，不得解引用。"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "先区分地址和值，再判断指针是否指向有效元素。",
+      "fallback": "先区分地址和值，再判断指针是否指向有效元素。",
+      "assets": []
+    },
+    {
+      "id": "b21",
+      "type": "quiz",
+      "version": 1,
+      "props": {
+        "questions": [
+          {
+            "kind": "single",
+            "prompt": "执行 ++p 后，*p = 12 会改写哪个对象？",
+            "choices": [
+              "指针本身",
+              "a[1]",
+              "a[2]"
+            ],
+            "answer": "a[1]",
+            "hints": [
+              "p 最初指向首元素。"
+            ],
+            "explanation": "此时 p 指向第二个元素；解引用赋值会改写该对象。"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "执行 ++p 后，*p = 12 会改写哪个对象？ 此时 p 指向第二个元素；解引用赋值会改写该对象。",
+      "fallback": "执行 ++p 后，*p = 12 会改写哪个对象？ 此时 p 指向第二个元素；解引用赋值会改写该对象。",
+      "assets": []
+    }
+  ],
+  "assets": [
+    "cover-c-pointers"
+  ],
+  "metadata": {
+    "language": "zh-CN"
+  },
+  "references": [
+    {
+      "title": "ISO C11 委员会草案 N1570，6.5.6",
+      "url": "https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf"
+    }
+  ],
+  "releaseVersion": 0,
+  "createdAt": "",
+  "updatedAt": "",
+  "minRendererVersion": 1,
+  "exchangeAssets": [
+    {
+      "id": "cover-c-pointers",
+      "name": "c-pointers-cover.svg",
+      "mime": "image/svg+xml",
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MDAiIGhlaWdodD0iMjQwIiB2aWV3Qm94PSIwIDAgNjAwIDI0MCI+PHRpdGxlPuaMh+mSiCBwIOaMh+WQkeaVsOe7hOesrOS6jOS4quWFg+e0oCBhWzFdPC90aXRsZT48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iNjAwIiBoZWlnaHQ9IjI0MCIgZmlsbD0iI2VlZWRkYyIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSI4NiIgeT0iODMiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjI2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5wPC90ZXh0PjxyZWN0IHg9IjM4IiB5PSIxMDEiIHdpZHRoPSI5NiIgaGVpZ2h0PSI1MyIgZmlsbD0iI2Q3ZTZkYSIgc3Ryb2tlPSIjMjc3MDY0IiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSI4NSIgeT0iMTM1IiBmaWxsPSIjMjg0NjQyIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIxOSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+JmFtcDthWzFdPC90ZXh0Pjx0ZXh0IHg9IjI2MyIgeT0iOTgiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjIyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5hWzBdPC90ZXh0PjxyZWN0IHg9IjIxNSIgeT0iMTExIiB3aWR0aD0iOTYiIGhlaWdodD0iNTkiIGZpbGw9IiNmNWY0ZTgiIHN0cm9rZT0iIzlhODk1OSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iMjYzIiB5PSIxNTEiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjMyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj44PC90ZXh0Pjx0ZXh0IHg9IjM3MyIgeT0iOTgiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjIyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5hWzFdPC90ZXh0PjxyZWN0IHg9IjMyNSIgeT0iMTExIiB3aWR0aD0iOTYiIGhlaWdodD0iNTkiIGZpbGw9IiNmNmRmYjgiIHN0cm9rZT0iIzlhODk1OSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iMzczIiB5PSIxNTEiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjMyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4zPC90ZXh0Pjx0ZXh0IHg9IjQ4MyIgeT0iOTgiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjIyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5hWzJdPC90ZXh0PjxyZWN0IHg9IjQzNSIgeT0iMTExIiB3aWR0aD0iOTYiIGhlaWdodD0iNTkiIGZpbGw9IiNmNWY0ZTgiIHN0cm9rZT0iIzlhODk1OSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iNDgzIiB5PSIxNTEiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjMyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj42PC90ZXh0PjxsaW5lIHgxPSIxMzYiIHkxPSIxMjciIHgyPSIxNjYiIHkyPSIxMjciIHN0cm9rZT0iIzI3NzA2NCIgc3Ryb2tlLXdpZHRoPSI0Ii8+PGxpbmUgeDE9IjE2NiIgeTE9IjEyNyIgeDI9IjE2NiIgeTI9IjE5MyIgc3Ryb2tlPSIjMjc3MDY0IiBzdHJva2Utd2lkdGg9IjQiLz48bGluZSB4MT0iMTY2IiB5MT0iMTkzIiB4Mj0iMzcyIiB5Mj0iMTkzIiBzdHJva2U9IiMyNzcwNjQiIHN0cm9rZS13aWR0aD0iNCIvPjxsaW5lIHgxPSIzNzIiIHkxPSIxOTMiIHgyPSIzNzIiIHkyPSIxNzEiIHN0cm9rZT0iIzI3NzA2NCIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBvbHlnb24gcG9pbnRzPSIzNzIuMDAsMTcxLjAwIDM2Ni4wMCwxODQuMDAgMzc4LjAwLDE4NC4wMCIgZmlsbD0iIzI3NzA2NCIvPjwvc3ZnPg=="
+    }
+  ]
+}

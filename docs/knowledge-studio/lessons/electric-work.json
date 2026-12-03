@@ -1,0 +1,251 @@
+{
+  "protocolVersion": 1,
+  "id": "electric-work",
+  "title": "电场力如何做功",
+  "summary": "在匀强电场中区分电场、力与位移，并计算功的符号。",
+  "cover": "asset:cover-electric-work",
+  "author": "",
+  "category": "物理",
+  "tags": [
+    "物理"
+  ],
+  "collection": "知识工坊实验课",
+  "blocks": [
+    {
+      "id": "b23",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 模型和假设\n忽略边缘场、辐射和试探电荷对外场的影响。外界沿水平轨道缓慢移动试探电荷；时间控件仅表示路径进度。图中平行箭头给出向右的电场方向，短箭头表示电场力。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 模型和假设\n忽略边缘场、辐射和试探电荷对外场的影响。外界沿水平轨道缓慢移动试探电荷；时间控件仅表示路径进度。图中平行箭头给出向右的电场方向，短箭头表示电场力。",
+      "fallback": "## 模型和假设\n忽略边缘场、辐射和试探电荷对外场的影响。外界沿水平轨道缓慢移动试探电荷；时间控件仅表示路径进度。图中平行箭头给出向右的电场方向，短箭头表示电场力。",
+      "assets": []
+    },
+    {
+      "id": "b24",
+      "type": "math",
+      "version": 1,
+      "props": {
+        "source": "\\vec F=q\\vec E,\\qquad W_{A\\to B}=q\\vec E\\cdot(\\vec r_B-\\vec r_A)=qE(x_B-x_A)"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "匀强电场中，电场力所做的功为 qEΔx。",
+      "fallback": "匀强电场中，电场力所做的功为 qEΔx。",
+      "assets": []
+    },
+    {
+      "id": "b22",
+      "type": "interactive",
+      "version": 1,
+      "props": {
+        "domain": [
+          -1,
+          6,
+          -2,
+          2
+        ],
+        "controls": [
+          {
+            "key": "E",
+            "label": "向右电场强度 (N/C)",
+            "kind": "range",
+            "min": 0,
+            "max": 5,
+            "step": 0.5,
+            "value": 2
+          },
+          {
+            "key": "q",
+            "label": "电荷量 (μC)",
+            "kind": "range",
+            "min": -3,
+            "max": 3,
+            "step": 0.5,
+            "value": 1
+          },
+          {
+            "key": "d",
+            "label": "终点横坐标 (m)",
+            "kind": "range",
+            "min": 0,
+            "max": 5,
+            "step": 0.1,
+            "value": 3
+          },
+          {
+            "key": "t",
+            "label": "轨迹进度",
+            "kind": "range",
+            "min": 0,
+            "max": 1,
+            "step": 0.02,
+            "value": 1
+          }
+        ],
+        "derived": {
+          "pos": "d*t",
+          "force": "q*E",
+          "work": "force*pos"
+        },
+        "marks": [
+          {
+            "kind": "arrow",
+            "x": 0,
+            "y": -1.25,
+            "x2": 5,
+            "y2": -1.25,
+            "color": "#4c7087",
+            "when": "E>0"
+          },
+          {
+            "kind": "arrow",
+            "x": 0,
+            "y": -0.65,
+            "x2": 5,
+            "y2": -0.65,
+            "color": "#4c7087",
+            "when": "E>0"
+          },
+          {
+            "kind": "arrow",
+            "x": 0,
+            "y": 0.65,
+            "x2": 5,
+            "y2": 0.65,
+            "color": "#4c7087",
+            "when": "E>0"
+          },
+          {
+            "kind": "arrow",
+            "x": 0,
+            "y": 1.25,
+            "x2": 5,
+            "y2": 1.25,
+            "color": "#4c7087",
+            "when": "E>0"
+          },
+          {
+            "kind": "line",
+            "x": 0,
+            "y": 0,
+            "x2": "pos",
+            "y2": 0,
+            "color": "#b3692f"
+          },
+          {
+            "kind": "circle",
+            "x": "pos",
+            "y": 0,
+            "r": 0.13,
+            "dragX": "d",
+            "color": "#a64d34"
+          },
+          {
+            "kind": "arrow",
+            "x": "pos",
+            "y": 0,
+            "x2": "pos+force/7",
+            "y2": 0,
+            "color": "#ae4939",
+            "when": "force!=0"
+          }
+        ],
+        "outputs": [
+          {
+            "label": "力的方向",
+            "expr": "force>0?'向右':force<0?'向左':'零'"
+          },
+          {
+            "label": "电场力 (μN)",
+            "expr": "force"
+          },
+          {
+            "label": "已做功 (μJ)",
+            "expr": "work"
+          }
+        ],
+        "clock": {
+          "key": "t",
+          "min": 0,
+          "max": 1,
+          "step": 0.02,
+          "ms": 100
+        }
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "初始条件下，电荷 1 μC 在 2 N/C 向右匀强电场中移动 3 m，电场做功 6 μJ。",
+      "fallback": "初始条件下，电荷 1 μC 在 2 N/C 向右匀强电场中移动 3 m，电场做功 6 μJ。",
+      "assets": []
+    },
+    {
+      "id": "b25",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 改变电荷符号\n先把终点移到 4 m，再将电荷改为负值。外界仍向右移动它，电场力转向左，功随即变负。固定起点、终点和电场时，静电力的功与所走路径无关。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 改变电荷符号\n先把终点移到 4 m，再将电荷改为负值。外界仍向右移动它，电场力转向左，功随即变负。固定起点、终点和电场时，静电力的功与所走路径无关。",
+      "fallback": "## 改变电荷符号\n先把终点移到 4 m，再将电荷改为负值。外界仍向右移动它，电场力转向左，功随即变负。固定起点、终点和电场时，静电力的功与所走路径无关。",
+      "assets": []
+    },
+    {
+      "id": "b26",
+      "type": "quiz",
+      "version": 1,
+      "props": {
+        "questions": [
+          {
+            "kind": "single",
+            "prompt": "q=−2 μC、E=3 N/C、向右移动 2 m，电场做多少功？",
+            "choices": [
+              "12 μJ",
+              "−12 μJ",
+              "−6 μJ"
+            ],
+            "answer": "−12 μJ",
+            "hints": [
+              "乘以沿电场方向的位移。"
+            ],
+            "explanation": "(−2)×3×2=−12，μC·N/C·m=μJ。"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "q=−2 μC、E=3 N/C、向右移动 2 m，电场做多少功？ (−2)×3×2=−12，μC·N/C·m=μJ。",
+      "fallback": "q=−2 μC、E=3 N/C、向右移动 2 m，电场做多少功？ (−2)×3×2=−12，μC·N/C·m=μJ。",
+      "assets": []
+    }
+  ],
+  "assets": [
+    "cover-electric-work"
+  ],
+  "metadata": {
+    "language": "zh-CN"
+  },
+  "references": [
+    {
+      "title": "OpenStax University Physics 2 · Electric Potential Energy",
+      "url": "https://openstax.org/books/university-physics-volume-2/pages/7-1-electric-potential-energy"
+    }
+  ],
+  "releaseVersion": 0,
+  "createdAt": "",
+  "updatedAt": "",
+  "minRendererVersion": 1,
+  "exchangeAssets": [
+    {
+      "id": "cover-electric-work",
+      "name": "electric-work-cover.svg",
+      "mime": "image/svg+xml",
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MDAiIGhlaWdodD0iMjQwIiB2aWV3Qm94PSIwIDAgNjAwIDI0MCI+PHRpdGxlPuato+ivleaOoueUteiNt+WcqOWMgOW8uueUteWcuuS4reWPl+WIsOWQkeWPs+eahOeUteWcuuWKmzwvdGl0bGU+PHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjYwMCIgaGVpZ2h0PSIyNDAiIGZpbGw9IiNlNmVlZTEiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PGxpbmUgeDE9IjQ3IiB5MT0iNDkiIHgyPSI1NDYiIHkyPSI0OSIgc3Ryb2tlPSIjOTViM2FhIiBzdHJva2Utd2lkdGg9IjQiLz48cG9seWdvbiBwb2ludHM9IjU0Ni4wMCw0OS4wMCA1MzMuMDAsNDMuMDAgNTMzLjAwLDU1LjAwIiBmaWxsPSIjOTViM2FhIi8+PGxpbmUgeDE9IjQ3IiB5MT0iMTE4IiB4Mj0iNTQ2IiB5Mj0iMTE4IiBzdHJva2U9IiM5NWIzYWEiIHN0cm9rZS13aWR0aD0iNCIvPjxwb2x5Z29uIHBvaW50cz0iNTQ2LjAwLDExOC4wMCA1MzMuMDAsMTEyLjAwIDUzMy4wMCwxMjQuMDAiIGZpbGw9IiM5NWIzYWEiLz48bGluZSB4MT0iNDciIHkxPSIxODciIHgyPSI1NDYiIHkyPSIxODciIHN0cm9rZT0iIzk1YjNhYSIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBvbHlnb24gcG9pbnRzPSI1NDYuMDAsMTg3LjAwIDUzMy4wMCwxODEuMDAgNTMzLjAwLDE5My4wMCIgZmlsbD0iIzk1YjNhYSIvPjxjaXJjbGUgY3g9IjIwMyIgY3k9IjExOCIgcj0iMjYiIGZpbGw9IiMyNzcwNjQiLz48dGV4dCB4PSIyMDMiIHk9IjEyNyIgZmlsbD0iI2ZmZmZmZiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjkiIHRleHQtYW5jaG9yPSJtaWRkbGUiPis8L3RleHQ+PGxpbmUgeDE9IjIzOSIgeTE9IjEyMCIgeDI9IjM4NCIgeTI9IjEyMCIgc3Ryb2tlPSIjYWI1MzI5IiBzdHJva2Utd2lkdGg9IjQiLz48cG9seWdvbiBwb2ludHM9IjM4NC4wMCwxMjAuMDAgMzcxLjAwLDExNC4wMCAzNzEuMDAsMTI2LjAwIiBmaWxsPSIjYWI1MzI5Ii8+PHRleHQgeD0iMzE2IiB5PSI5NyIgZmlsbD0iI2FiNTMyOSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjQiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkYgPSBxRTwvdGV4dD48dGV4dCB4PSI0ODgiIHk9IjM1IiBmaWxsPSIjMjg0NjQyIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIyMiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+RTwvdGV4dD48L3N2Zz4="
+    }
+  ]
+}

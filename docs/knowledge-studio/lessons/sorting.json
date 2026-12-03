@@ -1,0 +1,603 @@
+{
+  "protocolVersion": 1,
+  "id": "sorting",
+  "title": "算法如何完成排序",
+  "summary": "在相同输入上比较冒泡排序与选择排序的比较和交换。",
+  "cover": "asset:cover-sorting",
+  "author": "",
+  "category": "程序设计",
+  "tags": [
+    "程序设计"
+  ],
+  "collection": "知识工坊实验课",
+  "blocks": [
+    {
+      "id": "b35",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 把一次交换拆开\n原始序列为 4、1、3、2。柱高表示数值，活动下标指明当前比较的元素。切换标签，逐步或连续播放两种算法。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 把一次交换拆开\n原始序列为 4、1、3、2。柱高表示数值，活动下标指明当前比较的元素。切换标签，逐步或连续播放两种算法。",
+      "fallback": "## 把一次交换拆开\n原始序列为 4、1、3、2。柱高表示数值，活动下标指明当前比较的元素。切换标签，逐步或连续播放两种算法。",
+      "assets": []
+    },
+    {
+      "id": "b36",
+      "type": "chart",
+      "version": 1,
+      "props": {
+        "kind": "bar",
+        "labels": [
+          "0",
+          "1",
+          "2",
+          "3"
+        ],
+        "series": [
+          {
+            "name": "初始数组",
+            "values": [
+              4,
+              1,
+              3,
+              2
+            ]
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "四根柱的高度依次为 4、1、3、2。",
+      "fallback": "四根柱的高度依次为 4、1、3、2。",
+      "assets": []
+    },
+    {
+      "id": "b37",
+      "type": "tabs",
+      "version": 1,
+      "props": {
+        "items": [
+          {
+            "title": "冒泡排序",
+            "blocks": [
+              {
+                "id": "b33",
+                "type": "animation",
+                "version": 1,
+                "props": {
+                  "steps": [
+                    {
+                      "title": "初始数组",
+                      "text": "按从小到大的顺序排序。",
+                      "bars": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "active": []
+                    },
+                    {
+                      "title": "比较相邻元素",
+                      "text": "比较 4 和 1。",
+                      "bars": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        0,
+                        1
+                      ]
+                    },
+                    {
+                      "title": "交换",
+                      "text": "较大元素移到位置 1。",
+                      "bars": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        0,
+                        1
+                      ]
+                    },
+                    {
+                      "title": "比较相邻元素",
+                      "text": "比较 4 和 3。",
+                      "bars": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "title": "交换",
+                      "text": "较大元素移到位置 2。",
+                      "bars": [
+                        1,
+                        3,
+                        4,
+                        2
+                      ],
+                      "array": [
+                        1,
+                        3,
+                        4,
+                        2
+                      ],
+                      "active": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "title": "比较相邻元素",
+                      "text": "比较 4 和 2。",
+                      "bars": [
+                        1,
+                        3,
+                        4,
+                        2
+                      ],
+                      "array": [
+                        1,
+                        3,
+                        4,
+                        2
+                      ],
+                      "active": [
+                        2,
+                        3
+                      ]
+                    },
+                    {
+                      "title": "交换",
+                      "text": "较大元素移到位置 3。",
+                      "bars": [
+                        1,
+                        3,
+                        2,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        3,
+                        2,
+                        4
+                      ],
+                      "active": [
+                        2,
+                        3
+                      ]
+                    },
+                    {
+                      "title": "比较相邻元素",
+                      "text": "比较 1 和 3。",
+                      "bars": [
+                        1,
+                        3,
+                        2,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        3,
+                        2,
+                        4
+                      ],
+                      "active": [
+                        0,
+                        1
+                      ]
+                    },
+                    {
+                      "title": "比较相邻元素",
+                      "text": "比较 3 和 2。",
+                      "bars": [
+                        1,
+                        3,
+                        2,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        3,
+                        2,
+                        4
+                      ],
+                      "active": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "title": "交换",
+                      "text": "较大元素移到位置 2。",
+                      "bars": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "active": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "title": "比较相邻元素",
+                      "text": "比较 1 和 2。",
+                      "bars": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "active": [
+                        0,
+                        1
+                      ]
+                    },
+                    {
+                      "title": "完成",
+                      "text": "得到有序数组。",
+                      "bars": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "active": []
+                    }
+                  ]
+                },
+                "layout": {},
+                "theme": {},
+                "alt": "冒泡排序按相邻比较与交换把 [4,1,3,2] 排成 [1,2,3,4]。",
+                "fallback": "冒泡排序按相邻比较与交换把 [4,1,3,2] 排成 [1,2,3,4]。",
+                "assets": []
+              }
+            ]
+          },
+          {
+            "title": "选择排序",
+            "blocks": [
+              {
+                "id": "b34",
+                "type": "animation",
+                "version": 1,
+                "props": {
+                  "steps": [
+                    {
+                      "title": "初始数组",
+                      "text": "按从小到大的顺序排序。",
+                      "bars": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "active": []
+                    },
+                    {
+                      "title": "寻找后缀最小值",
+                      "text": "比较候选 4 与 1。",
+                      "bars": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        0,
+                        1
+                      ]
+                    },
+                    {
+                      "title": "寻找后缀最小值",
+                      "text": "比较候选 1 与 3。",
+                      "bars": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "title": "寻找后缀最小值",
+                      "text": "比较候选 1 与 2。",
+                      "bars": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        4,
+                        1,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        1,
+                        3
+                      ]
+                    },
+                    {
+                      "title": "放置最小值",
+                      "text": "位置 0 已确定。",
+                      "bars": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        0,
+                        1
+                      ]
+                    },
+                    {
+                      "title": "寻找后缀最小值",
+                      "text": "比较候选 4 与 3。",
+                      "bars": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "title": "寻找后缀最小值",
+                      "text": "比较候选 3 与 2。",
+                      "bars": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "array": [
+                        1,
+                        4,
+                        3,
+                        2
+                      ],
+                      "active": [
+                        2,
+                        3
+                      ]
+                    },
+                    {
+                      "title": "放置最小值",
+                      "text": "位置 1 已确定。",
+                      "bars": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "active": [
+                        1,
+                        3
+                      ]
+                    },
+                    {
+                      "title": "寻找后缀最小值",
+                      "text": "比较候选 3 与 4。",
+                      "bars": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "active": [
+                        2,
+                        3
+                      ]
+                    },
+                    {
+                      "title": "完成",
+                      "text": "得到有序数组。",
+                      "bars": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "array": [
+                        1,
+                        2,
+                        3,
+                        4
+                      ],
+                      "active": []
+                    }
+                  ]
+                },
+                "layout": {},
+                "theme": {},
+                "alt": "选择排序在每轮寻找后缀最小值并填入当前位置。",
+                "fallback": "选择排序在每轮寻找后缀最小值并填入当前位置。",
+                "assets": []
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "两种排序共享输入，最终均为 1、2、3、4。",
+      "fallback": "两种排序共享输入，最终均为 1、2、3、4。",
+      "assets": []
+    },
+    {
+      "id": "b38",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 解释观察\n冒泡排序从左到右比较相邻项，一轮后最大未定元素到达右端。选择排序先确定未排序区最小值的位置，一轮最多交换一次。两者在本示例中都做六次比较。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 解释观察\n冒泡排序从左到右比较相邻项，一轮后最大未定元素到达右端。选择排序先确定未排序区最小值的位置，一轮最多交换一次。两者在本示例中都做六次比较。",
+      "fallback": "## 解释观察\n冒泡排序从左到右比较相邻项，一轮后最大未定元素到达右端。选择排序先确定未排序区最小值的位置，一轮最多交换一次。两者在本示例中都做六次比较。",
+      "assets": []
+    },
+    {
+      "id": "b39",
+      "type": "quiz",
+      "version": 1,
+      "props": {
+        "questions": [
+          {
+            "kind": "single",
+            "prompt": "这里的选择排序完成第一轮后，哪个位置已确定？",
+            "choices": [
+              "最左端",
+              "最右端",
+              "中间两个"
+            ],
+            "answer": "最左端",
+            "hints": [
+              "第一轮挑选未排序区最小值。"
+            ],
+            "explanation": "最小值 1 被放在下标 0。"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "这里的选择排序完成第一轮后，哪个位置已确定？ 最小值 1 被放在下标 0。",
+      "fallback": "这里的选择排序完成第一轮后，哪个位置已确定？ 最小值 1 被放在下标 0。",
+      "assets": []
+    }
+  ],
+  "assets": [
+    "cover-sorting"
+  ],
+  "metadata": {
+    "language": "zh-CN"
+  },
+  "references": [
+    {
+      "title": "Princeton Algorithms · Elementary Sorts",
+      "url": "https://algs4.cs.princeton.edu/21elementary/"
+    }
+  ],
+  "releaseVersion": 0,
+  "createdAt": "",
+  "updatedAt": "",
+  "minRendererVersion": 1,
+  "exchangeAssets": [
+    {
+      "id": "cover-sorting",
+      "name": "sorting-cover.svg",
+      "mime": "image/svg+xml",
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MDAiIGhlaWdodD0iMjQwIiB2aWV3Qm94PSIwIDAgNjAwIDI0MCI+PHRpdGxlPuWQjOS4gOe7hOaVsOaNruWcqOaOkuW6j+WJjeWQjueahOafseW9ouihqOekujwvdGl0bGU+PHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjYwMCIgaGVpZ2h0PSIyNDAiIGZpbGw9IiNmMGVhZGIiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iNDQiIHk9IjUyIiB3aWR0aD0iMjciIGhlaWdodD0iMTI4IiBmaWxsPSIjYjc3NTQ4IiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMiIvPjx0ZXh0IHg9IjU3IiB5PSIyMDciIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE3IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj40PC90ZXh0PjxyZWN0IHg9IjgzIiB5PSIxNDgiIHdpZHRoPSIyNyIgaGVpZ2h0PSIzMiIgZmlsbD0iIzI3NzA2NCIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSI5NiIgeT0iMjA3IiBmaWxsPSIjMjg0NjQyIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNyIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MTwvdGV4dD48cmVjdCB4PSIxMjIiIHk9Ijg0IiB3aWR0aD0iMjciIGhlaWdodD0iOTYiIGZpbGw9IiMyNzcwNjQiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iMTM1IiB5PSIyMDciIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE3IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4zPC90ZXh0PjxyZWN0IHg9IjE2MSIgeT0iMTE2IiB3aWR0aD0iMjciIGhlaWdodD0iNjQiIGZpbGw9IiNiNzc1NDgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iMTc0IiB5PSIyMDciIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE3IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4yPC90ZXh0PjxsaW5lIHgxPSIzNiIgeTE9IjE4MSIgeDI9IjE5NSIgeTI9IjE4MSIgc3Ryb2tlPSIjMjg0NjQyIiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSIzODEiIHk9IjE0OCIgd2lkdGg9IjI3IiBoZWlnaHQ9IjMyIiBmaWxsPSIjMjc3MDY0IiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMiIvPjx0ZXh0IHg9IjM5NCIgeT0iMjA3IiBmaWxsPSIjMjg0NjQyIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNyIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MTwvdGV4dD48cmVjdCB4PSI0MjAiIHk9IjExNiIgd2lkdGg9IjI3IiBoZWlnaHQ9IjY0IiBmaWxsPSIjYjc3NTQ4IiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMiIvPjx0ZXh0IHg9IjQzMyIgeT0iMjA3IiBmaWxsPSIjMjg0NjQyIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNyIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MjwvdGV4dD48cmVjdCB4PSI0NTkiIHk9Ijg0IiB3aWR0aD0iMjciIGhlaWdodD0iOTYiIGZpbGw9IiMyNzcwNjQiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iNDcyIiB5PSIyMDciIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE3IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4zPC90ZXh0PjxyZWN0IHg9IjQ5OCIgeT0iNTIiIHdpZHRoPSIyNyIgaGVpZ2h0PSIxMjgiIGZpbGw9IiNiNzc1NDgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iNTExIiB5PSIyMDciIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE3IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj40PC90ZXh0PjxsaW5lIHgxPSIzNzMiIHkxPSIxODEiIHgyPSI1MzIiIHkyPSIxODEiIHN0cm9rZT0iIzI4NDY0MiIgc3Ryb2tlLXdpZHRoPSIyIi8+PGxpbmUgeDE9IjIyMCIgeTE9IjExOSIgeDI9IjM0NyIgeTI9IjExOSIgc3Ryb2tlPSIjMjg0NjQyIiBzdHJva2Utd2lkdGg9IjQiLz48cG9seWdvbiBwb2ludHM9IjM0Ny4wMCwxMTkuMDAgMzM0LjAwLDExMy4wMCAzMzQuMDAsMTI1LjAwIiBmaWxsPSIjMjg0NjQyIi8+PC9zdmc+"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'self'; form-action 'none'"
+    />
+    <title>知识工坊 · 班级工具站</title>
+    <link rel="stylesheet" href="./studio.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">跳至正文</a>
+    <header>
+      <a class="brand" href="./" aria-label="知识工坊首页"
+        ><span aria-hidden="true">▤</span> 知识工坊</a
+      >
+      <nav aria-label="知识工坊">
+        <a href="#square">知识广场</a
+        ><a href="#studio" hidden id="studioLink">创作工作台</a
+        ><a href="#admin" hidden id="adminLink">内容管理</a>
+      </nav>
+      <a class="back" href="/#tab=workbench">班级工作台 ↗</a>
+    </header>
+    <main id="main" tabindex="-1"><p role="status">正在打开知识工坊…</p></main>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

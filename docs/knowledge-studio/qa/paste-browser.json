@@ -1,0 +1,74 @@
+{
+  "checkedAt": "2026-12-02T16:29:37.101142+00:00",
+  "browser": "158.0.4370.45",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "backend": "loopback Flask with temporary SQLite and separate synthetic class identities",
+  "creatorViewport": "1360×844 light",
+  "memberViewport": "390×844 dark (simulated viewport)",
+  "input": {
+    "format": "Markdown text with KMD fences",
+    "utf8Bytes": 1142,
+    "sha256": "e229b2ede8f30c7ab9b3346a73d82c334c927fdc4c86a2141a88bf0c2697f489",
+    "browserEvent": {
+      "events": 1,
+      "isTrusted": true,
+      "types": [
+        "text/plain"
+      ],
+      "files": 0,
+      "inputType": "insertFromPaste"
+    }
+  },
+  "article": {
+    "title": "匀速运动：从时间读出路程",
+    "draftRevision": 1,
+    "scope": "class",
+    "publishedVersion": 1,
+    "serverBlockTypes": [
+      "markdown",
+      "svg",
+      "math",
+      "chart",
+      "function",
+      "quiz"
+    ],
+    "memberBeforePublicationHttpStatus": 404,
+    "unauthenticatedHttpStatus": 404
+  },
+  "member": {
+    "svgDecoded": true,
+    "katexVisible": true,
+    "chartValues": [
+      2,
+      4,
+      6
+    ],
+    "speed": [
+      2,
+      3
+    ],
+    "distanceAtThreeSeconds": [
+      6,
+      9
+    ],
+    "curveChanged": true,
+    "correctQuizAnswer": "9 米"
+  },
+  "repair": {
+    "browserEvent": {
+      "events": 1,
+      "isTrusted": true,
+      "types": [
+        "text/plain"
+      ],
+      "files": 0,
+      "inputType": "insertFromPaste"
+    },
+    "field": "chart",
+    "reportedLine": 14,
+    "originalTextPreserved": true,
+    "singleCharacterCorrection": true,
+    "savedBlockCount": 6
+  },
+  "pageErrors": []
+}

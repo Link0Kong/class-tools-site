@@ -1,0 +1,408 @@
+{
+  "protocolVersion": 1,
+  "id": "database",
+  "title": "藏在班级工具站背后的数据库",
+  "summary": "用虚构书目追踪查询的来回路径，比较过滤与连接。",
+  "cover": "asset:cover-database",
+  "author": "",
+  "category": "计算机",
+  "tags": [
+    "计算机"
+  ],
+  "collection": "知识工坊实验课",
+  "blocks": [
+    {
+      "id": "b3",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 从一次点击开始\n你在手机上选择“天文”，浏览器把这一选择交给业务接口。服务端先判断你能访问哪些记录，再用查询条件筛选数据。下图把输入、验证与存储分开。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 从一次点击开始\n你在手机上选择“天文”，浏览器把这一选择交给业务接口。服务端先判断你能访问哪些记录，再用查询条件筛选数据。下图把输入、验证与存储分开。",
+      "fallback": "## 从一次点击开始\n你在手机上选择“天文”，浏览器把这一选择交给业务接口。服务端先判断你能访问哪些记录，再用查询条件筛选数据。下图把输入、验证与存储分开。",
+      "assets": []
+    },
+    {
+      "id": "b4",
+      "type": "svg",
+      "version": 1,
+      "props": {
+        "source": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 435 88\"><rect x=\"9\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"68\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">客户端</text><path d=\"M127 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"154\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"213\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">业务接口</text><path d=\"M272 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"299\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"358\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">PostgreSQL</text></svg>"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "客户端经业务接口访问数据库。数据库连接留在服务器。",
+      "fallback": "客户端经业务接口访问数据库。数据库连接留在服务器。",
+      "assets": []
+    },
+    {
+      "id": "b5",
+      "type": "mermaid",
+      "version": 1,
+      "props": {
+        "source": "flowchart TD\n  A[网页与移动客户端] --> B[请求验证]\n  B --> C[业务查询]\n  C --> D[(数据表)]\n  C --> E[返回允许的字段]"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "前端提交查询，后端核验权限再访问数据表。",
+      "fallback": "前端提交查询，后端核验权限再访问数据表。",
+      "assets": []
+    },
+    {
+      "id": "b6",
+      "type": "interactive",
+      "version": 1,
+      "props": {
+        "controls": [
+          {
+            "key": "t",
+            "label": "传输进度",
+            "kind": "range",
+            "min": 0,
+            "max": 1,
+            "step": 0.02,
+            "value": 0
+          }
+        ],
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 435 88\"><rect x=\"9\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"68\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">请求参数</text><path d=\"M127 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"154\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"213\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">受权查询</text><path d=\"M272 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"299\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"358\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">结果行</text><circle id=\"packet\" cx=\"25\" cy=\"76\" r=\"6\" fill=\"#be5a25\"/></svg>",
+        "bindings": [
+          {
+            "id": "packet",
+            "attribute": "cx",
+            "expr": "25+379*t"
+          }
+        ],
+        "clock": {
+          "key": "t",
+          "max": 1,
+          "step": 0.02,
+          "ms": 90
+        }
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "圆点从发起端移向接收端。滑动进度或播放可查看传输方向。",
+      "fallback": "圆点从发起端移向接收端。滑动进度或播放可查看传输方向。",
+      "assets": []
+    },
+    {
+      "id": "b7",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 借阅记录\n以下四条书目为课堂构造的数据。每一行是一条记录，每一列只描述一种属性。改变下方阈值，相当于更换 WHERE 的参数；这次实验只读取文章内的数据。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 借阅记录\n以下四条书目为课堂构造的数据。每一行是一条记录，每一列只描述一种属性。改变下方阈值，相当于更换 WHERE 的参数；这次实验只读取文章内的数据。",
+      "fallback": "## 借阅记录\n以下四条书目为课堂构造的数据。每一行是一条记录，每一列只描述一种属性。改变下方阈值，相当于更换 WHERE 的参数；这次实验只读取文章内的数据。",
+      "assets": []
+    },
+    {
+      "id": "b8",
+      "type": "data-table",
+      "version": 1,
+      "props": {
+        "columns": [
+          "记录",
+          "主题",
+          "借阅次数"
+        ],
+        "rows": [
+          [
+            "K01",
+            "天文",
+            4
+          ],
+          [
+            "K02",
+            "物理",
+            2
+          ],
+          [
+            "K03",
+            "天文",
+            1
+          ],
+          [
+            "K04",
+            "物理",
+            5
+          ]
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "四条虚构借阅记录，次数分别为 4、2、1、5。",
+      "fallback": "四条虚构借阅记录，次数分别为 4、2、1、5。",
+      "assets": []
+    },
+    {
+      "id": "b9",
+      "type": "code",
+      "version": 1,
+      "props": {
+        "language": "sql",
+        "source": "SELECT book_id, topic, loans\nFROM sample_books\nWHERE loans >= :minimum\nORDER BY book_id;"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "参数 minimum 控制返回记录的最低次数。",
+      "fallback": "参数 minimum 控制返回记录的最低次数。",
+      "assets": []
+    },
+    {
+      "id": "b1",
+      "type": "interactive",
+      "version": 1,
+      "props": {
+        "controls": [
+          {
+            "key": "n",
+            "label": "最低借阅次数",
+            "kind": "range",
+            "min": 0,
+            "max": 6,
+            "step": 1,
+            "value": 2
+          }
+        ],
+        "table": {
+          "columns": [
+            "记录",
+            "主题",
+            "借阅次数"
+          ],
+          "rows": [
+            [
+              "K01",
+              "天文",
+              4
+            ],
+            [
+              "K02",
+              "物理",
+              2
+            ],
+            [
+              "K03",
+              "天文",
+              1
+            ],
+            [
+              "K04",
+              "物理",
+              5
+            ]
+          ],
+          "filter": "c2 >= n"
+        },
+        "chart": {
+          "kind": "bar",
+          "series": [
+            {
+              "name": "符合条件的记录数",
+              "values": []
+            }
+          ],
+          "aggregate": {
+            "groupColumn": 1,
+            "operation": "count"
+          }
+        },
+        "outputs": [
+          {
+            "label": "SQL 条件",
+            "expr": "'WHERE loans >= ' + n"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "最低次数为 2 时留下 K01、K02 和 K04，天文 1 条、物理 2 条。",
+      "fallback": "最低次数为 2 时留下 K01、K02 和 K04，天文 1 条、物理 2 条。",
+      "assets": []
+    },
+    {
+      "id": "b10",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 从查询走向连接\n主题的名称只需在主题表存储一次。连接时按主题编号相等配对；不能用展示顺序推定关系。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 从查询走向连接\n主题的名称只需在主题表存储一次。连接时按主题编号相等配对；不能用展示顺序推定关系。",
+      "fallback": "## 从查询走向连接\n主题的名称只需在主题表存储一次。连接时按主题编号相等配对；不能用展示顺序推定关系。",
+      "assets": []
+    },
+    {
+      "id": "joined-dataset",
+      "type": "interactive",
+      "version": 1,
+      "props": {
+        "controls": [
+          {
+            "kind": "select",
+            "key": "topic",
+            "label": "查看关联主题",
+            "value": "全部",
+            "options": [
+              "全部",
+              "天文",
+              "物理"
+            ]
+          }
+        ],
+        "table": {
+          "columns": [
+            "记录",
+            "主题编号",
+            "借阅次数"
+          ],
+          "rows": [
+            [
+              "K01",
+              "S1",
+              4
+            ],
+            [
+              "K02",
+              "S2",
+              2
+            ],
+            [
+              "K03",
+              "S1",
+              1
+            ],
+            [
+              "K04",
+              "S2",
+              5
+            ]
+          ],
+          "join": {
+            "columns": [
+              "编号",
+              "主题名称"
+            ],
+            "rows": [
+              [
+                "S1",
+                "天文"
+              ],
+              [
+                "S2",
+                "物理"
+              ]
+            ],
+            "leftColumn": 1,
+            "rightColumn": 0
+          },
+          "filter": "topic=='全部'||c3==topic"
+        }
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "按主题编号连接两张虚构表，可选择主题观察匹配行。",
+      "fallback": "四条书目按 S1、S2 匹配主题名称。选择天文时显示 K01、K03。",
+      "assets": []
+    },
+    {
+      "id": "b2",
+      "type": "steps",
+      "version": 1,
+      "props": {
+        "steps": [
+          {
+            "title": "读左表",
+            "text": "书目 K01 的主题编号为 S1。",
+            "array": [
+              "K01",
+              "S1",
+              4
+            ]
+          },
+          {
+            "title": "匹配右表",
+            "text": "主题表以主题编号为主键。S1 对应天文，S2 对应物理。",
+            "array": [
+              "S1",
+              "天文"
+            ]
+          },
+          {
+            "title": "产生连接行",
+            "text": "只配对编号相等的行。主题名称来自主题表。",
+            "array": [
+              "K01",
+              "S1",
+              "天文",
+              4
+            ]
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "按主题编号连接书目表与主题表。",
+      "fallback": "按主题编号连接书目表与主题表。",
+      "assets": []
+    },
+    {
+      "id": "b11",
+      "type": "quiz",
+      "version": 1,
+      "props": {
+        "questions": [
+          {
+            "kind": "single",
+            "prompt": "最低借阅次数从 2 提高到 4 后剩余几条？",
+            "choices": [
+              "1",
+              "2",
+              "3"
+            ],
+            "answer": "2",
+            "hints": [
+              "分别检查 4、2、1、5。"
+            ],
+            "explanation": "4 和 5 达到阈值，共两条。"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "最低借阅次数从 2 提高到 4 后剩余几条？ 4 和 5 达到阈值，共两条。",
+      "fallback": "最低借阅次数从 2 提高到 4 后剩余几条？ 4 和 5 达到阈值，共两条。",
+      "assets": []
+    }
+  ],
+  "assets": [
+    "cover-database"
+  ],
+  "metadata": {
+    "language": "zh-CN"
+  },
+  "references": [
+    {
+      "title": "PostgreSQL 教程 · 连接",
+      "url": "https://www.postgresql.org/docs/current/tutorial-join.html"
+    }
+  ],
+  "releaseVersion": 0,
+  "createdAt": "",
+  "updatedAt": "",
+  "minRendererVersion": 1,
+  "exchangeAssets": [
+    {
+      "id": "cover-database",
+      "name": "database-cover.svg",
+      "mime": "image/svg+xml",
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MDAiIGhlaWdodD0iMjQwIiB2aWV3Qm94PSIwIDAgNjAwIDI0MCI+PHRpdGxlPuS4pOS4quiZmuaehOaVsOaNruihqOmAmui/h+ebuOWQjOeahCBLMDIg6ZSu6L+e5o6lPC90aXRsZT48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iNjAwIiBoZWlnaHQ9IjI0MCIgZmlsbD0iI2RmZWRlZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjIiLz48cmVjdCB4PSI0NCIgeT0iMzQiIHdpZHRoPSIxOTUiIGhlaWdodD0iMTYzIiBmaWxsPSIjZjdmYmZhIiBzdHJva2U9IiM1ZDkzOTQiIHN0cm9rZS13aWR0aD0iMiIvPjxyZWN0IHg9IjQ2IiB5PSIzNyIgd2lkdGg9IjE5MSIgaGVpZ2h0PSI0OCIgZmlsbD0iI2MwZGVkYyIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSI5MCIgeT0iNjkiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjIzIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5JRDwvdGV4dD48bGluZSB4MT0iMTM2IiB5MT0iNjAiIHgyPSIyMTAiIHkyPSI2MCIgc3Ryb2tlPSIjN2VhMjlhIiBzdHJva2Utd2lkdGg9IjQiLz48cmVjdCB4PSI0NiIgeT0iODkiIHdpZHRoPSIxOTEiIGhlaWdodD0iNDgiIGZpbGw9IiNmNGY5ZjciIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iOTAiIHk9IjEyMSIgZmlsbD0iIzI4NDY0MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjMiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkswMTwvdGV4dD48bGluZSB4MT0iMTM2IiB5MT0iMTEyIiB4Mj0iMjEwIiB5Mj0iMTEyIiBzdHJva2U9IiM3ZWEyOWEiIHN0cm9rZS13aWR0aD0iNCIvPjxyZWN0IHg9IjQ2IiB5PSIxNDEiIHdpZHRoPSIxOTEiIGhlaWdodD0iNDgiIGZpbGw9IiNkOWViZTMiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iOTAiIHk9IjE3MyIgZmlsbD0iIzI4NDY0MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjMiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkswMjwvdGV4dD48bGluZSB4MT0iMTM2IiB5MT0iMTY0IiB4Mj0iMjEwIiB5Mj0iMTY0IiBzdHJva2U9IiM3ZWEyOWEiIHN0cm9rZS13aWR0aD0iNCIvPjxyZWN0IHg9IjM0NyIgeT0iMzQiIHdpZHRoPSIxOTUiIGhlaWdodD0iMTYzIiBmaWxsPSIjZjdmYmZhIiBzdHJva2U9IiM1ZDkzOTQiIHN0cm9rZS13aWR0aD0iMiIvPjxyZWN0IHg9IjM0OSIgeT0iMzciIHdpZHRoPSIxOTEiIGhlaWdodD0iNDgiIGZpbGw9IiNjMGRlZGMiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iMzkzIiB5PSI2OSIgZmlsbD0iIzI4NDY0MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjMiIHRleHQtYW5jaG9yPSJtaWRkbGUiPklEPC90ZXh0PjxsaW5lIHgxPSI0MzkiIHkxPSI2MCIgeDI9IjUxMyIgeTI9IjYwIiBzdHJva2U9IiM3ZWEyOWEiIHN0cm9rZS13aWR0aD0iNCIvPjxyZWN0IHg9IjM0OSIgeT0iODkiIHdpZHRoPSIxOTEiIGhlaWdodD0iNDgiIGZpbGw9IiNkOWViZTMiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iMzkzIiB5PSIxMjEiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjIzIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5LMDI8L3RleHQ+PGxpbmUgeDE9IjQzOSIgeTE9IjExMiIgeDI9IjUxMyIgeTI9IjExMiIgc3Ryb2tlPSIjN2VhMjlhIiBzdHJva2Utd2lkdGg9IjQiLz48cmVjdCB4PSIzNDkiIHk9IjE0MSIgd2lkdGg9IjE5MSIgaGVpZ2h0PSI0OCIgZmlsbD0iI2Y0ZjlmNyIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSIzOTMiIHk9IjE3MyIgZmlsbD0iIzI4NDY0MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjMiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkswMzwvdGV4dD48bGluZSB4MT0iNDM5IiB5MT0iMTY0IiB4Mj0iNTEzIiB5Mj0iMTY0IiBzdHJva2U9IiM3ZWEyOWEiIHN0cm9rZS13aWR0aD0iNCIvPjxsaW5lIHgxPSIyMzkiIHkxPSIxNjYiIHgyPSIyOTIiIHkyPSIxNjYiIHN0cm9rZT0iIzI3NzA2NCIgc3Ryb2tlLXdpZHRoPSI0Ii8+PGxpbmUgeDE9IjI5MiIgeTE9IjE2NiIgeDI9IjI5MiIgeTI9IjExMyIgc3Ryb2tlPSIjMjc3MDY0IiBzdHJva2Utd2lkdGg9IjQiLz48bGluZSB4MT0iMjkyIiB5MT0iMTEzIiB4Mj0iMzQ0IiB5Mj0iMTEzIiBzdHJva2U9IiMyNzcwNjQiIHN0cm9rZS13aWR0aD0iNCIvPjxwb2x5Z29uIHBvaW50cz0iMzQ0LjAwLDExMy4wMCAzMzEuMDAsMTA3LjAwIDMzMS4wMCwxMTkuMDAiIGZpbGw9IiMyNzcwNjQiLz48L3N2Zz4="
+    }
+  ]
+}

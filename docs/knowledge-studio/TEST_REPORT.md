@@ -1,0 +1,61 @@
+# 知识工坊验收记录
+
+本轮在 2026 年 12 月 2 日至 3 日的 Windows 工作区执行。文章、作者、读者、班级和模型响应均为教学或测试数据。网页测试使用真实 Edge 和真实服务路由，涉及主站登录的单项用例以虚构身份替代账号网关。本文只将实际观察到的行为记为通过。
+
+## 创作到撤回
+
+| 阶段 | 操作与结果 |
+| --- | --- |
+| 提示词和导入 | 管理员在界面选择主题并复制含当前注册表的创作提示词。六份 KMD JSON 均从文件选择器导入，校验器解析 38 个顶层块。导入数据与用户创作文稿走同一保存路径。Markdown、SVG、CSV、HTML、Mermaid、旧 JSON 和资源包另有协议回归。 |
+| 单次粘贴完整文章 | Edge 收到一次真实 Ctrl+V 文本粘贴事件，附带文件数为零。整篇 Markdown 中的正文、SVG、公式、图表、函数和测验均进入草稿并按班级发布。成员将速度从 2 改为 3，三秒路程从 6 变到 9，曲线同步变化。另一篇图表的错误定位到第 14 行，修正一个字符后六块均保存。[剪贴板回执](qa/paste-browser.json) |
+| 编辑、恢复、预览 | 在数据库文章中修改 SVG 的“教学客户端”和筛选初值；依次切换 KMD 源码、分栏、可视化编辑，检查改动仍在。切换 390px 深色视口，保存草稿取得真实修订。断网、额度不足、重复标签页、异步回执和恢复冲突分别另行测试。 |
+| 发布、阅读、分享 | 六篇文章均通过网页确认向当前班级发布。独立成员会话打开六篇，逐段渲染。二次函数滑块改变曲线，数据库测验给出正确反馈，收藏成功，班级分享链接不含公开分享凭据。 |
+| 更新、历史、撤回 | 改标题并仅保存草稿，成员仍看到旧标题；重新发布后成员看到新标题；作者回滚、成员重开后看到原题；管理员撤回后旧链接无法展示文章。公开分享撤权、私有图片及缓存另由服务和恢复测试覆盖。 |
+| 导出 | 对真实阅读页下载 Markdown、KMD、JSON、PNG 长图、PDF、离线 HTML。检查文档 ID、PNG/PDF 文件头与 PDF 页结构，并从本地文件打开离线版，断开 HTTP 后仍可改变函数参数。独立核心测试覆盖 SVG、CSV 和图表的授权下载。 |
+
+[文章流程数据](qa/web-journey.json) · [知识广场](qa/plaza.png) · [编辑器](qa/editor.png) · [手机深色视口的函数实验](qa/function-dark-mobile.png)
+
+## 设备、服务与特殊场景
+
+| 验收项目 | 实测与限制 |
+| --- | --- |
+| 注册器、表达式、布局与导出 | Edge 158，390px 浅色与 1280px 深色各验证全部正式类型与未知类型的降级。六篇文章逐篇无组件异常。两档各另验九种断网导出行为，外部请求数为零。[组件明细和耗时](RENDERER_TESTS.md) |
+| 草稿并发与异常恢复 | `knowledge_recovery_browser.py`、`knowledge_multitab_recovery.py` 均通过。覆盖本地加密存储、离线重开、重连保存、另一设备修订领先、另存副本、多标签迟到回执、旧版恢复记录、写入配额不足时保留编辑器，以及释放空间后重试。 |
+| 管理、模板与可选 AI | 三个真实浏览器会话共八项通过。未确认发送时模型调用为零，预览不写入，单块应用保留 ID；作者个人模板由管理员推广后成员可见；送审后作者自发被拒，管理员发布后成员可读。模型替身接到两次确认请求，未接入真实外部账号。[管理与 AI 回执](qa/admin-ai-browser.json) |
+| API、权限与备份 | PostgreSQL 18.7 共 24 项通过；SQLite 共 23 项通过并跳过 1 项 PostgreSQL 专属的身份函数检查。两种库均实际备份、恢复，恢复后成员能获取文章与 SVG，撤回的公开链接和资源匿名请求均为 404。六张封面均核对导入、成员取图、外班拒绝及导出字节。独立双来源 HTTPS 用例验证五种重定向被拒，另一来源收包数为零。[权限、环境和恢复证据](SECURITY.md) |
+| 定时发布 | Edge 实际从发布窗口选择本地时间，预约后成员不可见，主动取消后仍不可见。第二次预约到期后由服务进程复核，成员看到预期内容，只新增一个正式版本。浏览器未报错。[定时发布回执](qa/scheduled-browser.json) |
+| 受保护的图片导出 | 使用虚构成员从阅读器实际下载文件。PNG 内查到 SVG 封面与正文 PNG 的两种原始颜色，各超过 500 像素；PDF 含图像页；离线 HTML 保留正文文字及两幅可加载图片。撤回后在同一导出窗口重试被拒。[导出回执](qa/asset-exports.json) |
+| 阅读目录与身份撤销 | 长文目录能直接定位尚未挂载的标题、展开嵌套标签/折叠、定位各自脚注，并保留文章地址。真实浏览器另行验证两个窗口收到身份失效通知后清理展示，断网重载不能打开旧身份草稿，同一成员新凭据可创建和恢复自己的新草稿。 |
+| 主站入口 | 真实浏览器通过「全部」的工具入口进入知识工坊。匿名私有文章跳转正常班级身份页，完成虚构身份校验后回到原文章；成员权限继续由知识服务检查。 |
+| 微信 | 官方开发者工具通过六篇正式发布文稿的阅读验证，包含参数变动、测验、收藏、返回和撤回。已验证成员及有效匿名分享凭据可取正文插图、撤回后旧图返回 404，断网保留替代文字。全仓两次运行分别为 619 通过 / 2 失败和 620 通过 / 1 失败，失败项属于已有电费同期比较用例。正式域名与真机分享待核。[微信截图与复验方法](PLATFORM_COMPATIBILITY.md) |
+| Android、HarmonyOS | Android 共 2151 项，2149 通过、2 项需要 staging 的用例跳过；六张封面均用原生图形栈验证。API 37 多种启动配置均停在 ADB offline。HarmonyOS SDK 26 编译通过，本机无 HDC 目标。尚无这些设备的实际手势、返回、会话传递或导出文件回执。 |
+| Windows 和控制端 | WinUI Debug 构建、209 项测试和真实窗口入口通过；WPF Debug、真实导航面板和三个按钮通过。网页身份由浏览器重新核对。此项未访问线上班级。 |
+| 性能 | 同机 PostgreSQL、30 篇 × 154 块、15 轮，列表和正文 P95 分别为 5.66 与 6.60 ms。110 块文档的两个视口只挂载可见区域附近的图表，详见[测量条件、堆大小及优化对照](RENDERER_TESTS.md)和[服务端原始条件](SECURITY.md)。 |
+| 视口、无障碍与弱网模拟 | 编辑器实际切换四档模拟设备、1.35 倍字号、深色与低性能文字降级；键盘跳至正文保留编辑器路由。以 180 ms 延迟、200 KiB/s 下行和 60 KiB/s 上行读取，2117 ms 显示文章标题，函数滑块可操作。手机视口的 24 篇文章首次仅申请 3 张封面，跳至最后一篇后累计 8 张。[视口与网络回执](qa/viewport-network.json) · [封面加载回执](qa/plaza-cover-load.json) |
+| 人工确认 | 实体手机、真实分享接收端、正式微信主体和域名、OS 读屏、低内存设备压力及生产身份网关未完成验收。浏览器限速和断网模拟分别覆盖部分网络情形。 |
+
+## 复验入口
+
+工作目录为班级工具站根目录。使用开发 Python 安装 Flask、Playwright 与相应测试依赖，选择本机 Edge。各脚本自行建立临时本机服务和虚构身份。
+
+```powershell
+python -X utf8 web/deploy/tests/test_knowledge.py -v
+python -X utf8 web/deploy/tests/test_knowledge_schedule.py -v
+python -X utf8 web/deploy/tests/knowledge_asset_exports.py
+python -X utf8 web/deploy/tests/knowledge_browser.py
+python -X utf8 web/deploy/tests/knowledge_paste_browser.py
+python -X utf8 web/deploy/tests/knowledge_accessibility_preview.py
+python -X utf8 web/deploy/tests/knowledge_admin_browser.py
+python -X utf8 web/deploy/tests/knowledge_host_entry.py
+python -X utf8 web/deploy/tests/knowledge_outline_browser.py
+python -X utf8 web/deploy/tests/knowledge_schedule_browser.py
+python -X utf8 web/deploy/tests/knowledge_revoked_session_browser.py
+python -X utf8 web/deploy/tests/knowledge_recovery_browser.py
+python -X utf8 web/deploy/tests/knowledge_multitab_recovery.py
+python -X utf8 web/deploy/tests/knowledge_ai_redirect_check.py
+python -X utf8 web/deploy/tests/knowledge_restore_check.py
+python -X utf8 web/deploy/tests/knowledge_benchmark.py
+python -B web/tools/tests/knowledge_renderer_check.py
+```
+
+数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。

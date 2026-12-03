@@ -1,0 +1,180 @@
+{
+  "protocolVersion": 1,
+  "id": "network-request",
+  "title": "一次网络请求经历了什么",
+  "summary": "沿客户端、网关与服务追踪一次请求，并模拟断连。",
+  "cover": "asset:cover-network-request",
+  "author": "",
+  "category": "计算机",
+  "tags": [
+    "计算机"
+  ],
+  "collection": "知识工坊实验课",
+  "blocks": [
+    {
+      "id": "b28",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 从地址到响应\n假设使用 HTTPS，域名已配置，简化缓存、名称解析和连接复用细节。请求带上目标路径；网关转发后业务服务判定权限并生成响应。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 从地址到响应\n假设使用 HTTPS，域名已配置，简化缓存、名称解析和连接复用细节。请求带上目标路径；网关转发后业务服务判定权限并生成响应。",
+      "fallback": "## 从地址到响应\n假设使用 HTTPS，域名已配置，简化缓存、名称解析和连接复用细节。请求带上目标路径；网关转发后业务服务判定权限并生成响应。",
+      "assets": []
+    },
+    {
+      "id": "b29",
+      "type": "mermaid",
+      "version": 1,
+      "props": {
+        "source": "sequenceDiagram\n  participant C as 客户端\n  participant G as 网关\n  participant S as 业务服务\n  C->>G: GET /articles\n  G->>S: 转发列表请求\n  S-->>G: 200 与 JSON\n  G-->>C: 返回响应"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "客户端经网关请求列表，业务服务返回 JSON 响应。",
+      "fallback": "客户端经网关请求列表，业务服务返回 JSON 响应。",
+      "assets": []
+    },
+    {
+      "id": "b30",
+      "type": "svg",
+      "version": 1,
+      "props": {
+        "source": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 435 88\"><rect x=\"9\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"68\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">客户端</text><path d=\"M127 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"154\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"213\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">HTTPS 网关</text><path d=\"M272 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"299\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"358\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">业务服务</text></svg>"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "三个参与方各自负责展示、转发和业务处理。",
+      "fallback": "三个参与方各自负责展示、转发和业务处理。",
+      "assets": []
+    },
+    {
+      "id": "b31",
+      "type": "interactive",
+      "version": 1,
+      "props": {
+        "controls": [
+          {
+            "key": "t",
+            "label": "传输进度",
+            "kind": "range",
+            "min": 0,
+            "max": 1,
+            "step": 0.02,
+            "value": 0
+          }
+        ],
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 435 88\"><rect x=\"9\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"68\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">发起读取</text><path d=\"M127 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"154\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"213\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">网关转发</text><path d=\"M272 43 h23 m-6 -5 l6 5 -6 5\" fill=\"none\" stroke=\"#667e91\"/><rect x=\"299\" y=\"22\" width=\"118\" height=\"42\" rx=\"6\" fill=\"#d7e8f3\" stroke=\"#406080\"/><text x=\"358\" y=\"48\" fill=\"#182e44\" text-anchor=\"middle\" font-size=\"13\">业务处理</text><circle id=\"packet\" cx=\"25\" cy=\"76\" r=\"6\" fill=\"#be5a25\"/></svg>",
+        "bindings": [
+          {
+            "id": "packet",
+            "attribute": "cx",
+            "expr": "25+379*t"
+          }
+        ],
+        "clock": {
+          "key": "t",
+          "max": 1,
+          "step": 0.02,
+          "ms": 90
+        }
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "圆点从发起端移向接收端。滑动进度或播放可查看传输方向。",
+      "fallback": "圆点从发起端移向接收端。滑动进度或播放可查看传输方向。",
+      "assets": []
+    },
+    {
+      "id": "b32",
+      "type": "steps",
+      "version": 1,
+      "props": {
+        "steps": [
+          {
+            "title": "准备",
+            "text": "客户端确定方法、路径和必要的身份头。"
+          },
+          {
+            "title": "传输",
+            "text": "在加密连接上发送 HTTP 消息。"
+          },
+          {
+            "title": "判断权限",
+            "text": "服务端只查询可读取的记录。"
+          },
+          {
+            "title": "处理响应",
+            "text": "客户端根据状态码和响应体更新界面。"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "准备、传输、授权查询、处理响应。",
+      "fallback": "准备、传输、授权查询、处理响应。",
+      "assets": []
+    },
+    {
+      "id": "b27",
+      "type": "interactive",
+      "version": 1,
+      "props": {
+        "controls": [
+          {
+            "key": "failure",
+            "label": "响应情景",
+            "kind": "select",
+            "value": "成功",
+            "options": [
+              "成功",
+              "服务暂不可用",
+              "网络断开"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "label": "HTTP 状态",
+            "expr": "failure=='成功'?'200':failure=='服务暂不可用'?'503':'未收到 HTTP 响应'"
+          },
+          {
+            "label": "页面行为",
+            "expr": "failure=='成功'?'渲染结果':failure=='服务暂不可用'?'提示稍后重试':'提示检查连接'"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "服务器错误可返回 503。网络断开时客户端可能收不到任何 HTTP 状态码。",
+      "fallback": "服务器错误可返回 503。网络断开时客户端可能收不到任何 HTTP 状态码。",
+      "assets": []
+    }
+  ],
+  "assets": [
+    "cover-network-request"
+  ],
+  "metadata": {
+    "language": "zh-CN"
+  },
+  "references": [
+    {
+      "title": "MDN · An overview of HTTP",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview"
+    }
+  ],
+  "releaseVersion": 0,
+  "createdAt": "",
+  "updatedAt": "",
+  "minRendererVersion": 1,
+  "exchangeAssets": [
+    {
+      "id": "cover-network-request",
+      "name": "network-request-cover.svg",
+      "mime": "image/svg+xml",
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MDAiIGhlaWdodD0iMjQwIiB2aWV3Qm94PSIwIDAgNjAwIDI0MCI+PHRpdGxlPuivt+axgue7j+e9keWFs+aKtei+vuacjeWKoeerr++8jOWTjeW6lOayv+WOn+mTvui3r+i/lOWbnjwvdGl0bGU+PHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjYwMCIgaGVpZ2h0PSIyNDAiIGZpbGw9IiNlOGVkZjQiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iMTEwIiB5PSI0MyIgZmlsbD0iIzI4NDY0MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjMiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuWuouaIt+errzwvdGV4dD48bGluZSB4MT0iMTEwIiB5MT0iNjAiIHgyPSIxMTAiIHkyPSIyMTEiIHN0cm9rZT0iIzljYThiZCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtZGFzaGFycmF5PSI2IDUiLz48dGV4dCB4PSIzMDAiIHk9IjQzIiBmaWxsPSIjMjg0NjQyIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIyMyIgdGV4dC1hbmNob3I9Im1pZGRsZSI+572R5YWzPC90ZXh0PjxsaW5lIHgxPSIzMDAiIHkxPSI2MCIgeDI9IjMwMCIgeTI9IjIxMSIgc3Ryb2tlPSIjOWNhOGJkIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1kYXNoYXJyYXk9IjYgNSIvPjx0ZXh0IHg9IjQ5MCIgeT0iNDMiIGZpbGw9IiMyODQ2NDIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjIzIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7mnI3liqHnq688L3RleHQ+PGxpbmUgeDE9IjQ5MCIgeTE9IjYwIiB4Mj0iNDkwIiB5Mj0iMjExIiBzdHJva2U9IiM5Y2E4YmQiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWRhc2hhcnJheT0iNiA1Ii8+PGxpbmUgeDE9IjExMSIgeTE9Ijc5IiB4Mj0iMjk3IiB5Mj0iNzkiIHN0cm9rZT0iIzM4NWU4YSIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBvbHlnb24gcG9pbnRzPSIyOTcuMDAsNzkuMDAgMjg0LjAwLDczLjAwIDI4NC4wMCw4NS4wMCIgZmlsbD0iIzM4NWU4YSIvPjxsaW5lIHgxPSIzMDEiIHkxPSIxMTIiIHgyPSI0ODciIHkyPSIxMTIiIHN0cm9rZT0iIzM4NWU4YSIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBvbHlnb24gcG9pbnRzPSI0ODcuMDAsMTEyLjAwIDQ3NC4wMCwxMDYuMDAgNDc0LjAwLDExOC4wMCIgZmlsbD0iIzM4NWU4YSIvPjxsaW5lIHgxPSI0ODgiIHkxPSIxNTciIHgyPSIzMDMiIHkyPSIxNTciIHN0cm9rZT0iIzI3NzA2NCIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBvbHlnb24gcG9pbnRzPSIzMDMuMDAsMTU3LjAwIDMxNi4wMCwxNjMuMDAgMzE2LjAwLDE1MS4wMCIgZmlsbD0iIzI3NzA2NCIvPjxsaW5lIHgxPSIyOTgiIHkxPSIxODgiIHgyPSIxMTMiIHkyPSIxODgiIHN0cm9rZT0iIzI3NzA2NCIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBvbHlnb24gcG9pbnRzPSIxMTMuMDAsMTg4LjAwIDEyNi4wMCwxOTQuMDAgMTI2LjAwLDE4Mi4wMCIgZmlsbD0iIzI3NzA2NCIvPjwvc3ZnPg=="
+    }
+  ]
+}

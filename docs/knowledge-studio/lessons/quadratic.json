@@ -1,0 +1,195 @@
+{
+  "protocolVersion": 1,
+  "id": "quadratic",
+  "title": "看得见的二次函数",
+  "summary": "改变三个系数，核对抛物线的方向、对称轴和顶点。",
+  "cover": "asset:cover-quadratic",
+  "author": "",
+  "category": "数学",
+  "tags": [
+    "数学"
+  ],
+  "collection": "知识工坊实验课",
+  "blocks": [
+    {
+      "id": "b13",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 先看顶点\n固定 a 和 b，改变 c。观察蓝色曲线与参考曲线的垂直距离。再尝试让 a 变号，比较曲线的开口。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 先看顶点\n固定 a 和 b，改变 c。观察蓝色曲线与参考曲线的垂直距离。再尝试让 a 变号，比较曲线的开口。",
+      "fallback": "## 先看顶点\n固定 a 和 b，改变 c。观察蓝色曲线与参考曲线的垂直距离。再尝试让 a 变号，比较曲线的开口。",
+      "assets": []
+    },
+    {
+      "id": "b14",
+      "type": "math",
+      "version": 1,
+      "props": {
+        "source": "y=ax^2+bx+c,\\quad h=-\\frac{b}{2a},\\quad k=ah^2+bh+c\\quad(a\\ne0)"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "二次函数对称轴为 x=−b/(2a)，顶点是 (h,k)。",
+      "fallback": "二次函数对称轴为 x=−b/(2a)，顶点是 (h,k)。",
+      "assets": []
+    },
+    {
+      "id": "b12",
+      "type": "function",
+      "version": 1,
+      "props": {
+        "domain": [
+          -5,
+          5,
+          -8,
+          10
+        ],
+        "controls": [
+          {
+            "key": "a",
+            "label": "二次项系数 a",
+            "kind": "range",
+            "min": -3,
+            "max": 3,
+            "step": 0.25,
+            "value": 1
+          },
+          {
+            "key": "b",
+            "label": "一次项系数 b",
+            "kind": "range",
+            "min": -4,
+            "max": 4,
+            "step": 0.25,
+            "value": 0
+          },
+          {
+            "key": "c",
+            "label": "常数 c",
+            "kind": "range",
+            "min": -4,
+            "max": 4,
+            "step": 0.25,
+            "value": 0
+          }
+        ],
+        "derived": {
+          "h": "a==0?0:-b/(2*a)",
+          "k": "a*h*h+b*h+c"
+        },
+        "curves": [
+          {
+            "label": "当前函数",
+            "expr": "a*x*x+b*x+c"
+          },
+          {
+            "label": "参考 y=x²",
+            "expr": "x*x",
+            "color": "#ac612c"
+          }
+        ],
+        "marks": [
+          {
+            "kind": "circle",
+            "x": "h",
+            "y": "k",
+            "r": 0.12,
+            "when": "a!=0"
+          }
+        ],
+        "outputs": [
+          {
+            "label": "开口方向",
+            "expr": "a==0?'退化为一次函数或常数':a>0?'向上':'向下'"
+          },
+          {
+            "label": "顶点横坐标",
+            "expr": "a==0?'无顶点':h"
+          },
+          {
+            "label": "顶点纵坐标",
+            "expr": "a==0?'无顶点':k"
+          },
+          {
+            "label": "当前函数",
+            "expr": "'y = '+a+'x² + '+b+'x + '+c"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "初始曲线 y=x² 开口向上，顶点为 (0,0)。滑动 a、b、c 可与固定的 y=x² 比较。",
+      "fallback": "初始曲线 y=x² 开口向上，顶点为 (0,0)。滑动 a、b、c 可与固定的 y=x² 比较。",
+      "assets": []
+    },
+    {
+      "id": "b15",
+      "type": "markdown",
+      "version": 1,
+      "props": {
+        "source": "## 配方解释\n把函数写成 $a(x-h)^2+k$。平方项在 $x=h$ 时为零，因此顶点的函数值为 $k$。当 $a=0$ 时公式中的分母为零，图像随即退化，实验会隐藏顶点。"
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "## 配方解释\n把函数写成 $a(x-h)^2+k$。平方项在 $x=h$ 时为零，因此顶点的函数值为 $k$。当 $a=0$ 时公式中的分母为零，图像随即退化，实验会隐藏顶点。",
+      "fallback": "## 配方解释\n把函数写成 $a(x-h)^2+k$。平方项在 $x=h$ 时为零，因此顶点的函数值为 $k$。当 $a=0$ 时公式中的分母为零，图像随即退化，实验会隐藏顶点。",
+      "assets": []
+    },
+    {
+      "id": "b16",
+      "type": "quiz",
+      "version": 1,
+      "props": {
+        "questions": [
+          {
+            "kind": "single",
+            "prompt": "a=1、b=−4、c=3 时顶点在哪里？",
+            "choices": [
+              "(2,−1)",
+              "(−2,−1)",
+              "(2,3)"
+            ],
+            "answer": "(2,−1)",
+            "hints": [
+              "先求 −b/(2a)，再代入。"
+            ],
+            "explanation": "h=2，k=4−8+3=−1。"
+          }
+        ]
+      },
+      "layout": {},
+      "theme": {},
+      "alt": "a=1、b=−4、c=3 时顶点在哪里？ h=2，k=4−8+3=−1。",
+      "fallback": "a=1、b=−4、c=3 时顶点在哪里？ h=2，k=4−8+3=−1。",
+      "assets": []
+    }
+  ],
+  "assets": [
+    "cover-quadratic"
+  ],
+  "metadata": {
+    "language": "zh-CN"
+  },
+  "references": [
+    {
+      "title": "OpenStax · Quadratic Functions",
+      "url": "https://openstax.org/books/algebra-and-trigonometry-2e/pages/5-1-quadratic-functions"
+    }
+  ],
+  "releaseVersion": 0,
+  "createdAt": "",
+  "updatedAt": "",
+  "minRendererVersion": 1,
+  "exchangeAssets": [
+    {
+      "id": "cover-quadratic",
+      "name": "quadratic-cover.svg",
+      "mime": "image/svg+xml",
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MDAiIGhlaWdodD0iMjQwIiB2aWV3Qm94PSIwIDAgNjAwIDI0MCI+PHRpdGxlPuS4pOadoeW8gOWPo+WQkeS4iuOAgemhtueCueebuOWQjOeahOaKm+eJqee6vzwvdGl0bGU+PHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjYwMCIgaGVpZ2h0PSIyNDAiIGZpbGw9IiNlM2VmZTUiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PGxpbmUgeDE9IjUwIiB5MT0iMTYiIHgyPSI1MCIgeTI9IjIyMCIgc3Ryb2tlPSIjYzFkN2NiIiBzdHJva2Utd2lkdGg9IjEiLz48bGluZSB4MT0iMTAwIiB5MT0iMTYiIHgyPSIxMDAiIHkyPSIyMjAiIHN0cm9rZT0iI2MxZDdjYiIgc3Ryb2tlLXdpZHRoPSIxIi8+PGxpbmUgeDE9IjE1MCIgeTE9IjE2IiB4Mj0iMTUwIiB5Mj0iMjIwIiBzdHJva2U9IiNjMWQ3Y2IiIHN0cm9rZS13aWR0aD0iMSIvPjxsaW5lIHgxPSIyMDAiIHkxPSIxNiIgeDI9IjIwMCIgeTI9IjIyMCIgc3Ryb2tlPSIjYzFkN2NiIiBzdHJva2Utd2lkdGg9IjEiLz48bGluZSB4MT0iMjUwIiB5MT0iMTYiIHgyPSIyNTAiIHkyPSIyMjAiIHN0cm9rZT0iI2MxZDdjYiIgc3Ryb2tlLXdpZHRoPSIxIi8+PGxpbmUgeDE9IjMwMCIgeTE9IjE2IiB4Mj0iMzAwIiB5Mj0iMjIwIiBzdHJva2U9IiNjMWQ3Y2IiIHN0cm9rZS13aWR0aD0iMSIvPjxsaW5lIHgxPSIzNTAiIHkxPSIxNiIgeDI9IjM1MCIgeTI9IjIyMCIgc3Ryb2tlPSIjYzFkN2NiIiBzdHJva2Utd2lkdGg9IjEiLz48bGluZSB4MT0iNDAwIiB5MT0iMTYiIHgyPSI0MDAiIHkyPSIyMjAiIHN0cm9rZT0iI2MxZDdjYiIgc3Ryb2tlLXdpZHRoPSIxIi8+PGxpbmUgeDE9IjQ1MCIgeTE9IjE2IiB4Mj0iNDUwIiB5Mj0iMjIwIiBzdHJva2U9IiNjMWQ3Y2IiIHN0cm9rZS13aWR0aD0iMSIvPjxsaW5lIHgxPSI1MDAiIHkxPSIxNiIgeDI9IjUwMCIgeTI9IjIyMCIgc3Ryb2tlPSIjYzFkN2NiIiBzdHJva2Utd2lkdGg9IjEiLz48bGluZSB4MT0iNTUwIiB5MT0iMTYiIHgyPSI1NTAiIHkyPSIyMjAiIHN0cm9rZT0iI2MxZDdjYiIgc3Ryb2tlLXdpZHRoPSIxIi8+PGxpbmUgeDE9IjMwIiB5MT0iMjUiIHgyPSI1NzAiIHkyPSIyNSIgc3Ryb2tlPSIjYzFkN2NiIiBzdHJva2Utd2lkdGg9IjEiLz48bGluZSB4MT0iMzAiIHkxPSI1OSIgeDI9IjU3MCIgeTI9IjU5IiBzdHJva2U9IiNjMWQ3Y2IiIHN0cm9rZS13aWR0aD0iMSIvPjxsaW5lIHgxPSIzMCIgeTE9IjkzIiB4Mj0iNTcwIiB5Mj0iOTMiIHN0cm9rZT0iI2MxZDdjYiIgc3Ryb2tlLXdpZHRoPSIxIi8+PGxpbmUgeDE9IjMwIiB5MT0iMTI3IiB4Mj0iNTcwIiB5Mj0iMTI3IiBzdHJva2U9IiNjMWQ3Y2IiIHN0cm9rZS13aWR0aD0iMSIvPjxsaW5lIHgxPSIzMCIgeTE9IjE2MSIgeDI9IjU3MCIgeTI9IjE2MSIgc3Ryb2tlPSIjYzFkN2NiIiBzdHJva2Utd2lkdGg9IjEiLz48bGluZSB4MT0iMzAiIHkxPSIxOTUiIHgyPSI1NzAiIHkyPSIxOTUiIHN0cm9rZT0iI2MxZDdjYiIgc3Ryb2tlLXdpZHRoPSIxIi8+PGxpbmUgeDE9IjMyIiB5MT0iMTk1IiB4Mj0iNTUxIiB5Mj0iMTk1IiBzdHJva2U9IiMyODQ2NDIiIHN0cm9rZS13aWR0aD0iNCIvPjxwb2x5Z29uIHBvaW50cz0iNTUxLjAwLDE5NS4wMCA1MzguMDAsMTg5LjAwIDUzOC4wMCwyMDEuMDAiIGZpbGw9IiMyODQ2NDIiLz48bGluZSB4MT0iMjk3IiB5MT0iMjE2IiB4Mj0iMjk3IiB5Mj0iMjUiIHN0cm9rZT0iIzI4NDY0MiIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBvbHlnb24gcG9pbnRzPSIyOTcuMDAsMjUuMDAgMjkxLjAwLDM4LjAwIDMwMy4wMCwzOC4wMCIgZmlsbD0iIzI4NDY0MiIvPjxwb2x5bGluZSBwb2ludHM9Ijk3LDQuNSAxMDIsMTMuOSAxMDcsMjMuMSAxMTIsMzIuMCAxMTcsNDAuNyAxMjIsNDkuMiAxMjcsNTcuNCAxMzIsNjUuNCAxMzcsNzMuMSAxNDIsODAuNiAxNDcsODcuOSAxNTIsOTQuOSAxNTcsMTAxLjcgMTYyLDEwOC4yIDE2NywxMTQuNSAxNzIsMTIwLjYgMTc3LDEyNi40IDE4MiwxMzIuMCAxODcsMTM3LjQgMTkyLDE0Mi41IDE5NywxNDcuNCAyMDIsMTUyLjAgMjA3LDE1Ni40IDIxMiwxNjAuNiAyMTcsMTY0LjUgMjIyLDE2OC4yIDIyNywxNzEuNyAyMzIsMTc0LjkgMjM3LDE3Ny45IDI0MiwxODAuNiAyNDcsMTgzLjEgMjUyLDE4NS40IDI1NywxODcuNCAyNjIsMTg5LjIgMjY3LDE5MC43IDI3MiwxOTIuMCAyNzcsMTkzLjEgMjgyLDE5My45IDI4NywxOTQuNSAyOTIsMTk0LjkgMjk3LDE5NS4wIDMwMiwxOTQuOSAzMDcsMTk0LjUgMzEyLDE5My45IDMxNywxOTMuMSAzMjIsMTkyLjAgMzI3LDE5MC43IDMzMiwxODkuMiAzMzcsMTg3LjQgMzQyLDE4NS40IDM0NywxODMuMSAzNTIsMTgwLjYgMzU3LDE3Ny45IDM2MiwxNzQuOSAzNjcsMTcxLjcgMzcyLDE2OC4yIDM3NywxNjQuNSAzODIsMTYwLjYgMzg3LDE1Ni40IDM5MiwxNTIuMCAzOTcsMTQ3LjQgNDAyLDE0Mi41IDQwNywxMzcuNCA0MTIsMTMyLjAgNDE3LDEyNi40IDQyMiwxMjAuNiA0MjcsMTE0LjUgNDMyLDEwOC4yIDQzNywxMDEuNyA0NDIsOTQuOSA0NDcsODcuOSA0NTIsODAuNiA0NTcsNzMuMSA0NjIsNjUuNCA0NjcsNTcuNCA0NzIsNDkuMiA0NzcsNDAuNyA0ODIsMzIuMCA0ODcsMjMuMSA0OTIsMTMuOSA0OTcsNC41IiBmaWxsPSJub25lIiBzdHJva2U9IiMyNzcwNjQiIHN0cm9rZS13aWR0aD0iNSIvPjxwb2x5bGluZSBwb2ludHM9Ijk3LDEwNy40IDEwMiwxMTEuNyAxMDcsMTE1LjkgMTEyLDEyMC4wIDExNywxMjQuMCAxMjIsMTI3LjkgMTI3LDEzMS43IDEzMiwxMzUuNCAxMzcsMTM4LjkgMTQyLDE0Mi40IDE0NywxNDUuNyAxNTIsMTQ4LjkgMTU3LDE1Mi4xIDE2MiwxNTUuMSAxNjcsMTU4LjAgMTcyLDE2MC44IDE3NywxNjMuNSAxODIsMTY2LjAgMTg3LDE2OC41IDE5MiwxNzAuOCAxOTcsMTczLjEgMjAyLDE3NS4yIDIwNywxNzcuMyAyMTIsMTc5LjIgMjE3LDE4MS4wIDIyMiwxODIuNyAyMjcsMTg0LjMgMjMyLDE4NS43IDIzNywxODcuMSAyNDIsMTg4LjQgMjQ3LDE4OS41IDI1MiwxOTAuNiAyNTcsMTkxLjUgMjYyLDE5Mi4zIDI2NywxOTMuMCAyNzIsMTkzLjYgMjc3LDE5NC4xIDI4MiwxOTQuNSAyODcsMTk0LjggMjkyLDE5NC45IDI5NywxOTUuMCAzMDIsMTk0LjkgMzA3LDE5NC44IDMxMiwxOTQuNSAzMTcsMTk0LjEgMzIyLDE5My42IDMyNywxOTMuMCAzMzIsMTkyLjMgMzM3LDE5MS41IDM0MiwxOTAuNiAzNDcsMTg5LjUgMzUyLDE4OC40IDM1NywxODcuMSAzNjIsMTg1LjcgMzY3LDE4NC4zIDM3MiwxODIuNyAzNzcsMTgxLjAgMzgyLDE3OS4yIDM4NywxNzcuMyAzOTIsMTc1LjIgMzk3LDE3My4xIDQwMiwxNzAuOCA0MDcsMTY4LjUgNDEyLDE2Ni4wIDQxNywxNjMuNSA0MjIsMTYwLjggNDI3LDE1OC4wIDQzMiwxNTUuMSA0MzcsMTUyLjEgNDQyLDE0OC45IDQ0NywxNDUuNyA0NTIsMTQyLjQgNDU3LDEzOC45IDQ2MiwxMzUuNCA0NjcsMTMxLjcgNDcyLDEyNy45IDQ3NywxMjQuMCA0ODIsMTIwLjAgNDg3LDExNS45IDQ5MiwxMTEuNyA0OTcsMTA3LjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2FiNTMyOSIgc3Ryb2tlLXdpZHRoPSI1Ii8+PGNpcmNsZSBjeD0iMjk3IiBjeT0iMTk1IiByPSI3IiBmaWxsPSIjMjg0NjQyIi8+PHRleHQgeD0iNDY5IiB5PSIzOSIgZmlsbD0iIzI4NDY0MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjQiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnkgPSBheMKyPC90ZXh0Pjwvc3ZnPg=="
+    }
+  ]
+}

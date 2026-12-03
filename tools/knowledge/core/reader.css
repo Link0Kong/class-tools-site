@@ -1,0 +1,274 @@
+.ks-reader {
+  line-height: 1.75;
+  color: inherit;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ks-block {
+  min-width: 0;
+  margin: 1em 0;
+  scroll-margin-top: 4rem;
+}
+.ks-block[data-width="reading"] {
+  max-inline-size: 68ch;
+  margin-inline: auto;
+}
+.ks-block[data-width="full"] {
+  inline-size: 100%;
+}
+.ks-block[data-align="center"] {
+  text-align: center;
+}
+.ks-block[data-align="end"] {
+  text-align: end;
+}
+.ks-block[data-spacing="compact"] {
+  margin-block: 0.45em;
+}
+.ks-block[data-spacing="spacious"] {
+  margin-block: 2em;
+}
+.ks-block[data-ink="accent"] {
+  --ks-diagram-ink: var(--accent);
+}
+.ks-block[data-ink="muted"] {
+  --ks-diagram-ink: var(--muted);
+}
+.ks-block[data-ink="danger"] {
+  --ks-diagram-ink: var(--danger);
+}
+.ks-block[data-ink="text"] {
+  --ks-diagram-ink: var(--ink);
+}
+.ks-block .ks-bound-svg:not([color]) {
+  color: var(--ks-diagram-ink, inherit);
+}
+.ks-block > p:first-child,
+.ks-block > :first-child {
+  margin-top: 0;
+}
+.ks-block > h1,
+.ks-block > h2,
+.ks-block > h3 {
+  line-height: 1.35;
+  margin: 1.4em 0 0.45em;
+  text-wrap: balance;
+}
+.ks-block blockquote,
+.ks-callout {
+  margin: 1em 0;
+  padding: 0.25em 1em;
+  border-inline-start: 3px solid var(--accent, #5684a3);
+}
+.ks-block pre,
+.ks-code,
+.ks-table-wrap,
+.ks-pan,
+.ks-math {
+  overflow: auto;
+  max-width: 100%;
+}
+.ks-block table {
+  border-collapse: collapse;
+  display: block;
+  overflow: auto;
+  width: max-content;
+  max-width: 100%;
+}
+.ks-block th,
+.ks-block td {
+  padding: 0.35em 0.7em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  text-align: start;
+}
+.ks-reader input,
+.ks-reader select,
+.ks-reader button,
+.ks-drawing button {
+  font: inherit;
+  color: inherit;
+}
+.ks-reader button,
+.ks-figure-tools button,
+.ks-toolbar button {
+  cursor: pointer;
+  padding: 0.35em 0.65em;
+  min-height: 40px;
+}
+.ks-toolbar,
+.ks-figure-tools,
+.ks-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0.65em 0;
+}
+.ks-controls label,
+.ks-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  min-height: 42px;
+  margin-inline-end: 1em;
+}
+.ks-code {
+  padding: 0.8em;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  line-height: 1.5;
+}
+.ks-code-line {
+  display: block;
+  min-height: 1.5em;
+  white-space: pre;
+}
+.ks-code-line::before {
+  content: attr(data-line);
+  display: inline-block;
+  min-width: 2em;
+  margin-right: 1em;
+  text-align: right;
+  opacity: 0.6;
+  user-select: none;
+}
+.ks-current-line,
+.ks-active,
+.ks-selected {
+  background: color-mix(in srgb, var(--accent, #4777a2) 20%, transparent);
+  outline: 2px solid var(--accent, #4777a2);
+}
+.ks-reader .hljs-keyword,
+.ks-reader .hljs-literal {
+  color: var(--accent, #5377ae);
+  font-weight: bold;
+}
+.ks-reader .hljs-string,
+.ks-reader .hljs-comment {
+  font-style: italic;
+}
+.ks-chart {
+  min-width: 0;
+  width: 100%;
+}
+.ks-figure {
+  padding: 0.25em;
+}
+.ks-figure:fullscreen {
+  background: Canvas;
+  color: CanvasText;
+  overflow: auto;
+}
+.ks-pan img,
+.ks-image,
+.ks-bound-svg,
+.ks-coordinate,
+.ks-drawing svg {
+  width: 100%;
+  height: auto;
+  max-height: 65vh;
+  object-fit: contain;
+}
+.ks-image {
+  width: auto;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+.ks-expanded {
+  font-size: 1.6em;
+}
+.ks-image.ks-expanded {
+  width: 100%;
+  max-height: none;
+}
+.ks-pan img {
+  display: block;
+  max-width: none;
+  transform-origin: left top;
+}
+.ks-coordinate > g:first-of-type line {
+  stroke: currentColor;
+  opacity: 0.22;
+}
+.ks-coordinate text {
+  fill: currentColor;
+  font: 12px sans-serif;
+}
+.ks-outputs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 1em;
+}
+.ks-outputs dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ks-reader fieldset {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.6em;
+  margin: 0.7em 0;
+  min-width: 0;
+}
+.ks-reader output {
+  display: block;
+}
+.ks-bars,
+.ks-array {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35em;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+}
+.ks-bars li,
+.ks-array li {
+  min-width: 2em;
+  background: color-mix(in srgb, var(--accent, #4777a2) 18%, transparent);
+  text-align: center;
+  border-radius: 0.25em;
+}
+.ks-columns,
+.ks-comparison,
+.ks-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1rem;
+}
+.ks-cards > section {
+  padding: 1em;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 0.7em;
+}
+.ks-render-frame {
+  position: absolute;
+  width: 800px;
+  height: 500px;
+  opacity: 0;
+  pointer-events: none;
+  clip-path: inset(100%);
+  border: 0;
+}
+.ks-drawing {
+  border: 1px dashed currentColor;
+  touch-action: none;
+}
+.ks-error {
+  color: var(--danger, #ad423e);
+}
+.ks-reader details {
+  margin: 0.7em 0;
+}
+@media print {
+  .ks-toolbar,
+  .ks-figure-tools,
+  .ks-reader button {
+    display: none;
+  }
+  .ks-block {
+    break-inside: auto;
+  }
+  .ks-reader fieldset,
+  .ks-chart {
+    break-inside: avoid;
+  }
+}

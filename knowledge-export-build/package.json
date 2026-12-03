@@ -1,0 +1,13 @@
+{
+  "name": "classtools-knowledge-export-assets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "html-to-image": "1.11.13",
+    "qrcode-generator": "2.0.4",
+    "jspdf": "4.2.1"
+  }
+}

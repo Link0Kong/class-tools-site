@@ -1,0 +1,11 @@
+{
+  "browser": "158.0.4370.45",
+  "timezone": "Asia/Shanghai",
+  "checks": [
+    "未来发布对成员隐藏，时间按选择的本地时区解释",
+    "取消成功，原链接保持不可读",
+    "到期工作线程按冻结修订完成发布，成员可读且只产生一个版本"
+  ],
+  "pageErrors": [],
+  "service": "loopback HTTP, real SQLite scheduler and synthetic session authority"
+}

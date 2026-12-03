@@ -1,0 +1,3357 @@
+{
+  "markdown": {
+    "type": "markdown",
+    "label": "正文",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "defaults": {
+      "source": ""
+    },
+    "interaction": "文档链接、公式、表格与脚注",
+    "version": 1,
+    "editor": "properties",
+    "reader": "markdown",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "svg": {
+    "type": "svg",
+    "label": "SVG 图形",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "defaults": {
+      "source": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 80\"><circle cx=\"60\" cy=\"40\" r=\"24\" fill=\"steelblue\"/></svg>"
+    },
+    "interaction": "缩放、全屏与导出",
+    "version": 1,
+    "editor": "properties",
+    "reader": "svg",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "mermaid": {
+    "type": "mermaid",
+    "label": "结构图",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "defaults": {
+      "source": "flowchart LR\n  A[开始] --> B[结束]"
+    },
+    "interaction": "源码、缩放与导出",
+    "version": 1,
+    "editor": "properties",
+    "reader": "mermaid",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "math": {
+    "type": "math",
+    "label": "数学公式",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "defaults": {
+      "source": "y=ax^2+bx+c"
+    },
+    "interaction": "放大公式",
+    "version": 1,
+    "editor": "properties",
+    "reader": "math",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "code": {
+    "type": "code",
+    "label": "代码",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "defaults": {
+      "language": "text",
+      "source": ""
+    },
+    "interaction": "行号、语法高亮、复制",
+    "version": 1,
+    "editor": "properties",
+    "reader": "code",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "chart": {
+    "type": "chart",
+    "label": "数据图表",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "pie",
+            "scatter",
+            "radar",
+            "heatmap",
+            "histogram",
+            "boxplot",
+            "graph",
+            "sankey",
+            "metric"
+          ]
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 512
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "values": {
+                "type": "array",
+                "items": {},
+                "maxItems": 2000
+              }
+            },
+            "required": [
+              "name",
+              "values"
+            ]
+          },
+          "maxItems": 32
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "target": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "source",
+              "target"
+            ]
+          },
+          "maxItems": 256
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "xLabel": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yLabel": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "kind",
+        "series"
+      ]
+    },
+    "defaults": {
+      "kind": "bar",
+      "labels": [
+        "甲",
+        "乙"
+      ],
+      "series": [
+        {
+          "name": "次数",
+          "values": [
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    "interaction": "图例、缩放、查看数据、下载",
+    "version": 1,
+    "editor": "properties",
+    "reader": "chart",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "data-table": {
+    "type": "data-table",
+    "label": "数据表格",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 512
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "maxItems": 64
+          },
+          "maxItems": 2000
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "columns",
+        "rows"
+      ]
+    },
+    "defaults": {
+      "columns": [
+        "项目",
+        "数量"
+      ],
+      "rows": [
+        [
+          "甲",
+          1
+        ],
+        [
+          "乙",
+          2
+        ]
+      ]
+    },
+    "interaction": "搜索、排序、CSV 导出",
+    "version": 1,
+    "editor": "properties",
+    "reader": "data-table",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "function": {
+    "type": "function",
+    "label": "函数实验",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "kind": {
+                "enum": [
+                  "range",
+                  "number",
+                  "text",
+                  "switch",
+                  "select",
+                  "radio",
+                  "multi",
+                  "segment",
+                  "button"
+                ]
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "value": {},
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "maxItems": 512
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "kind",
+              "value"
+            ]
+          },
+          "maxItems": 24
+        },
+        "derived": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "curves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "xExpr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "fill": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "expr"
+            ]
+          },
+          "maxItems": 12
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "line",
+                  "circle",
+                  "text",
+                  "rect",
+                  "polyline",
+                  "arrow"
+                ]
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "x2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "r": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "w": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "h": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "maxItems": 2
+                },
+                "maxItems": 256
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "when": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "dragX": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "dragY": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "maxItems": 128
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "label",
+              "expr"
+            ]
+          },
+          "maxItems": 32
+        },
+        "svg": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "attribute": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "id",
+              "attribute",
+              "expr"
+            ]
+          },
+          "maxItems": 64
+        },
+        "onSelect": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            }
+          },
+          "required": []
+        },
+        "table": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxItems": 64
+              },
+              "maxItems": 2000
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "filter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "join": {
+              "type": "object",
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "maxItems": 512
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxItems": 64
+                  },
+                  "maxItems": 2000
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "leftColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "rightColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "columns",
+                "rows",
+                "leftColumn",
+                "rightColumn"
+              ]
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ]
+        },
+        "chart": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "bar",
+                "line",
+                "area",
+                "pie",
+                "scatter",
+                "radar",
+                "heatmap",
+                "histogram",
+                "boxplot",
+                "graph",
+                "sankey",
+                "metric"
+              ]
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {},
+                    "maxItems": 2000
+                  }
+                },
+                "required": [
+                  "name",
+                  "values"
+                ]
+              },
+              "maxItems": 32
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "target": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "source",
+                  "target"
+                ]
+              },
+              "maxItems": 256
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "xLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "yLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "aggregate": {
+              "type": "object",
+              "properties": {
+                "groupColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "operation": {
+                  "enum": [
+                    "count",
+                    "sum"
+                  ]
+                },
+                "valueColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "groupColumn",
+                "operation"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "series"
+          ]
+        },
+        "clock": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number"
+            },
+            "ms": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "max",
+            "step"
+          ]
+        }
+      },
+      "required": []
+    },
+    "defaults": {
+      "domain": [
+        -5,
+        5,
+        -5,
+        5
+      ],
+      "controls": [
+        {
+          "key": "a",
+          "label": "系数 a",
+          "kind": "range",
+          "min": -3,
+          "max": 3,
+          "step": 0.1,
+          "value": 1
+        }
+      ],
+      "derived": {},
+      "curves": [
+        {
+          "label": "y = ax",
+          "expr": "a*x"
+        }
+      ],
+      "marks": [],
+      "outputs": [
+        {
+          "label": "当前系数",
+          "expr": "a"
+        }
+      ]
+    },
+    "interaction": "参数、曲线、图元、数据、重置",
+    "version": 1,
+    "editor": "properties",
+    "reader": "function",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "geometry": {
+    "type": "geometry",
+    "label": "几何实验",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "kind": {
+                "enum": [
+                  "range",
+                  "number",
+                  "text",
+                  "switch",
+                  "select",
+                  "radio",
+                  "multi",
+                  "segment",
+                  "button"
+                ]
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "value": {},
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "maxItems": 512
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "kind",
+              "value"
+            ]
+          },
+          "maxItems": 24
+        },
+        "derived": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "curves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "xExpr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "fill": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "expr"
+            ]
+          },
+          "maxItems": 12
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "line",
+                  "circle",
+                  "text",
+                  "rect",
+                  "polyline",
+                  "arrow"
+                ]
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "x2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "r": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "w": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "h": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "maxItems": 2
+                },
+                "maxItems": 256
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "when": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "dragX": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "dragY": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "maxItems": 128
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "label",
+              "expr"
+            ]
+          },
+          "maxItems": 32
+        },
+        "svg": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "attribute": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "id",
+              "attribute",
+              "expr"
+            ]
+          },
+          "maxItems": 64
+        },
+        "onSelect": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            }
+          },
+          "required": []
+        },
+        "table": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxItems": 64
+              },
+              "maxItems": 2000
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "filter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "join": {
+              "type": "object",
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "maxItems": 512
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxItems": 64
+                  },
+                  "maxItems": 2000
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "leftColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "rightColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "columns",
+                "rows",
+                "leftColumn",
+                "rightColumn"
+              ]
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ]
+        },
+        "chart": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "bar",
+                "line",
+                "area",
+                "pie",
+                "scatter",
+                "radar",
+                "heatmap",
+                "histogram",
+                "boxplot",
+                "graph",
+                "sankey",
+                "metric"
+              ]
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {},
+                    "maxItems": 2000
+                  }
+                },
+                "required": [
+                  "name",
+                  "values"
+                ]
+              },
+              "maxItems": 32
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "target": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "source",
+                  "target"
+                ]
+              },
+              "maxItems": 256
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "xLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "yLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "aggregate": {
+              "type": "object",
+              "properties": {
+                "groupColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "operation": {
+                  "enum": [
+                    "count",
+                    "sum"
+                  ]
+                },
+                "valueColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "groupColumn",
+                "operation"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "series"
+          ]
+        },
+        "clock": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number"
+            },
+            "ms": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "max",
+            "step"
+          ]
+        }
+      },
+      "required": []
+    },
+    "defaults": {
+      "domain": [
+        -5,
+        5,
+        -5,
+        5
+      ],
+      "controls": [
+        {
+          "key": "a",
+          "label": "系数 a",
+          "kind": "range",
+          "min": -3,
+          "max": 3,
+          "step": 0.1,
+          "value": 1
+        }
+      ],
+      "derived": {},
+      "curves": [
+        {
+          "label": "y = ax",
+          "expr": "a*x"
+        }
+      ],
+      "marks": [],
+      "outputs": [
+        {
+          "label": "当前系数",
+          "expr": "a"
+        }
+      ]
+    },
+    "interaction": "参数、曲线、图元、数据、重置",
+    "version": 1,
+    "editor": "properties",
+    "reader": "geometry",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "interactive": {
+    "type": "interactive",
+    "label": "交互实验",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "kind": {
+                "enum": [
+                  "range",
+                  "number",
+                  "text",
+                  "switch",
+                  "select",
+                  "radio",
+                  "multi",
+                  "segment",
+                  "button"
+                ]
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "value": {},
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "maxItems": 512
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "kind",
+              "value"
+            ]
+          },
+          "maxItems": 24
+        },
+        "derived": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "curves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "xExpr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "fill": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "expr"
+            ]
+          },
+          "maxItems": 12
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "line",
+                  "circle",
+                  "text",
+                  "rect",
+                  "polyline",
+                  "arrow"
+                ]
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "x2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "r": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "w": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "h": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "maxItems": 2
+                },
+                "maxItems": 256
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "when": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "dragX": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "dragY": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "maxItems": 128
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "label",
+              "expr"
+            ]
+          },
+          "maxItems": 32
+        },
+        "svg": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "attribute": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "id",
+              "attribute",
+              "expr"
+            ]
+          },
+          "maxItems": 64
+        },
+        "onSelect": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            }
+          },
+          "required": []
+        },
+        "table": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxItems": 64
+              },
+              "maxItems": 2000
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "filter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "join": {
+              "type": "object",
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "maxItems": 512
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxItems": 64
+                  },
+                  "maxItems": 2000
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "leftColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "rightColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "columns",
+                "rows",
+                "leftColumn",
+                "rightColumn"
+              ]
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ]
+        },
+        "chart": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "bar",
+                "line",
+                "area",
+                "pie",
+                "scatter",
+                "radar",
+                "heatmap",
+                "histogram",
+                "boxplot",
+                "graph",
+                "sankey",
+                "metric"
+              ]
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {},
+                    "maxItems": 2000
+                  }
+                },
+                "required": [
+                  "name",
+                  "values"
+                ]
+              },
+              "maxItems": 32
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "target": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "source",
+                  "target"
+                ]
+              },
+              "maxItems": 256
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "xLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "yLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "aggregate": {
+              "type": "object",
+              "properties": {
+                "groupColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "operation": {
+                  "enum": [
+                    "count",
+                    "sum"
+                  ]
+                },
+                "valueColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "groupColumn",
+                "operation"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "series"
+          ]
+        },
+        "clock": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number"
+            },
+            "ms": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "max",
+            "step"
+          ]
+        }
+      },
+      "required": []
+    },
+    "defaults": {
+      "domain": [
+        -5,
+        5,
+        -5,
+        5
+      ],
+      "controls": [
+        {
+          "key": "a",
+          "label": "系数 a",
+          "kind": "range",
+          "min": -3,
+          "max": 3,
+          "step": 0.1,
+          "value": 1
+        }
+      ],
+      "derived": {},
+      "curves": [
+        {
+          "label": "y = ax",
+          "expr": "a*x"
+        }
+      ],
+      "marks": [],
+      "outputs": [
+        {
+          "label": "当前系数",
+          "expr": "a"
+        }
+      ]
+    },
+    "interaction": "参数、曲线、图元、数据、重置",
+    "version": 1,
+    "editor": "properties",
+    "reader": "interactive",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "controls": {
+    "type": "controls",
+    "label": "参数控制器",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "kind": {
+                "enum": [
+                  "range",
+                  "number",
+                  "text",
+                  "switch",
+                  "select",
+                  "radio",
+                  "multi",
+                  "segment",
+                  "button"
+                ]
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "step": {
+                "type": "number"
+              },
+              "value": {},
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "maxItems": 512
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "kind",
+              "value"
+            ]
+          },
+          "maxItems": 24
+        },
+        "derived": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "curves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "xExpr": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "fill": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "expr"
+            ]
+          },
+          "maxItems": 12
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "line",
+                  "circle",
+                  "text",
+                  "rect",
+                  "polyline",
+                  "arrow"
+                ]
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "x2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "y2": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "r": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "w": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "h": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "maxItems": 2
+                },
+                "maxItems": 256
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "when": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "dragX": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "dragY": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "maxItems": 128
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "label",
+              "expr"
+            ]
+          },
+          "maxItems": 32
+        },
+        "svg": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "attribute": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "expr": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "id",
+              "attribute",
+              "expr"
+            ]
+          },
+          "maxItems": 64
+        },
+        "onSelect": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            }
+          },
+          "required": []
+        },
+        "table": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxItems": 64
+              },
+              "maxItems": 2000
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "filter": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "join": {
+              "type": "object",
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "maxItems": 512
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxItems": 64
+                  },
+                  "maxItems": 2000
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "leftColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "rightColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "columns",
+                "rows",
+                "leftColumn",
+                "rightColumn"
+              ]
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ]
+        },
+        "chart": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "bar",
+                "line",
+                "area",
+                "pie",
+                "scatter",
+                "radar",
+                "heatmap",
+                "histogram",
+                "boxplot",
+                "graph",
+                "sankey",
+                "metric"
+              ]
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "maxItems": 512
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {},
+                    "maxItems": 2000
+                  }
+                },
+                "required": [
+                  "name",
+                  "values"
+                ]
+              },
+              "maxItems": 32
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "target": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "source",
+                  "target"
+                ]
+              },
+              "maxItems": 256
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "xLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "yLabel": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "aggregate": {
+              "type": "object",
+              "properties": {
+                "groupColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "operation": {
+                  "enum": [
+                    "count",
+                    "sum"
+                  ]
+                },
+                "valueColumn": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                }
+              },
+              "required": [
+                "groupColumn",
+                "operation"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "series"
+          ]
+        },
+        "clock": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number"
+            },
+            "ms": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "key",
+            "max",
+            "step"
+          ]
+        }
+      },
+      "required": []
+    },
+    "defaults": {
+      "domain": [
+        -5,
+        5,
+        -5,
+        5
+      ],
+      "controls": [
+        {
+          "key": "a",
+          "label": "系数 a",
+          "kind": "range",
+          "min": -3,
+          "max": 3,
+          "step": 0.1,
+          "value": 1
+        }
+      ],
+      "derived": {},
+      "curves": [
+        {
+          "label": "y = ax",
+          "expr": "a*x"
+        }
+      ],
+      "marks": [],
+      "outputs": [
+        {
+          "label": "当前系数",
+          "expr": "a"
+        }
+      ]
+    },
+    "interaction": "参数、曲线、图元、数据、重置",
+    "version": 1,
+    "editor": "properties",
+    "reader": "controls",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "steps": {
+    "type": "steps",
+    "label": "分步讲解",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "variables": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "array": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxItems": 256
+              },
+              "active": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxItems": 256
+              },
+              "bars": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 256
+              },
+              "svg": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "steps"
+      ]
+    },
+    "defaults": {
+      "steps": [
+        {
+          "title": "第一步",
+          "text": "说明本步观察到的变化。"
+        }
+      ]
+    },
+    "interaction": "步进、回放、速度",
+    "version": 1,
+    "editor": "properties",
+    "reader": "steps",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "animation": {
+    "type": "animation",
+    "label": "动画演示",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "variables": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "array": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxItems": 256
+              },
+              "active": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxItems": 256
+              },
+              "bars": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 256
+              },
+              "svg": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "steps"
+      ]
+    },
+    "defaults": {
+      "steps": [
+        {
+          "title": "第一步",
+          "text": "说明本步观察到的变化。"
+        }
+      ]
+    },
+    "interaction": "步进、回放、速度",
+    "version": 1,
+    "editor": "properties",
+    "reader": "animation",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "code-trace": {
+    "type": "code-trace",
+    "label": "代码追踪",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "variables": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "array": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxItems": 256
+              },
+              "active": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxItems": 256
+              },
+              "bars": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 256
+              },
+              "svg": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "steps"
+      ]
+    },
+    "defaults": {
+      "steps": [
+        {
+          "title": "第一步",
+          "text": "说明本步观察到的变化。"
+        }
+      ]
+    },
+    "interaction": "步进、回放、速度",
+    "version": 1,
+    "editor": "properties",
+    "reader": "code-trace",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "quiz": {
+    "type": "quiz",
+    "label": "自测",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "single",
+                  "multiple",
+                  "boolean",
+                  "text"
+                ]
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "maxItems": 512
+              },
+              "answer": {
+                "type": [
+                  "array",
+                  "string",
+                  "boolean"
+                ]
+              },
+              "explanation": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "hints": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "maxItems": 512
+              },
+              "svg": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "kind",
+              "prompt",
+              "answer"
+            ]
+          },
+          "maxItems": 32
+        }
+      },
+      "required": [
+        "questions"
+      ]
+    },
+    "defaults": {
+      "questions": [
+        {
+          "kind": "single",
+          "prompt": "请选择答案",
+          "choices": [
+            "选项一",
+            "选项二"
+          ],
+          "answer": "选项一",
+          "hints": [],
+          "explanation": ""
+        }
+      ]
+    },
+    "interaction": "作答、提示、解析、重试",
+    "version": 1,
+    "editor": "properties",
+    "reader": "quiz",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "tabs": {
+    "type": "tabs",
+    "label": "标签页",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "title",
+              "blocks"
+            ]
+          },
+          "maxItems": 24
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "defaults": {
+      "items": [
+        {
+          "title": "第一部分",
+          "blocks": []
+        }
+      ]
+    },
+    "interaction": "嵌套组件",
+    "version": 1,
+    "editor": "properties",
+    "reader": "tabs",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "collapse": {
+    "type": "collapse",
+    "label": "折叠",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "title",
+              "blocks"
+            ]
+          },
+          "maxItems": 24
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "defaults": {
+      "items": [
+        {
+          "title": "第一部分",
+          "blocks": []
+        }
+      ]
+    },
+    "interaction": "嵌套组件",
+    "version": 1,
+    "editor": "properties",
+    "reader": "collapse",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "comparison": {
+    "type": "comparison",
+    "label": "对比",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "title",
+              "blocks"
+            ]
+          },
+          "maxItems": 24
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "defaults": {
+      "items": [
+        {
+          "title": "第一部分",
+          "blocks": []
+        }
+      ]
+    },
+    "interaction": "嵌套组件",
+    "version": 1,
+    "editor": "properties",
+    "reader": "comparison",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "columns": {
+    "type": "columns",
+    "label": "多列",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "title",
+              "blocks"
+            ]
+          },
+          "maxItems": 24
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "defaults": {
+      "items": [
+        {
+          "title": "第一部分",
+          "blocks": []
+        }
+      ]
+    },
+    "interaction": "嵌套组件",
+    "version": 1,
+    "editor": "properties",
+    "reader": "columns",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "cards": {
+    "type": "cards",
+    "label": "卡片组合",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "title",
+              "blocks"
+            ]
+          },
+          "maxItems": 24
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "defaults": {
+      "items": [
+        {
+          "title": "第一部分",
+          "blocks": []
+        }
+      ]
+    },
+    "interaction": "嵌套组件",
+    "version": 1,
+    "editor": "properties",
+    "reader": "cards",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "callout": {
+    "type": "callout",
+    "label": "提示说明",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "title",
+              "blocks"
+            ]
+          },
+          "maxItems": 24
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "defaults": {
+      "items": [
+        {
+          "title": "第一部分",
+          "blocks": []
+        }
+      ]
+    },
+    "interaction": "嵌套组件",
+    "version": 1,
+    "editor": "properties",
+    "reader": "callout",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "drawing": {
+    "type": "drawing",
+    "label": "自由绘图",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "kind": {
+                "enum": [
+                  "rect",
+                  "circle",
+                  "line",
+                  "arrow",
+                  "text"
+                ]
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "w": {
+                "type": "number"
+              },
+              "h": {
+                "type": "number"
+              },
+              "angle": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "fill": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "stroke": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "x",
+              "y",
+              "w",
+              "h"
+            ]
+          },
+          "maxItems": 256
+        },
+        "backdrop": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "shapes"
+      ]
+    },
+    "defaults": {
+      "width": 640,
+      "height": 360,
+      "shapes": []
+    },
+    "interaction": "图元编辑与 SVG 导出",
+    "version": 1,
+    "editor": "drawing",
+    "reader": "drawing",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "sandbox": {
+    "type": "sandbox",
+    "label": "高级实验静态说明",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": []
+    },
+    "defaults": {
+      "source": ""
+    },
+    "interaction": "静态降级",
+    "version": 1,
+    "editor": "properties",
+    "reader": "sandbox",
+    "theme": "inherit",
+    "security": "disabled",
+    "fallback": "text",
+    "export": "static"
+  }
+}

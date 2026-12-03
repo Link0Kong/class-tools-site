@@ -2647,7 +2647,13 @@ var DEVEDIT=false;
 function cbById(t,id,extra){return fetch(CB+t+"?select=*&id=eq."+encodeURIComponent(id),{headers:cbH(false,extra),cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http"+r.status);return r.json();}).then(function(a){return a[0]||null;});}
 function identityGet(){try{var x=nativeTool?nativeIdentity:JSON.parse(localStorage.getItem("zq_class_identity")||"null");return (x&&x.token&&x.sid)?x:null;}catch(e){return null;}}
 function identityStore(x){if(nativeTool){nativeIdentity=x;return;}try{localStorage.setItem("zq_class_identity",JSON.stringify(x));}catch(e){}}
-function identityClear(){if(nativeTool){nativeIdentity=null;return;}try{localStorage.removeItem("zq_class_identity");}catch(e){}}
+function identityClear(){if(nativeTool){nativeIdentity=null;return;}try{
+  var previous=identityGet();
+  if(previous)Object.keys(localStorage).forEach(function(key){
+    if(["recovery","recent","session"].some(function(kind){return key.indexOf("ct.knowledge."+kind+"."+previous.sid+".")===0;}))localStorage.removeItem(key);
+  });
+  localStorage.removeItem("zq_class_identity");
+}catch(e){}}
 function sessionGet(){var i=identityGet();return i?{acc:i.sid,identity:i}:null;}
 function authHdr(){var i=identityGet();return (i&&i.token)?{"X-Device-Id":i.token}:{};}
 
@@ -3499,6 +3505,7 @@ var TOOLS=[
  {k:"settings",n:"设置",d:"外观、备份与协议"},
  {k:"workbench",n:"工作台",d:"今日课程、个人任务和最新通知"},
  {k:"map",n:"地图",d:"校园 2.5D 地图与道路导航"},
+ {k:"knowledge",n:"知识工坊",d:"阅读、创作与分享可交互的知识讲解",url:"/knowledge/"},
  {k:"jw",n:"教务",d:"成绩、选课与考试",url:"http://210.34.74.77/sso.jsp"},
  {k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位；官方入口卡"}];
 
@@ -11024,6 +11031,7 @@ function enterClass(r){
   if(r.sid!==AUTH.sid){CM_LEAGUE=null;CM_LEAGUE_ERR="";CM_LEAGUE_P=null;CM_EDIT=false;rosterChoiceVersion++;resetRosterSearch("cmSearch");}
   AUTH.acc=r.sid; AUTH.sid=r.sid; AUTH.name=r.name||""; AUTH.role=r.role||""; AUTH.badge=r.badge||""; AUTH.is_admin=!!r.is_admin; AUTH.token=r.token; AUTH.ready=true;
   identityStore({token:r.token,sid:r.sid,name:r.name,role:r.role||"",badge:r.badge||"",is_admin:!!r.is_admin,ts:Date.now()});
+  if(!nativeTool && location.hash==="#tab=knowledge"){openKnowledgeStudio();return;}
   if(!nativeTool)try{localStorage.setItem("zq_last_identity",JSON.stringify({sid:r.sid,name:r.name}));}catch(e){}
   document.body.classList.remove("id-locked");
   var g=$("#idgate"); if(g)g.style.display="none";
@@ -19283,6 +19291,19 @@ var UG=(function(){
    回退：链接型工具没有页面，不写 CURTAB / history / POS；恢复路径（POS / popstate / renderTabs）
         也不会落到链接型工具，避免无手势自动打开外站。 */
 var JW_URL="http://210.34.74.77/sso.jsp";
+function openKnowledgeStudio(){
+  if(!AUTH.ready)return;
+  var path="/knowledge/";
+  try{
+    var pending=sessionStorage.getItem("knowledge.return");
+    sessionStorage.removeItem("knowledge.return");
+    var target=new URL(pending||path,location.origin);
+    if(target.origin===location.origin&&target.pathname===path)path=target.pathname+target.search+target.hash;
+  }catch(e){}
+  if(location.protocol==="file:"){location.assign("https://tool.furina.fun"+path);return;}
+  if(location.hash==="#tab=knowledge")history.replaceState(null,"",location.pathname+location.search+"#tab=workbench");
+  location.assign(path);
+}
 /* 链接型工具判定：目前只有 jw；今后任何带 url 的 TOOLS 条目都按同一规则处理 */
 function isLinkTool(k){
   if(k==null||k==="")return false;
@@ -19320,6 +19341,7 @@ function firstPageTab(home){
 (function(){
   var _gotoTab=gotoTab;
   gotoTab=function(k,noScroll){
+    if(k==="knowledge"){openKnowledgeStudio();return;}
     if(isLinkTool(k)){try{openJwDirect();}catch(e){}return;}
     /* 大屏是覆盖层而不是 #s- 页面：卡片/工具栏入口统一在这里打开，不切 CURTAB/history */
     if(k==="stage"){try{if(window.__openStage)window.__openStage();}catch(e){}return;}
