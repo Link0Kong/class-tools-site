@@ -189,3 +189,10 @@ class ManualRelease(unittest.TestCase):
             f.db.close(); f.open(); self.life=f.manager.life
             for _ in range(3): self.step()
             self.assertEqual(self.req("release_history")[0]["version"],"1.1.0")
+
+    def test_existing_version_in_legacy_history_cannot_be_reissued(self):
+        self.f.db.execute("INSERT INTO history VALUES(?,?,?,?,?)",("android","one","old-release",
+                          json.dumps({"version":"1.2.0","notes":"先前的正式版本"}),123))
+        self.edit("",version="1.2.0")
+        with self.assertRaisesRegex(ValueError,"已经发布过"): self.f.approve("release")
+        self.assertFalse(self.req("jobs"))

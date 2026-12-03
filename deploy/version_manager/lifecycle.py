@@ -76,6 +76,11 @@ class Lifecycle:
                 if not public_text_ok(note): raise ValueError("公开说明含内部路径、凭据或无效字段")
             if len(fields["notes"])>16000:
                 raise ValueError("公开说明超出长度限制")
+            # Legacy verified records can predate the channels projection. Even after a rollback,
+            # a previously issued official identifier must not be reused.
+            if db.execute("""SELECT 1 FROM history WHERE project=? AND json_extract(body,'$.version')=?
+                            AND json_extract(body,'$.component') IS NULL LIMIT 1""",(key,fields["version"])).fetchone():
+                raise ValueError("该正式版本号已经发布过")
             old=rows(db,"SELECT version,number FROM channels WHERE project=?",key)
             base=self.policy.get("baselines",{}).get(key,{})
             if base.get("version"): old.append(base)
