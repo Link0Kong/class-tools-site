@@ -72,7 +72,7 @@ class ContainerBuild:
 
     def check(self):
         pinned(self.config["docker"])
-        if not re.fullmatch(r"[\w./:-]+@sha256:[a-f0-9]{64}", self.config["image"]):
+        if not re.fullmatch(r"(?:[\w./:-]+@)?sha256:[a-f0-9]{64}", self.config["image"]):
             raise ValueError("需按摘要锁定离线 SDK 镜像")
 
     def build(self, root, snapshot, destination):

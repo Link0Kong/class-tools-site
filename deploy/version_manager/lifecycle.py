@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from adapters import file_hash
 from ledger import CREDENTIAL, audit, canonical, digest, now, pool, public_text_ok, read_draft, rows, uid, writing
-from sources import commits, observe
+from sources import commits, follows_release, observe
 
 def version_key(value):
     match=re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)(\d+))?",value)
@@ -21,6 +21,8 @@ class Lifecycle:
         self.projects,self.adapters,self.policy=projects,adapters,policy
 
     def workspace(self,key):
+        if key in self.policy.get("admin_mirrors", []):
+            return self.state/"sources"/key
         if key in self.policy.get("tracked_projects",[]) and (self.state/"sources"/key/".ready").is_file():
             return self.state/"sources"/key
         return self.root
@@ -57,6 +59,10 @@ class Lifecycle:
             if r["error"]: errors.append(r["repo"]+" · "+r["error"])
             if r["dirty"]: errors.append(r["repo"]+" 有未提交变更")
         entries=pool(db,key)
+        deferred = []
+        if manual and key in self.policy.get("admin_mirrors", []):
+            deferred = [e["id"] for e in entries if follows_release(self.workspace(key), config["sources"], heads, e)]
+            entries = [e for e in entries if e["id"] not in deferred]
         if not manual and (not entries or any(e["fields"]["disposition"]=="incomplete" for e in entries)):
             errors.append("更新池为空或仍有未补充的变更")
         try:
@@ -140,6 +146,7 @@ class Lifecycle:
         snapshot={"schema_version":1,"project":key,"draft_revision":draft["revision"],"draft":fields,"heads":heads,
                   "bases":bases,"channel_bases":channel_bases,"environment":self.environment(key),"changes":entries,"tests":tests,"adapter":adapter.id if adapter else ""}
         if risk_evidence: snapshot["risk_evidence"]=risk_evidence
+        if deferred: snapshot["pending_next_commit"]=deferred
         return {"errors":list(dict.fromkeys(errors)),"snapshot":snapshot,"hash":digest(snapshot)}
 
     def active(self,key):

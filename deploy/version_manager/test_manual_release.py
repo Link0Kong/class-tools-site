@@ -32,6 +32,32 @@ class ManualRelease(unittest.TestCase):
         self.assertTrue(manual_release.tick(self.life))
         self.assertTrue(self.life.run_one())
 
+    def test_only_verified_next_internal_commit_remains_pending(self):
+        import shutil
+        import subprocess
+        self.note()
+        release_head = self.f.git("rev-parse", "HEAD")
+        next_sha = self.f.commit("尚待其他端上线")
+        data = {"id":"later", "fields":{"title":"下次更新","files":["android"],"compatibility":True},
+                "links":[{"repo":"src","sha":next_sha}]}
+        self.req("register", data)
+        self.f.git("checkout", "--quiet", "--detach", release_head)
+        mirror = self.life.state/"sources"/"android"/"src"
+        mirror.parent.mkdir(parents=True)
+        shutil.copytree(self.f.repo, mirror)
+        self.f.policy["admin_mirrors"] = ["android"]
+        self.edit()
+        report = self.life.report("android", manual=True)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["snapshot"]["pending_next_commit"], ["later"])
+        self.f.approve("release")
+        for _ in range(3): self.step()
+        self.assertEqual([e["id"] for e in self.req("project")["entries"]], ["later"])
+        # When that commit is actually selected, its compatibility check must run.
+        subprocess.run(["git","-C",str(mirror),"checkout","--quiet","--detach",next_sha],check=True)
+        self.edit(version="1.2.0")
+        self.assertTrue(any("兼容" in error for error in self.life.report("android",manual=True)["errors"]))
+
     def test_no_release_from_edit_register_old_policy_or_replay(self):
         self.f.policy["auto_delivery"]={"id":"old","projects":{"android":["one"]}}
         with patch.object(client,"LOCAL",self.f.state), patch.object(client,"call",side_effect=lambda r:self.f.manager.dispatch(r)):

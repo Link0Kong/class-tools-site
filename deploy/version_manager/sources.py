@@ -27,6 +27,23 @@ def changed_files(repo, sha, paths):
     value=git(repo,"diff-tree","--root","-m","--no-renames","--no-commit-id","--name-only","-r","-z",sha,"--",*paths)
     return sorted(set(filter(None,value.split("\0"))))
 
+def follows_release(root, sources, heads, entry):
+    """An internal change on the immediate next commit stays in the pending pool."""
+    fields = entry["fields"]
+    if fields.get("public") or fields["disposition"] != "pending" or len(entry["links"]) != 1 or not fields.get("files"):
+        return False
+    link = entry["links"][0]
+    name, sha = link["repo"], link["sha"]
+    source = next((s for s in sources if s["repo"] == name and "paths" in s), None)
+    if not source or not SHA.fullmatch(sha) or not SHA.fullmatch(heads.get(name, "")):
+        return False
+    try:
+        parent = git(root/name, "show", "-s", "--format=%P", sha)
+        return (parent == heads[name] and
+                set(changed_files(root/name, sha, source["paths"])) == set(fields["files"]))
+    except (ValueError, OSError):
+        return False
+
 def observe(db, root, key, source, record=True):
     name=source["repo"]
     repo=root/name

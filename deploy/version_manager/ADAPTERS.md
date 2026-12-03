@@ -47,6 +47,8 @@ delivery 渠道在 channels.delivery.directory 指定独占目录。目录需已
 
 ## 平台回执与失败恢复
 
+本机维护的交付镜像可将项目键列入受保护策略的 `admin_mirrors`。执行器在其数据目录的 `sources/<项目键>/<仓名>` 读取固定提交。管理员更新这些镜像后，再从控制端确认发布。某条内部待发记录如果只关联交付提交的直接后继，且登记文件与该后继的实际变更完全相符，会留到后续版本。选中该后继后会执行该记录原有的依赖与兼容校验。离线构建镜像可以登记仓库清单摘要，或者登记本机不可变的 `sha256:<64 位十六进制镜像 ID>`。
+
 微信渠道配置 cli、appid、observe。云函数渠道配置 cli、environment、function、observe，仅对明确登记的一项函数执行上传。每个连接器是受保护、固定摘要的可执行文件，以标准输入和标准输出传输 UTF-8 JSON。部署账户与只读观察账户分开。对于 Windows SDK 的批处理入口，应由管理员固定其整套 SDK 安装及受控参数。
 
 - 平台观察器接收 action=observe、project、channel、snapshot、sha256、version、number、baseline、submission_id。即使写入回执丢失，也要能按快照及产物关联查询。返回前六项身份字段、status 和实际观测证据。waiting_review 须给供应商 submission_id。published 须给 evidence 和新 marker。baseline_verified 须给已核对的基线 marker、pending=false 和 evidence，以证明没有进行中的提交。观察器应从供应商后台或独立审计源取证。

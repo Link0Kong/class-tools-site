@@ -16,6 +16,8 @@ def upstream(repo,*args):
     return process.stdout.decode("ascii","replace").strip()
 
 def sync(life,key):
+    if key in life.policy.get("admin_mirrors", []):
+        return  # The operator provisions and pins this project's isolated release checkout.
     rules=life.policy.get("source_remotes",{})
     if key not in life.policy.get("tracked_projects",[]): return
     root=life.state/"sources"/key
