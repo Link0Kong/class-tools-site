@@ -9,7 +9,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from assemble import CSC, HERE, VM, MODULES, compile_cs
 from sources import git
 
-def assemble(folder):
+def assemble(folder, retire_old_sdk=False):
     workspace=VM.parents[2]
     catalog=json.loads((VM/"projects.json").read_text("utf8"))
     remotes={}
@@ -34,6 +34,10 @@ def assemble(folder):
             z.write(helper,helper.name)
             z.write(VM/"projects.json","catalog.json")
             z.write(HERE/"upgrade.py","upgrade.py")
+            z.write(HERE/"native-task.ps1","native-task.ps1")
+            z.write(HERE/"check_native.py","check_native.py")
+            if retire_old_sdk:
+                z.write(HERE/"retire_sdk.py","retire_sdk.py")
             z.writestr("inputs.json",json.dumps({"remotes":remotes}))
         exe=folder/"ClassTools.ManualReleaseSetup.exe"
         subprocess.run([str(CSC),"/nologo","/target:winexe","/platform:x64","/codepage:65001","/optimize+",
@@ -43,4 +47,6 @@ def assemble(folder):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path)
-    print(assemble(parser.parse_args().folder.resolve()))
+    parser.add_argument("--retire-old-sdk",action="store_true")
+    args=parser.parse_args()
+    print(assemble(args.folder.resolve(),args.retire_old_sdk))

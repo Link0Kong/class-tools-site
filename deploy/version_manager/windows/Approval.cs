@@ -35,10 +35,12 @@ internal static class Approval
             long expires = Convert.ToInt64(msg["expires"]);
             var channels=string.Join("、", ((System.Collections.IEnumerable)msg["channels"]).Cast<object>());
             string notes=Convert.ToString(draft["notes"]);
+            var heads=(Dictionary<string,object>)snap["heads"];
             string details="发布项目　"+(pack.ContainsKey("name") ? pack["name"] : msg["project"])+"\n当前正式版本　"+
                 (pack.ContainsKey("current") ? pack["current"] : "未核实")+"\n下次发布版本　"+msg["version"]+
                 "\n执行操作　"+((action=="release" || action=="resume_release") && pack.ContainsKey("operation") ? pack["operation"] : Actions[action])+" · "+channels+"\n\n更新说明\n"+
-                (notes.Length==0 ? "本次没有更新说明。确认继续发布？" : notes);
+                (notes.Length==0 ? "本次没有更新说明。确认继续发布？" : notes)+
+                "\n\n本次锁定的源码\n"+string.Join("\n", heads.Select(pair=>pair.Key+"　"+pair.Value));
             using (var box = new Form { Text="班级工具站 · 管理员确认",Width=680,Height=510,
                     StartPosition=FormStartPosition.CenterScreen }) {
                 var display=new TextBox { Multiline=true, ReadOnly=true, Dock=DockStyle.Fill,

@@ -1,6 +1,6 @@
 # 版本管理
 
-控制台左侧打开「版本管理」，选择项目即可查看正式版本、发布时间及待发布说明。版本号输入框的建议值只供参考。整段说明支持复制、粘贴、删改和排序，停笔、切换项目或关闭窗口时自动保存。其他窗口同时改写时，可在冲突窗口对照两份内容再保存。发布历史按时间倒序排列。
+控制台左侧打开「版本管理」，选择项目即可查看正式版本、发布时间及待发布说明。版本号输入框的建议值只供参考。整段说明支持复制、粘贴、删改和排序，停笔、切换项目或关闭窗口时自动保存。其他窗口同时改写时，可在冲突窗口对照两份内容再保存。发布历史按时间倒序排列。页面分别显示各渠道的最近核实版本和当前阶段，点击「发布条件」可查看源码和渠道预检。
 
 ## 日常开发
 
@@ -33,13 +33,19 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 受保护服务与普通开发环境保持原有权限边界。首次接入或从旧自动执行节点升级时，在维护窗口备份账本及配置，完成已有活动发布，核对旧登记收件箱。由管理员通过原安装流程升级执行代码和 Windows 确认程序，再运行 `python -X utf8 web/deploy/version_manager/client.py connect`。命令使用已登记的本机操作员身份，验证新协议，将开发待发记录事务性合入受保护账本。冲突会中止迁移。成功后 CLI 和编辑器使用同一受保护账本，保留本地历史供查询。旧客户端已有独立 release-client.json 的安装沿用原连接。源码更新与节点安装分别进行。
 
+配对后，登记、编辑和执行都使用受保护服务的一本活动账。开发库保留配对标记和原始历史。构建临时文件随任务清理。
+
 升级工具源码位于 `windows/assemble_upgrade.py`。它保留原镜像、已开通的项目权限和渠道范围，移除旧自动交付策略。每个项目仍需真实基线、可复现源码、签名或上传环境和独立渠道观察器。首页可设置 `adapters.web.homepage=true` 和 `release_channels.web=["oss","ecs"]`，沿用已有首页哈希资源校验、OSS 与 ECS 云助手。可用旧 route.json 的提交及入口摘要核对源码与两个渠道的现状，再登记正式基线。其他网页和服务使用原先配置的组件适配器。详见[渠道配置](ADAPTERS.md)。
 
-## 离线验收
+## 备份和恢复
+
+运行 `client.py backup` 备份开发账本。新版节点支持 `client.py backup --protected`，备份存放在节点受保护的 backups 目录中。SQLite 在线备份包含 WAL 中已提交的内容，并检查完整性和外键。运行 `client.py restore --file 备份文件 --to 新目录` 得到可单独打开的恢复库。正式恢复时，管理员在维护窗口停止服务，保全当前账本及 WAL/SHM，核对恢复库、同批策略、候选与回执后再换入原目录。配对状态和待重放 outbox 一起保留。
+
+## 本机验证
 
 ```console
 python -X utf8 -m unittest discover -s web/deploy/version_manager -p "test_*.py"
 dotnet build service-console/ServiceConsole.csproj -c Debug
 ```
 
-WPF 冒烟使用 `checks/ui/UiCheck.csproj -- --versions 临时工作区`，临时工作区需提供本模块源码、可写的独立账本目录及空的 `ui-fixture` 标记。测试渠道仅在临时目录内工作。
+双进程界面验收使用 Windows 仓中 `service-console/versions/tests/VersionUiCheck.csproj`。独立工作区需要本模块、空的 ui-fixture 标记和测试历史。write 和 reopen 依次验证九个单元、自动保存、关闭重开、渠道状态、长文本和深浅主题。带此标记的 CLI 只使用本地隔离账本。

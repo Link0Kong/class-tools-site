@@ -7,7 +7,7 @@ from adapters import Showcase, file_hash
 from build_worker import pack, safe_relative
 from channel_store import DirectoryStore, OssStore, checksum, public_digest
 from ledger import canonical, digest
-from managed_build import AndroidSigner, ContainerBuild, NATIVE, endpoint, git_inputs, pinned
+from managed_build import AndroidSigner, ContainerBuild, NativeBuild, NATIVE, endpoint, git_inputs, pinned
 from platform_channels import StaticSite, deploy_function, wechat_upload
 from service_channel import ServiceChannel
 
@@ -38,7 +38,8 @@ class Unit:
     def __init__(self, key, config, registered):
         self.key, self.config, self.registered = key, config, registered
         self.id = key+"-managed-v1"
-        self.builder = ContainerBuild(config.get("build", {}))
+        profile = config.get("build", {})
+        self.builder = ContainerBuild(profile) if profile.get("image") else NativeBuild(key, profile)
 
     def selection(self):
         selection = NATIVE[self.key].copy()
@@ -76,7 +77,6 @@ class Android(Unit):
         self.signer.check()
         checked["package"] = "com.furina.classtools"
         checked["certificate"] = self.config.get("sign",{}).get("certificate","")
-        checked["sdk_image"] = self.config.get("build",{}).get("image","")
         return checked
 
     def check_draft(self, draft):
@@ -320,7 +320,7 @@ class Platform(Unit):
         if any(observed.get(k) != v for k,v in request.items() if k != "baseline"):
             raise ValueError("平台观察回执与申请的项目、渠道、快照或候选不一致")
         status = observed.get("status")
-        if status in ("uploaded","waiting_review") and channel in ("wechat","appgallery","platform") and observed.get("submission_id"):
+        if status in ("uploaded","waiting_review","approved") and channel in ("wechat","appgallery","platform") and observed.get("submission_id"):
             return {"status":status,"submission_id":observed["submission_id"],"sha256":request["sha256"]}
         if (status == "baseline_verified" and observed.get("marker") == request["baseline"]
                 and observed.get("pending") is False and observed.get("evidence")):

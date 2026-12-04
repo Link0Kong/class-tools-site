@@ -9,7 +9,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
-from ledger import CREDENTIAL, canonical, db_open, digest, pool, uid, writing
+from ledger import CREDENTIAL, canonical, copy_database, db_open, digest, pool, uid, writing
 from manager import Manager
 import workspace
 
@@ -23,6 +23,8 @@ ROUTE = "manual-release-host-v1"
 
 
 def remote(request, config):
+    if (ROOT/"ui-fixture").is_file():
+        raise ValueError("隔离验收工作区只能使用自己的版本账本")
     token = json.loads(config.read_text("utf8"))["token"]
     raw = canonical(request).encode()
     if len(raw) > 1048576:
@@ -71,7 +73,7 @@ def call(req):
     with contextlib.closing(db_open(LOCAL)) as db:
         with writing(db):
             paired = db.execute("SELECT 1 FROM requests WHERE id=? AND digest='paired'", (ROUTE,)).fetchone()
-            if not paired and not CONFIG.is_file():
+            if (ROOT/"ui-fixture").is_file() or (not paired and not CONFIG.is_file()):
                 if req["action"] in ("prepare_windows","confirm_windows"):
                     raise ValueError("请先接入新版受保护执行节点，当前更新说明已保存在本机")
                 return Manager(db,ROOT,LOCAL,json.loads((HERE/"projects.json").read_text("utf8"))).dispatch(
@@ -79,7 +81,20 @@ def call(req):
         # A configured pre-upgrade client may still point at an automatic service. Probe its protocol first.
         if not paired and req["action"]!="catalog":
             remote(request("catalog"),config)
+        if req["action"]=="readiness":
+            page = remote(request("page",req["project"]),config)
+            if "channel_status" not in page:
+                reason = ("当前节点在点击发布时检查源码、工具和渠道；新版节点支持单独预检。"
+                          if page["enabled"] else "此节点尚未开通该项目的正式发布权限。")
+                return {"errors":[reason],"heads":{}}
         result = remote(req,config)
+        if req["action"]=="catalog":
+            for unit in result:
+                unit["name"]=workspace.NAMES.get(unit["project"],unit["name"])
+        if req["action"]=="page" and "channel_status" not in result:
+            # A desktop can be upgraded independently of a commissioned service.
+            manifests = remote(request("manifest",req["project"]),config)
+            result["channel_status"] = workspace.channel_states(result["channels"],manifests,result["log"],bool(result["active"]))
         if paired and req["action"] in ("release_history","page"):
             records = workspace.history(db,req["project"])
             if req["action"]=="release_history":
@@ -109,15 +124,24 @@ def submit(req):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command",choices=("append","request","replay","overview","connect"))
+    parser.add_argument("command",choices=("append","request","replay","overview","connect","backup","restore"))
     parser.add_argument("project",nargs="?")
     parser.add_argument("--id")
     parser.add_argument("--note")
     parser.add_argument("--evidence",default="")
     parser.add_argument("--commit",action="append",default=[],metavar="REPO=SHA")
     parser.add_argument("--file",type=Path)
+    parser.add_argument("--to",type=Path,help="将备份恢复到一个全新的账本目录")
     parser.add_argument("--protected",action="store_true")
     args = parser.parse_args()
+    if args.command=="restore":
+        if not args.file or not args.to or args.to.exists():
+            parser.error("restore 需要 --file 备份文件 和 --to 尚不存在的目录")
+        return copy_database(args.file,args.to/"versions.sqlite3")
+    if args.command=="backup":
+        if args.protected:
+            return remote(request("backup"), CONFIG if CONFIG.is_file() else ENROLLED)
+        return copy_database(LOCAL/"versions.sqlite3", LOCAL/"backups"/(uid()+".sqlite3"))
     if args.command=="connect":
         return connect()
     if args.command=="append":
@@ -131,10 +155,17 @@ def main():
                               "append-"+digest([args.project,args.id])))
     if args.command=="replay":
         results = []
+        failures = []
         for path in sorted((LOCAL/"outbox").glob("*.json")):
-            if path.is_file():
+            try:
                 results.append(call(json.loads(path.read_text("utf8"))))
                 path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                if path.exists(): failures.append(path.name)
+            except (OSError, ValueError, PermissionError):
+                failures.append(path.name)
+        if failures:
+            raise ValueError(f"已重放 {len(results)} 条，另有 {len(failures)} 条保留在 outbox。首个文件为 "+failures[0])
         return results
     if args.command=="overview":
         return call(request("overview"))

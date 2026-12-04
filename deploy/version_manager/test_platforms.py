@@ -135,7 +135,7 @@ class Platforms(unittest.TestCase):
         unit=Platform("mp",{"channels":{"wechat":chan}}, {})
         snap={"draft":self.draft,"channel_bases":{"wechat":checksum(self.old)}}
         request=unit.request(snap,out,"wechat")
-        statuses=["baseline_verified","baseline_verified","waiting_review","published"]
+        statuses=["baseline_verified","baseline_verified","waiting_review","approved","published"]
         def observe(config, payload):
             self.assertEqual(payload["action"],"observe")
             status=statuses.pop(0)
@@ -147,6 +147,8 @@ class Platforms(unittest.TestCase):
             result=unit.verify_channel(self.root,snap,out,"wechat",{"result":result})
             self.assertEqual(result["status"],"waiting_review")
             self.assertIn("upload",upload.call_args.args[0])
+            result=unit.verify_channel(self.root,snap,out,"wechat",{"result":result})
+            self.assertEqual(result["status"],"approved")
             self.assertEqual(unit.verify_channel(self.root,snap,out,"wechat",{"result":result})["status"],"published")
             self.assertEqual(upload.call_count,1)
 

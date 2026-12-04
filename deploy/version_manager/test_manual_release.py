@@ -1,5 +1,7 @@
 """Offline acceptance through the editor, confirmation, durable worker and simulated channels."""
 import json
+import sqlite3
+import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -222,3 +224,34 @@ class ManualRelease(unittest.TestCase):
         self.edit("",version="1.2.0")
         with self.assertRaisesRegex(ValueError,"已经发布过"): self.f.approve("release")
         self.assertFalse(self.req("jobs"))
+
+    def test_network_outbox_replays_after_ack_loss_and_survives_other_bad_request(self):
+        f=self.f
+        req=client.request("append","server",{"id":"outage","note":"网络恢复后的更新"},"stable-outage")
+        def deliver(request):
+            return f.manager.dispatch(request, "fixture", "operator")
+        with patch.object(client,"LOCAL",f.state),patch.object(client,"call",side_effect=OSError("offline")):
+            with self.assertRaises(OSError): client.submit(req)
+        folder=f.state/"outbox"
+        self.assertEqual(len(list(folder.glob("*.json"))),1)
+        deliver(req)  # The first response was lost after commit.
+        (folder/"0-bad.json").write_text("{","utf8")
+        with patch.object(client,"LOCAL",f.state),patch.object(client,"call",side_effect=deliver), \
+                patch.object(sys,"argv",["client","replay"]):
+            with self.assertRaisesRegex(ValueError,"已重放 1 条"): client.main()
+        self.assertEqual([p.name for p in folder.iterdir()],["0-bad.json"])
+        self.assertEqual(self.req("page",key="server")["notes"],"网络恢复后的更新")
+
+    def test_backup_restore_includes_wal_and_refuses_overwrite(self):
+        from ledger import copy_database
+        from contextlib import closing
+        self.note()
+        self.edit("已保存的隔离草稿")
+        backup=self.f.root/"backup.sqlite3"
+        restored=self.f.root/"recovered/versions.sqlite3"
+        copy_database(self.f.state/"versions.sqlite3",backup)
+        copy_database(backup,restored)
+        with self.assertRaises(FileExistsError): copy_database(backup,restored)
+        with closing(sqlite3.connect(restored)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0],"ok")
+            self.assertEqual(json.loads(db.execute("SELECT body FROM drafts").fetchone()[0])["notes"],"已保存的隔离草稿")

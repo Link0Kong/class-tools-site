@@ -43,8 +43,9 @@ def build(sha=None):
         # The reviewed development gate still applies to every production packaging task.
         rule="packageTasks.matches(it.name)"
         if rule not in gate: raise ValueError("测试构建配方与当前提交不匹配")
-        debug_gate=gate.replace(rule,'('+rule+' && !it.name.contains("Debug", ignoreCase = true))')
-        gradle_file.write_text(original.replace(gate,debug_gate,1),encoding="utf8")
+        if "assemble(Debug|Release)" in gate:
+            debug_gate=gate.replace(rule,'('+rule+' && !it.name.contains("Debug", ignoreCase = true))')
+            gradle_file.write_text(original.replace(gate,debug_gate,1),encoding="utf8")
         subprocess.run([str(gradle),"--offline","--console=plain","--no-configuration-cache",
                         "-Dorg.gradle.java.installations.paths="+str(toolchain/"jdk17"),
                         ":app:assembleDebug"],cwd=src,env=env,check=True,timeout=3000)

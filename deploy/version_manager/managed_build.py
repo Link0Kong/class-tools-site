@@ -59,14 +59,41 @@ def export_inputs(root, inputs, folder):
     for repo, src in inputs.items():
         safe_relative(repo)
         path = folder/(repo+".zip")
-        raw = git(root/repo, "archive", "--format=zip", src["sha"], "--", *src["paths"], binary=True)
-        path.write_bytes(raw)
+        git(root/repo, "archive", "--format=zip", "--output="+str(path.resolve()), src["sha"], "--", *src["paths"])
         with zipfile.ZipFile(path) as z:
             if not any(not i.is_dir() for i in z.infolist()):
                 raise ValueError("配置的源码范围为空")
 
 
+class NativeBuild:
+    """Export reviewed objects once. Only the ordinary build identity executes project code."""
+    def __init__(self, project, config):
+        self.project, self.config = project, config
+
+    def check(self):
+        if self.project != "mp":
+            from native_build import check_profile
+            check_profile(self.project, self.config)
+
+    def build(self, root, snapshot, destination):
+        from build_worker import native, unpack
+        from native_build import run_job
+        self.check()
+        inputs = snapshot["tests"]["inputs"]
+        draft = {k: snapshot["draft"][k] for k in ("version", "number")}
+        if self.project == "mp":
+            # The mini program candidate is a deterministic ZIP. This recipe executes no repository code.
+            with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+                work = Path(tmp)
+                export_inputs(root, inputs, work)
+                unpack(work/"mp-class-tools.zip", work/"mp-class-tools")
+                native("mp", work, destination, draft)
+            return
+        run_job(self.project, self.config, root, inputs, draft, destination)
+
+
 class ContainerBuild:
+    """Compatibility for an explicitly pinned, already commissioned offline image."""
     def __init__(self, config):
         self.config = config
 

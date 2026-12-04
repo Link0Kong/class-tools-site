@@ -42,7 +42,7 @@ class Lifecycle:
         checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
                    ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py","executor.py",
                     "release_units.py","managed_build.py","channel_store.py","build_worker.py","platform_channels.py",
-                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","manual_release.py","workspace.py","delivery_inputs.py","web_home_delivery.py")}
+                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","manual_release.py","workspace.py","delivery_inputs.py","web_home_delivery.py","native_build.py")}
         return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0],
                 "profile":digest(self.policy.get("adapters",{}).get(key,{}))}
 
@@ -167,12 +167,12 @@ class Lifecycle:
             raise ValueError("执行环境或发布配置已改变，请重新审核")
         artifact=""
         if action=="resume_release":
-            if snap["state"] not in ("build_failed","built","partial","publish_uncertain","external_review","external_upload","reviewed"):
+            if snap["state"] not in ("build_failed","built","partial","publish_uncertain","external_review","external_approved","external_upload","reviewed"):
                 raise ValueError("发布正在进行")
         elif action=="build":
             if snap["state"] not in ("reviewed","build_failed"): raise ValueError("当前状态不能授权构建")
         elif action in ("publish","verify_channel"):
-            if snap["state"] not in ("built","partial","publish_failed","external_review","external_upload","publish_uncertain"):
+            if snap["state"] not in ("built","partial","publish_failed","external_review","external_approved","external_upload","publish_uncertain"):
                 raise ValueError("当前状态不能执行渠道操作")
             previous=self.db.execute("""SELECT state,details FROM jobs WHERE snapshot=? AND channel=? AND action='publish'
                 ORDER BY rowid DESC LIMIT 1""",(snap["id"],channel)).fetchone()
@@ -333,14 +333,15 @@ class Lifecycle:
                         db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else "built",ident))
                         audit(db,"executor","baseline_verified",snap["project"],{"job":job["id"],"channel":job["channel"]})
                     return True
-                if details["result"].get("status") in ("uploaded","waiting_review"):
+                if details["result"].get("status") in ("uploaded","waiting_review","approved"):
                     status=details["result"]["status"]
                     if not details["result"].get("submission_id") or details["result"].get("sha256")!=info["sha256"]:
                         raise ValueError("外部平台送审回执不完整")
                     with writing(db):
                         db.execute("UPDATE jobs SET state=?,ended=?,details=? WHERE id=?",(status,now(),canonical(details),job["id"]))
                         partial=db.execute("SELECT 1 FROM history WHERE snapshot=?",(ident,)).fetchone()
-                        db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else ("external_upload" if status=="uploaded" else "external_review"),ident))
+                        external={"uploaded":"external_upload","waiting_review":"external_review","approved":"external_approved"}
+                        db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else external[status],ident))
                         audit(db,"executor","external_review",snap["project"],details["result"])
                     return True
                 if details["result"].get("status") not in (None,"published") or details["result"].get("sha256")!=info["sha256"]:

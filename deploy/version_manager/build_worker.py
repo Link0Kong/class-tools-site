@@ -1,7 +1,8 @@
-"""Build recipes for an offline SDK container. This module is mounted read-only."""
+"""Native build recipes for a disposable copy of reviewed sources."""
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -63,9 +64,14 @@ def replace_once(text, pattern, replacement):
 
 
 def run(args, directory):
-    executable = shutil.which(args[0])
+    executable = os.environ.get("CT_NATIVE_TOOL") or shutil.which(args[0])
     if not executable:
-        raise ValueError("隔离 SDK 镜像缺少工具 " + args[0])
+        raise ValueError("本机构建环境缺少工具 " + args[0])
+    if args[0] == "gradle" and os.environ.get("CT_NATIVE_JDK17"):
+        args = [args[0], "-Dorg.gradle.java.installations.paths="+os.environ["CT_NATIVE_JDK17"], *args[1:]]
+    if args[0] == "dotnet" and os.environ.get("CT_NATIVE_NUGET_SOURCE"):
+        args = [*args, "--source", os.environ["CT_NATIVE_NUGET_SOURCE"], "-p:NuGetAudit=false",
+                "-p:UseSharedCompilation=false", "--disable-build-servers"]
     subprocess.run([executable, *args[1:]], cwd=directory, stdin=subprocess.DEVNULL, check=True, timeout=1800)
 
 
@@ -75,6 +81,7 @@ def android_gate(text):
     if not match or hashlib.sha256(match[0].encode()).hexdigest() not in {
         "f0684ef51545a2de4e4354afcea235f5b3e8b65b14941748a87cff19f1951980",
         "a882021735d32ffdf63a96a342ac8184059072a7160c2eab135eeb99f45aa6d6",
+        "a34456925a2ecf3c546f7bd65fae675c383755bd781ebd81dbb703585165b76f",
     }:
         raise ValueError("Gradle 门禁已改变，需重新核对离线构建配方")
     return match[0]

@@ -67,9 +67,30 @@ def db_open(directory):
         db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=2; COMMIT;")
     return db
 
+
+def copy_database(source, destination):
+    """Create a separately openable SQLite backup, including committed WAL pages."""
+    source, destination = Path(source).resolve(strict=True), Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # Never overwrite an existing ledger, rollback file or concurrent recovery.
+    destination.touch(exist_ok=False)
+    try:
+        with contextlib.closing(sqlite3.connect(source.as_uri()+"?mode=ro", uri=True)) as src, \
+             contextlib.closing(sqlite3.connect(destination)) as out:
+            src.backup(out)
+            if (out.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or
+                    out.execute("PRAGMA foreign_key_check").fetchone() or
+                    not {"entries","drafts","history","jobs","receipts"}.issubset(
+                        row[0] for row in out.execute("SELECT name FROM sqlite_master WHERE type='table'"))):
+                raise ValueError("版本账本备份未通过完整性检查")
+        return {"file":destination.name, "bytes":destination.stat().st_size}
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+
 @contextlib.contextmanager
-def writing(db):
-    db.execute("BEGIN IMMEDIATE")
+def writing(db, *, immediate=True):
+    db.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
     try:
         yield
         db.commit()

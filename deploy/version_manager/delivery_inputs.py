@@ -40,6 +40,12 @@ def sync(life,key):
         if len(refs)!=2 or len(set(refs))!=1: raise ValueError(name+" 的双远端提交尚未一致")
         heads[name]=refs[0]
         dest=root/name
+        # Each release unit keeps its own immutable checkout. Several units use the same web
+        # repository, so new objects are fetched into a single protected store per repository.
+        cache=life.state/"git-objects"/name
+        if not cache.exists():
+            cache.parent.mkdir(parents=True,exist_ok=True)
+            upstream(root,"init","--bare","--template=",str(cache))
         if not dest.exists():
             with tempfile.TemporaryDirectory(dir=root) as tmp:
                 src=Path(tmp)/"repository"
@@ -47,8 +53,17 @@ def sync(life,key):
                 upstream(src,"sparse-checkout","set","--no-cone","/.classtools-release-sparse")
                 src.rename(dest)
         if upstream(dest,"rev-parse","--is-bare-repository")!="false": raise ValueError("源码镜像类型无效")
+        alternates=dest/".git/objects/info/alternates"
+        object_path=(cache/"objects").resolve().as_posix()
+        lines=alternates.read_text("utf8").splitlines() if alternates.exists() else []
+        if object_path not in lines:
+            alternates.write_text("\n".join([*lines,object_path])+"\n","utf8")
         exists=subprocess.run(["git","-C",str(dest),"cat-file","-e",refs[0]+"^{commit}"],capture_output=True).returncode==0
-        if not exists: upstream(dest,"fetch","--no-tags",recipe["urls"][0],"refs/heads/"+branch)
+        if not exists:
+            upstream(cache,"fetch","--no-tags","--no-auto-maintenance",recipe["urls"][0],"refs/heads/"+branch)
+            if git(cache,"rev-parse","FETCH_HEAD^{commit}")!=refs[0]:
+                raise ValueError("拉取期间远端分支已变化")
+            upstream(cache,"update-ref","refs/classtools/"+refs[0],refs[0])
         if git(dest,"rev-parse",refs[0]+"^{commit}")!=refs[0]: raise ValueError("拉取期间远端分支已变化")
     for repo,sha in heads.items(): upstream(root/repo,"checkout","--quiet","--detach",sha)
     (root/".ready").touch()

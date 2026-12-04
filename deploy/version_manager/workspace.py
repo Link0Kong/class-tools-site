@@ -4,6 +4,21 @@ import json
 from ledger import canonical, pool, public_text_ok, read_draft, rows
 from lifecycle import version_key
 
+NAMES = {"android":"Android 枫丹工具箱","windows":"Windows 客户端","console":"电脑服务控制端"}
+
+
+def channel_states(channels, manifests, log, active):
+    result = []
+    for channel in channels:
+        previous = next((r for r in manifests if r.get("channel") == channel), {})
+        latest = next((j for j in reversed(log) if j["channel"] == channel), {}) if active else {}
+        status = latest.get("state", "")
+        if status == "done":
+            status = "verified" if previous else "unverified"
+        result.append({"channel":channel, "version":previous.get("version", ""),
+                       "state":status or ("verified" if previous else "unverified")})
+    return result
+
 
 def public_notes(entries):
     return {e["id"]: (e["revision"], e["fields"]["public_text"]) for e in entries
@@ -92,7 +107,10 @@ def page(life, key):
     if snapshot:
         for job in life.db.execute("SELECT action,channel,state,details FROM jobs WHERE snapshot=? ORDER BY rowid", (snapshot["id"],)):
             error = json.loads(job["details"]).get("error", "")
-            details.append({"stage": job["action"], "channel": job["channel"], "state": job["state"],
+            result = json.loads(job["details"]).get("result", {})
+            details.append({"stage": job["action"], "channel": job["channel"],
+                            "state": result.get("status") if job["state"]=="done" and result.get("status") in
+                            ("baseline_verified","uploaded","waiting_review","approved","published") else job["state"],
                             "error": error if public_text_ok(error) else "详细错误含私有信息，已隐藏"})
     issue = life.db.execute("SELECT action,detail FROM audit WHERE project=? ORDER BY id DESC LIMIT 1",(key,)).fetchone()
     blocked = json.loads(issue["detail"]).get("reason","") if active and issue and issue["action"]=="release_blocked" else ""
@@ -100,7 +118,7 @@ def page(life, key):
     if active:
         from manual_release import grant
         approval = grant(life, active["id"])
-        retry = active["state"] in ("built","reviewed","partial","external_review","external_upload","publish_uncertain") and not approval
+        retry = active["state"] in ("built","reviewed","partial","external_review","external_approved","external_upload","publish_uncertain") and not approval
         if approval and active["state"] in ("built","partial"):
             recent = life.db.execute("""SELECT j.state,r.signature FROM jobs j JOIN receipts r
                 ON r.nonce=json_extract(j.details,'$.receipt') WHERE j.snapshot=? AND j.action='publish'
@@ -109,9 +127,15 @@ def page(life, key):
             retry = any(j["state"]=="retryable" and j["signature"]==approval["nonce"] for j in recent)
     internal=[e["fields"]["title"] for e in pool(life.db,key)
               if e["fields"]["disposition"]=="pending" and not e["fields"].get("public") and public_text_ok(e["fields"]["title"])]
+    channels = release_channels(life, key)
+    records = [dict(r) for r in life.db.execute("SELECT channel,version FROM channels WHERE project=?", (key,))]
+    stage = ""
+    if active and active["state"] == "build_running":
+        from native_build import current_stage
+        stage = current_stage(key)
     return {**state, "internal":internal, "retry":retry,"blocked":blocked,"current": official, "suggestion": suggestion, "enabled": enabled(life, key),
             "active": active["state"] if active else "", "log": details,
-            "channels": release_channels(life,key)}
+            "channels":channels, "stage":stage, "channel_status":channel_states(channels, records, details, bool(active))}
 
 
 def release_channels(life, key):
