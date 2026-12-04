@@ -9,7 +9,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from assemble import CSC, HERE, VM, MODULES, compile_cs
 from sources import git
 
-def assemble(folder, retire_old_sdk=False):
+def assemble(folder, retire_old_sdk=False, refresh_console_sources=False):
     workspace=VM.parents[2]
     catalog=json.loads((VM/"projects.json").read_text("utf8"))
     remotes={}
@@ -38,7 +38,7 @@ def assemble(folder, retire_old_sdk=False):
             z.write(HERE/"check_native.py","check_native.py")
             if retire_old_sdk:
                 z.write(HERE/"retire_sdk.py","retire_sdk.py")
-            z.writestr("inputs.json",json.dumps({"remotes":remotes}))
+            z.writestr("inputs.json",json.dumps({"remotes":remotes,"refresh_console_sources":refresh_console_sources}))
         exe=folder/"ClassTools.ManualReleaseSetup.exe"
         subprocess.run([str(CSC),"/nologo","/target:winexe","/platform:x64","/codepage:65001","/optimize+",
                         "/reference:System.Windows.Forms.dll","/reference:System.IO.Compression.FileSystem.dll",
@@ -48,5 +48,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path)
     parser.add_argument("--retire-old-sdk",action="store_true")
+    parser.add_argument("--refresh-console-sources",action="store_true")
     args=parser.parse_args()
-    print(assemble(args.folder.resolve(),args.retire_old_sdk))
+    print(assemble(args.folder.resolve(),args.retire_old_sdk,args.refresh_console_sources))

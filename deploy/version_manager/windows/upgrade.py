@@ -1,4 +1,5 @@
 """Upgrade a commissioned host to manually approved releases."""
+from contextlib import closing
 import json
 import hashlib
 import ctypes
@@ -76,7 +77,7 @@ def install(stage):
     for key,previous in old.items():
         current=new.get(key,previous)
         new[key]={**current,**previous,"channels":list(dict.fromkeys(previous["channels"]+current["channels"]))}
-    with sqlite3.connect(DB,timeout=30) as guard:
+    with closing(sqlite3.connect(DB,timeout=30)) as guard:
         if guard.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
             raise ValueError("存在正在交付的快照，请完成后再升级")
     service("stop")
@@ -85,10 +86,10 @@ def install(stage):
     created_task=False
     try:
         backup.mkdir(parents=True)
-        with sqlite3.connect(DB) as db:
+        with closing(sqlite3.connect(DB)) as db:
             if db.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
                 raise ValueError("存在正在交付的快照，请完成后再升级")
-            with sqlite3.connect(backup/"versions.sqlite3") as dest:
+            with closing(sqlite3.connect(backup/"versions.sqlite3")) as dest:
                 db.backup(dest)
                 if dest.execute("PRAGMA integrity_check").fetchall()!=[("ok",)] or dest.execute("PRAGMA foreign_key_check").fetchone():
                     raise ValueError("受保护账本备份未通过完整性检查")
@@ -107,6 +108,9 @@ def install(stage):
             replace_file(tmp,target)
             changes.append(target)
         for src in sorted((stage/"modules").glob("*.py")): replace(src.name,src.read_bytes())
+        if (manifest.get("refresh_console_sources") and "console" in policy.get("admin_mirrors",[]) and
+                "console" in policy.get("windows_admin",{}).get("projects",[])):
+            policy["refresh_console_sources"] = True
         created_task=install_native_console(policy,stage)
         replace("ClassTools.Approval.exe",(stage/"ClassTools.Approval.exe").read_bytes(),ROOT)
         replace("policy.json",json.dumps(policy,ensure_ascii=False).encode())

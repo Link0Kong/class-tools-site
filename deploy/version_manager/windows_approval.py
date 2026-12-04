@@ -28,11 +28,10 @@ def scope(life, msg):
 def prepare(life, project, operation, channel):
     if not enabled(life, project):
         raise PermissionError("请先连接已安装的正式执行服务")
-    msg = life.challenge(project, operation, channel)
+    target = life.target(project, operation, channel)
+    msg = life.message(project, operation, channel, target)
     scope(life, msg)
-    ident, snap, _ = life.target(project, operation, channel)
-    if ident != msg["snapshot"]:
-        raise ValueError("准备确认时快照已变化，请重试")
+    _, snap, _ = target
     operations={
         "android":"构建签名 APK、上传文件并回读更新清单",
         "harmony":"构建签名应用、交付并核验渠道回执",

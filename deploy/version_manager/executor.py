@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -10,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from ledger import audit, canonical, db_open, writing
 from manager import Manager
+from delivery_inputs import PREPARE_LIMIT
 
 INSTALL=Path(r"C:\Program Files\ClassTools Release\deploy\version_manager")
 STATE=Path(r"C:\ProgramData\ClassTools Release")
@@ -70,15 +72,24 @@ def serve():
                 auth=self.headers.get("Authorization","")
                 value=hashlib.sha256(auth.removeprefix("Bearer ").encode()).hexdigest()
                 identity=next((p for p in policy["clients"] if hmac.compare_digest(p["sha256"],value)),None)
-                if self.path!="/v1/request" or not auth.startswith("Bearer ") or not identity:
+                if self.path not in ("/v1/request","/v1/prepare") or not auth.startswith("Bearer ") or not identity:
                     with writing(m.db): audit(m.db,"unknown","denied","",{"reason":"transport"})
                     self.send(403,{"error":"请求鉴权失败"})
                     return
+                preparation = self.path=="/v1/prepare"
+                if preparation and identity["role"]!="operator":
+                    raise PermissionError("源码准备需要桌面操作权限")
                 self.connection.settimeout(15)
                 size=int(self.headers.get("Content-Length",0))
-                if not 0<size<=1048576: raise ValueError("请求长度无效")
+                if not 0<size<=(PREPARE_LIMIT if preparation else 1048576): raise ValueError("请求长度无效")
                 req=json.loads(self.rfile.read(size))
+                if preparation and (req.get("action")!="prepare_windows" or req.get("project")!="console" or
+                                    req.get("data",{}).get("operation")!="release"):
+                    raise ValueError("增量准备只适用于控制端的新发布确认")
                 self.send(200,{"result":m.dispatch(req,identity["name"],identity["role"])})
+            except sqlite3.OperationalError as exc:
+                reason = getattr(exc,"sqlite_errorname","SQLITE_ERROR")
+                self.send(503,{"error":"版本账本暂时无法完成操作（"+reason+"）"})
             except PermissionError as exc:
                 self.send(403,{"error":str(exc)})
             except Exception as exc:

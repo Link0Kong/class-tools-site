@@ -10,6 +10,7 @@ from release_units import registry
 from sources import SHA
 
 READ={"catalog","page","readiness","release_history","overview","project","notes","manifest","history","audit","jobs","check","challenge","revisions"}
+READ_ONLY = (READ - {"check","challenge"}) | {"source_plan"}
 DEVELOPER={"register","append"}
 EDITOR={"save_draft","organize","edit"}
 class Manager:
@@ -29,7 +30,7 @@ class Manager:
         action=req.get("action","")
         try:
             if req.get("schema_version")!=1: raise ValueError("不支持的协议版本")
-            protected={"authorize","prepare_windows","confirm_windows","adopt_pending","backup"}
+            protected={"source_plan","authorize","prepare_windows","confirm_windows","adopt_pending","backup"}
             if action not in READ|DEVELOPER|EDITOR|protected: raise ValueError("未知操作")
             if (action in EDITOR and role not in ("editor","operator") or
                 action in protected and role!="operator" or role not in ("developer","editor","operator")):
@@ -41,8 +42,7 @@ class Manager:
             if action=="backup":
                 from ledger import copy_database, uid
                 return copy_database(self.life.state/"versions.sqlite3",self.life.state/"backups"/(uid()+".sqlite3"))
-            with (nullcontext() if db.in_transaction else writing(db, immediate=action not in
-                    {"catalog","page","release_history","readiness"})):
+            with (nullcontext() if db.in_transaction else writing(db, immediate=action not in READ_ONLY)):
                 request_id=req.get("request_id")
                 if action in DEVELOPER|EDITOR|{"adopt_pending"}:
                     if not isinstance(request_id,str) or not 1<=len(request_id)<=160 or request_id=="manual-release-host-v1":
@@ -109,7 +109,7 @@ class Manager:
             return workspace.adopt(self,data,actor)
         if action=="catalog":
             return [{"project":k,"name":workspace.NAMES.get(k,v["name"])} for k,v in self.projects.items() if v.get("channels")]
-        if action=="page": return workspace.page(self.life,key)
+        if action=="page": return workspace.page(self.life,key,compact=data.get("form") is True)
         if action=="readiness":
             from windows_approval import enabled
             if not enabled(self.life,key):
@@ -149,14 +149,20 @@ class Manager:
         if action=="revisions":
             return rows(db,"SELECT revisions.* FROM revisions JOIN entries ON entries.id=entry WHERE project=? AND entry=? ORDER BY revisions.revision",key,data["id"])
         if action=="check": return self.life.report(key)
+        if action=="source_plan":
+            from windows_approval import enabled
+            from delivery_inputs import source_plan
+            return source_plan(self.life,key) if enabled(self.life,key) else {}
         if action=="prepare_windows":
             from windows_approval import prepare
             if data["operation"]=="release":
                 from windows_approval import enabled
                 if not enabled(self.life,key): raise PermissionError("此项目尚未接入人工确认发布的执行节点")
                 if data.get("document")!=workspace.document(db,key): raise ValueError("待发布记录已变化，请核对后再发布")
-                from delivery_inputs import sync
+                from delivery_inputs import prepared_sources, sync
                 sync(self.life,key)
+                with prepared_sources(self.life,key,data.get("source_packs")):
+                    return prepare(self.life,key,"release","")
             return prepare(self.life,key,data["operation"],data.get("channel",""))
         if action=="confirm_windows":
             from windows_approval import envelope

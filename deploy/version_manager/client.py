@@ -10,7 +10,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from ledger import CREDENTIAL, canonical, copy_database, db_open, digest, pool, uid, writing
-from manager import Manager
 import workspace
 
 HERE = Path(__file__).resolve().parent
@@ -27,9 +26,13 @@ def remote(request, config):
         raise ValueError("隔离验收工作区只能使用自己的版本账本")
     token = json.loads(config.read_text("utf8"))["token"]
     raw = canonical(request).encode()
-    if len(raw) > 1048576:
+    endpoint, limit = ENDPOINT, 1048576
+    if request["action"]=="prepare_windows" and request.get("data",{}).get("source_packs"):
+        from delivery_inputs import PREPARE_LIMIT
+        endpoint, limit = ENDPOINT.removesuffix("/request")+"/prepare", PREPARE_LIMIT
+    if len(raw) > limit:
         raise ValueError("请求超过执行节点的大小限制")
-    query = urllib.request.Request(ENDPOINT,raw,headers={"Authorization":"Bearer "+token,
+    query = urllib.request.Request(endpoint,raw,headers={"Authorization":"Bearer "+token,
                                    "Content-Type":"application/json"},method="POST")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
@@ -68,16 +71,16 @@ def connect():
         return {"connected":True,"projects":len(units)}
 
 
-def call(req):
+def call(req, *, compact=False):
     config = CONFIG if CONFIG.is_file() else ENROLLED
     with contextlib.closing(db_open(LOCAL)) as db:
-        with writing(db):
-            paired = db.execute("SELECT 1 FROM requests WHERE id=? AND digest='paired'", (ROUTE,)).fetchone()
-            if (ROOT/"ui-fixture").is_file() or (not paired and not CONFIG.is_file()):
-                if req["action"] in ("prepare_windows","confirm_windows"):
-                    raise ValueError("请先接入新版受保护执行节点，当前更新说明已保存在本机")
-                return Manager(db,ROOT,LOCAL,json.loads((HERE/"projects.json").read_text("utf8"))).dispatch(
-                    req,actor=getpass.getuser(),role="editor")
+        paired = db.execute("SELECT 1 FROM requests WHERE id=? AND digest='paired'", (ROUTE,)).fetchone()
+        if (ROOT/"ui-fixture").is_file() or (not paired and not CONFIG.is_file()):
+            if req["action"] in ("prepare_windows","confirm_windows"):
+                raise ValueError("请先接入新版受保护执行节点，当前更新说明已保存在本机")
+            from manager import Manager
+            return Manager(db,ROOT,LOCAL,json.loads((HERE/"projects.json").read_text("utf8"))).dispatch(
+                req,actor=getpass.getuser(),role="editor")
         # A configured pre-upgrade client may still point at an automatic service. Probe its protocol first.
         if not paired and req["action"]!="catalog":
             remote(request("catalog"),config)
@@ -87,15 +90,26 @@ def call(req):
                 reason = ("当前节点在点击发布时检查源码、工具和渠道；新版节点支持单独预检。"
                           if page["enabled"] else "此节点尚未开通该项目的正式发布权限。")
                 return {"errors":[reason],"heads":{}}
+        if req["action"]=="prepare_windows" and req["project"]=="console" and req["data"].get("operation")=="release":
+            try:
+                plan = remote(request("source_plan","console"),config)
+            except ValueError as exc:
+                if str(exc)!="未知操作": raise
+                plan = {}
+            if plan:
+                from delivery_inputs import source_packs
+                packs = source_packs(ROOT,plan)
+                if packs:
+                    req = {**req, "data":{**req["data"],"source_packs":packs}}
         result = remote(req,config)
         if req["action"]=="catalog":
             for unit in result:
                 unit["name"]=workspace.NAMES.get(unit["project"],unit["name"])
-        if req["action"]=="page" and "channel_status" not in result:
+        if req["action"]=="page" and not compact and "channel_status" not in result:
             # A desktop can be upgraded independently of a commissioned service.
             manifests = remote(request("manifest",req["project"]),config)
             result["channel_status"] = workspace.channel_states(result["channels"],manifests,result["log"],bool(result["active"]))
-        if paired and req["action"] in ("release_history","page"):
+        if not compact and paired and req["action"] in ("release_history","page"):
             records = workspace.history(db,req["project"])
             if req["action"]=="release_history":
                 merged = {r["snapshot"]:r for r in [*records,*result]}
@@ -106,6 +120,21 @@ def call(req):
 
 
 def submit(req):
+    if req.get("action") == "form":
+        key = req.get("project","")
+        catalog = call(request("catalog")) if req.get("data",{}).get("catalog") else None
+        if catalog is not None and key not in {unit["project"] for unit in catalog}:
+            key = next((unit["project"] for unit in catalog if unit["project"] == "console"),
+                       catalog[0]["project"] if catalog else "")
+        page = call(request("page",key,{"form":True}), compact=True)
+        result = {k:page[k] for k in ("version","notes","seen","revision","enabled","active","retry")}
+        issue = page.get("issue",page.get("blocked",""))
+        if page["active"] and not issue:
+            issue = next((row["error"] for row in reversed(page.get("log",[])) if row.get("error")), "")
+        result.update(project=key, stage=page.get("stage",""), issue=issue)
+        if catalog is not None:
+            result["projects"] = catalog
+        return result
     path = None
     if req["action"] in ("append","register","organize"):
         if CREDENTIAL.search(canonical(req.get("data",{}))) or not req.get("request_id"):

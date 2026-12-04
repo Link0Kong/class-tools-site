@@ -195,7 +195,10 @@ class Lifecycle:
         return snap["id"],body,artifact
 
     def challenge(self,key,action,channel=""):
-        ident,body,artifact=self.target(key,action,channel)
+        return self.message(key,action,channel,self.target(key,action,channel))
+
+    def message(self,key,action,channel,target):
+        ident,body,artifact=target
         extra={}
         if action=="publish":
             last=self.db.execute("SELECT id FROM jobs WHERE snapshot=? AND channel=? AND action='publish' ORDER BY rowid DESC LIMIT 1",

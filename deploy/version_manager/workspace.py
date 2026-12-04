@@ -91,17 +91,12 @@ def current(life, key):
     return {}
 
 
-def page(life, key):
+def page(life, key, *, compact=False):
     from windows_approval import enabled
     state = document(life.db, key)
     active = life.active(key)
-    official = current(life, key)
-    suggestion = ""
-    try:
-        major, minor, patch, stage, _ = version_key(official.get("version", ""))
-        suggestion = f"{major}.{minor}.{patch + int(stage == 3)}"
-    except ValueError:
-        pass
+    if compact and not active:
+        return {**state,"enabled":enabled(life,key),"active":"","retry":False,"issue":"","stage":""}
     details = []
     snapshot = active or life.db.execute("SELECT * FROM snapshots WHERE project=? ORDER BY at DESC,rowid DESC LIMIT 1", (key,)).fetchone()
     if snapshot:
@@ -125,14 +120,24 @@ def page(life, key):
                 AND j.rowid=(SELECT MAX(k.rowid) FROM jobs k WHERE k.snapshot=j.snapshot
                     AND k.channel=j.channel AND k.action='publish')""",(active["id"],))
             retry = any(j["state"]=="retryable" and j["signature"]==approval["nonce"] for j in recent)
-    internal=[e["fields"]["title"] for e in pool(life.db,key)
-              if e["fields"]["disposition"]=="pending" and not e["fields"].get("public") and public_text_ok(e["fields"]["title"])]
-    channels = release_channels(life, key)
-    records = [dict(r) for r in life.db.execute("SELECT channel,version FROM channels WHERE project=?", (key,))]
     stage = ""
     if active and active["state"] == "build_running":
         from native_build import current_stage
         stage = current_stage(key)
+    if compact:
+        issue = blocked or next((job["error"] for job in reversed(details) if job["error"]), "")
+        return {**state,"enabled":enabled(life,key),"active":active["state"],"retry":retry,"issue":issue,"stage":stage}
+    official = current(life, key)
+    suggestion = ""
+    try:
+        major, minor, patch, stage, _ = version_key(official.get("version", ""))
+        suggestion = f"{major}.{minor}.{patch + int(stage == 3)}"
+    except ValueError:
+        pass
+    internal=[e["fields"]["title"] for e in pool(life.db,key)
+              if e["fields"]["disposition"]=="pending" and not e["fields"].get("public") and public_text_ok(e["fields"]["title"])]
+    channels = release_channels(life, key)
+    records = [dict(r) for r in life.db.execute("SELECT channel,version FROM channels WHERE project=?", (key,))]
     return {**state, "internal":internal, "retry":retry,"blocked":blocked,"current": official, "suggestion": suggestion, "enabled": enabled(life, key),
             "active": active["state"] if active else "", "log": details,
             "channels":channels, "stage":stage, "channel_status":channel_states(channels, records, details, bool(active))}
