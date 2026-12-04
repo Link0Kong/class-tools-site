@@ -185,6 +185,7 @@
           "assets/*",
           "setup/*",
           "setup/notice/*",
+          "checks/cloud-invocation/test_provider.py",
           "checks/**/*.cs",
           "checks/**/*.csproj"
         ]
