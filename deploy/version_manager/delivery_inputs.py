@@ -15,6 +15,18 @@ PACK_LIMIT = 48 * 1024 * 1024
 PREPARE_LIMIT = 4 * (PACK_LIMIT // 3) + 1048576
 
 
+SOURCE_REF = "refs/classtools/console-input"
+
+
+def tracks_registered(life, key, name):
+    return (key == "console" and name in CONSOLE_REPOS and life.policy.get("refresh_console_sources") and
+            key in life.policy.get("admin_mirrors", ()))
+
+
+def pinned_input(repo):
+    return git(repo,"for-each-ref","--format=%(objectname)",SOURCE_REF)
+
+
 def source_plan(life, key):
     if (key != "console" or not life.policy.get("refresh_console_sources") or
             key not in life.policy.get("admin_mirrors", ())):
@@ -25,7 +37,8 @@ def source_plan(life, key):
     for name in CONSOLE_REPOS:
         links = life.db.execute("""SELECT DISTINCT l.sha FROM links l JOIN entries e ON e.id=l.entry
                     WHERE e.project=? AND e.archived IS NULL AND l.repo=?""", (key,name))
-        plan[name] = {"base":git(life.workspace(key)/name,"rev-parse","HEAD"), "registered":[r[0] for r in links]}
+        repo = life.workspace(key)/name
+        plan[name] = {"base":pinned_input(repo) or git(repo,"rev-parse","HEAD"), "registered":[r[0] for r in links]}
     return plan
 
 
@@ -58,6 +71,28 @@ def source_packs(root, plan):
     return result
 
 
+def prepare_object_store(life, key):
+    # Original administrator checkouts stay read-only. Git alternates reuse all their existing objects.
+    dest = life.state/"console-inputs"
+    if (dest/".ready").is_file():
+        return
+    frozen = life.state/"sources"/key
+    with tempfile.TemporaryDirectory(prefix="console-input-", dir=life.state) as folder:
+        staging = Path(folder)/"sources"
+        staging.mkdir()
+        for name in (*CONSOLE_REPOS,"service-console"):
+            original, repo = frozen/name, staging/name
+            sha = git(original,"rev-parse","HEAD")
+            repo.mkdir()
+            git(repo,"init","--quiet","--template=")
+            (repo/".git/objects/info/alternates").write_text(
+                (original/".git/objects").resolve().as_posix()+"\n",encoding="utf8",newline="\n")
+            git(repo,"sparse-checkout","set","--no-cone","/.classtools-release-sparse")
+            git(repo,"checkout","--quiet","--detach",sha)
+        (staging/".ready").touch()
+        staging.rename(dest)
+
+
 @contextmanager
 def prepared_sources(life, key, packs):
     """Only pinned fast-forwards named by the ledger may enter a release preflight."""
@@ -67,18 +102,29 @@ def prepared_sources(life, key, packs):
     plan = source_plan(life,key)
     if not isinstance(packs,dict) or not set(packs).issubset(plan):
         raise ValueError("此项目未开通登记源码增量")
+    prepare_object_store(life,key)
     root = life.workspace(key)
     targets = {}
+    previous = {}
     total = 0
     clean_env = {**os.environ,"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,
-                 "GIT_TERMINAL_PROMPT":"0","GIT_NO_REPLACE_OBJECTS":"1"}
+                 "GIT_TERMINAL_PROMPT":"0","GIT_NO_REPLACE_OBJECTS":"1","TEMP":str(life.state),"TMP":str(life.state)}
     def command(repo,*args,data=None):
         cp = subprocess.run(["git","--no-optional-locks","-c","core.hooksPath="+os.devnull,
-                             "-c","core.fsmonitor=false","-c","submodule.recurse=false","-c","protocol.allow=never",
+                             "-c","core.fsmonitor=false","-c","core.autocrlf=false","-c","protocol.allow=never",
+                             "-c","user.name=ClassTools Release","-c","user.email=release@localhost.invalid",
                              "-C",str(repo),*args],input=data if data is not None else b"",
                             capture_output=True,timeout=120,env=clean_env)
         if cp.returncode:
-            raise ValueError(repo.name+" 的 Git 增量或受保护快照未通过校验")
+            detail = cp.stderr.decode("utf8","replace").lower()
+            cause = next((text for fragment,text in (
+                ("permission denied","没有目录写入权限"),("access is denied","没有目录写入权限"),
+                ("unable to create","无法创建 Git 文件"),("pack exceeds","增量超过上限"),
+                ("missing","缺少 Git 对象"),("invalid","对象格式无效"),("not set","Git 运行环境未配置"),
+                ("dubious ownership","目录所有者不符"),("unable to read","对象无法读取"),
+                ("no such file","缺少所需文件")) if fragment in detail), "校验失败")
+            # Keep opaque paths and payload contents out of the operator-facing error.
+            raise ValueError(repo.name+" 的 "+args[0]+" 未完成（"+str(cp.returncode)+"）："+cause)
         return cp.stdout
     for name, obj in packs.items():
         base, target = obj["base"], obj["target"]
@@ -94,15 +140,20 @@ def prepared_sources(life, key, packs):
         command(repo,"index-pack","--strict","--stdin","--max-input-size="+str(PACK_LIMIT),data=data)
         command(repo,"merge-base","--is-ancestor",base,target)
         targets[name] = target
+        previous[name] = pinned_input(repo)
     moved = []
     try:
         for name, target in targets.items():
-            command(root/name,"checkout","--quiet","--detach",target)
+            # Archives use immutable commits. Keep the administrator's working files and detached HEAD intact.
+            command(root/name,"update-ref",SOURCE_REF,target,previous[name] or "0"*len(target))
             moved.append(name)
         yield
     except BaseException:
         for name in reversed(moved):
-            command(root/name,"checkout","--quiet","--detach",plan[name]["base"])
+            if previous[name]:
+                command(root/name,"update-ref",SOURCE_REF,previous[name],targets[name])
+            else:
+                command(root/name,"update-ref","-d",SOURCE_REF,targets[name])
         raise
 
 
@@ -154,9 +205,13 @@ def sync(life,key):
         if upstream(dest,"rev-parse","--is-bare-repository")!="false": raise ValueError("源码镜像类型无效")
         alternates=dest/".git/objects/info/alternates"
         object_path=(cache/"objects").resolve().as_posix()
-        lines=alternates.read_text("utf8").splitlines() if alternates.exists() else []
+        original=alternates.read_bytes() if alternates.exists() else b""
+        lines=original.decode("utf8").splitlines()
         if object_path not in lines:
-            alternates.write_text("\n".join([*lines,object_path])+"\n","utf8")
+            lines.append(object_path)
+        normalized=("\n".join(lines)+"\n").encode("utf8")
+        if normalized!=original:
+            alternates.write_bytes(normalized)
         exists=subprocess.run(["git","-C",str(dest),"cat-file","-e",refs[0]+"^{commit}"],capture_output=True).returncode==0
         if not exists:
             upstream(cache,"fetch","--no-tags","--no-auto-maintenance",recipe["urls"][0],"refs/heads/"+branch)

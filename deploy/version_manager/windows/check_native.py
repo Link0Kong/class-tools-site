@@ -8,6 +8,7 @@ from pathlib import Path
 
 from manager import Manager
 from managed_build import git_inputs
+from delivery_inputs import pinned_input, tracks_registered
 from native_build import INSTALL, SPOOL
 from sources import git
 
@@ -22,7 +23,8 @@ def check(stage):
         root = manager.life.workspace("console")
         adapter = manager.life.adapters["console"]
         selection = adapter.selection()
-        heads = {repo:git(root/repo,"rev-parse","HEAD") for repo in selection}
+        heads = {repo:(pinned_input(root/repo) if tracks_registered(manager.life,"console",repo) else "")
+                or git(root/repo,"rev-parse","HEAD") for repo in selection}
         baseline = policy["baselines"]["console"]
         draft = {k:baseline[k] for k in ("version","number")}
         snap = {"project":"console","draft":draft,"tests":{"inputs":git_inputs(root,heads,selection)}}

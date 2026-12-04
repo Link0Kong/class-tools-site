@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from delivery_inputs import prepared_sources, source_packs
+from delivery_inputs import pinned_input, prepared_sources, source_packs
 from sources import git
 
 
@@ -22,14 +22,19 @@ class ConsoleInputs(unittest.TestCase):
         git(self.dev,"config","user.name","Fixture")
         git(self.dev,"config","user.email","local@example.invalid")
         self.base = self.commit("base")
-        self.mirror = self.root/"pinned"/"web"
+        self.mirror = self.root/"sources"/"console"/"web"
         shutil.copytree(self.dev,self.mirror)
+        for name in ("windows-class-tools","service-console"):
+            shutil.copytree(self.mirror,self.mirror.parent/name)
+        self.frozen = self.mirror
         self.target = self.commit("registered")
         tip = self.commit("unrelated later work")
         for remote in ("origin","gitee"):
             git(self.dev,"update-ref","refs/remotes/"+remote+"/master",tip)
         self.plan = {"web":{"base":self.base,"registered":[self.target]}}
-        self.life = SimpleNamespace(workspace=lambda key:self.mirror.parent)
+        self.life = SimpleNamespace(state=self.root,workspace=lambda key:self.root/"console-inputs"
+                                    if (self.root/"console-inputs/.ready").is_file() else self.frozen.parent)
+        self.mirror = self.root/"console-inputs/web"
 
     def commit(self, text):
         (self.dev/"code").write_text(text,encoding="utf8")
@@ -42,12 +47,15 @@ class ConsoleInputs(unittest.TestCase):
         with patch("delivery_inputs.source_plan",return_value=self.plan):
             with self.assertRaisesRegex(ValueError,"incomplete"):
                 with prepared_sources(self.life,"console",packs):
-                    self.assertEqual(git(self.mirror,"rev-parse","HEAD"),self.target)
+                    self.assertEqual(pinned_input(self.mirror),self.target)
                     raise ValueError("incomplete")
+            self.assertFalse(pinned_input(self.mirror))
             self.assertEqual(git(self.mirror,"rev-parse","HEAD"),self.base)
             with prepared_sources(self.life,"console",packs):
-                self.assertEqual((self.mirror/"code").read_text(),"registered")
-        self.assertEqual(git(self.mirror,"rev-parse","HEAD"), self.target)
+                self.assertEqual(git(self.mirror,"show",pinned_input(self.mirror)+":code"),"registered")
+                self.assertEqual((self.frozen/"code").read_text(),"base")
+                self.assertFalse((self.mirror/"code").exists())
+        self.assertEqual(pinned_input(self.mirror), self.target)
         self.assertFalse(source_packs(self.dev.parent,{"web":{"base":self.target,"registered":[self.target]}}))
 
     def test_stale_unknown_tampered_or_diverged_sources_are_rejected(self):
@@ -59,7 +67,7 @@ class ConsoleInputs(unittest.TestCase):
                 with self.subTest(keys=list(candidate)), self.assertRaises(ValueError):
                     with prepared_sources(self.life,"console",candidate):
                         self.fail("invalid input reached the release")
-                self.assertEqual(git(self.mirror,"rev-parse","HEAD"),self.base)
+                self.assertEqual(git(self.frozen,"rev-parse","HEAD"),self.base)
         git(self.dev,"update-ref","refs/remotes/gitee/master",self.base)
         with self.assertRaisesRegex(ValueError,"双远端"):
             source_packs(self.dev.parent,self.plan)

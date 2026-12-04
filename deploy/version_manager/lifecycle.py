@@ -21,6 +21,9 @@ class Lifecycle:
         self.projects,self.adapters,self.policy=projects,adapters,policy
 
     def workspace(self,key):
+        if (key=="console" and self.policy.get("refresh_console_sources") and key in self.policy.get("admin_mirrors",[]) and
+                (self.state/"console-inputs/.ready").is_file()):
+            return self.state/"console-inputs"
         if key in self.policy.get("admin_mirrors", []):
             return self.state/"sources"/key
         if key in self.policy.get("tracked_projects",[]) and (self.state/"sources"/key/".ready").is_file():
@@ -34,7 +37,10 @@ class Lifecycle:
             src=source
             if "paths" in source and baseline.get("evidence") and source["repo"] in baseline.get("heads",{}):
                 src=dict(source,start=baseline["heads"][source["repo"]])
-            reports.append(observe(self.db,self.workspace(key),key,src,record))
+            from delivery_inputs import pinned_input, tracks_registered
+            root = self.workspace(key)
+            head = (pinned_input(root/source["repo"]) if tracks_registered(self,key,source["repo"]) else "") or "HEAD"
+            reports.append(observe(self.db,root,key,src,record,ref=head))
         return reports
 
     def environment(self,key):

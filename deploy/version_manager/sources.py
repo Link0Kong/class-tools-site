@@ -44,7 +44,7 @@ def follows_release(root, sources, heads, entry):
     except (ValueError, OSError):
         return False
 
-def observe(db, root, key, source, record=True):
+def observe(db, root, key, source, record=True, *, ref="HEAD"):
     name=source["repo"]
     repo=root/name
     previous=db.execute("SELECT cursor,report FROM scans WHERE project=? AND repo=?",(key,name)).fetchone()
@@ -78,7 +78,7 @@ def observe(db, root, key, source, record=True):
         else:
             if Path(git(repo,"rev-parse","--show-toplevel")).resolve()!=repo.resolve():
                 raise ValueError("注册目录不是独立仓库根目录")
-            head=git(repo,"rev-parse","HEAD")
+            head=git(repo,"rev-parse",ref)
             paths=source["paths"]
             dirty=git(repo,"status","--porcelain=v1","--no-renames","-z","--",*paths)
             report.update(branch=git(repo,"rev-parse","--abbrev-ref","HEAD"),head=head,

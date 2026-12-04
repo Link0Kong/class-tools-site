@@ -71,52 +71,75 @@ def connect():
         return {"connected":True,"projects":len(units)}
 
 
+def paired_ledger():
+    path = LOCAL/"versions.sqlite3"
+    if not path.is_file():
+        return False
+    query = "SELECT 1 FROM requests WHERE id=? AND digest='paired'"
+    try:
+        with contextlib.closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+            return bool(db.execute(query,(ROUTE,)).fetchone())
+    except sqlite3.OperationalError as exc:
+        if str(exc)=="no such table: requests":
+            return False
+        if (getattr(exc,"sqlite_errorcode",0) & 255) not in (sqlite3.SQLITE_CANTOPEN,sqlite3.SQLITE_READONLY):
+            raise
+        # Some desktop sessions can read the old ledger but cannot create its WAL sidecars.
+        # A positive checkpointed pairing receipt is permanent. Never read/edit a draft this way.
+        with contextlib.closing(sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1",uri=True)) as saved:
+            if saved.execute(query,(ROUTE,)).fetchone():
+                return True
+        raise
+
+
 def call(req, *, compact=False):
     config = CONFIG if CONFIG.is_file() else ENROLLED
-    with contextlib.closing(db_open(LOCAL)) as db:
-        paired = db.execute("SELECT 1 FROM requests WHERE id=? AND digest='paired'", (ROUTE,)).fetchone()
-        if (ROOT/"ui-fixture").is_file() or (not paired and not CONFIG.is_file()):
-            if req["action"] in ("prepare_windows","confirm_windows"):
-                raise ValueError("请先接入新版受保护执行节点，当前更新说明已保存在本机")
-            from manager import Manager
+    fixture = (ROOT/"ui-fixture").is_file()
+    paired = not fixture and paired_ledger()
+    if fixture or (not paired and not CONFIG.is_file()):
+        if req["action"] in ("prepare_windows","confirm_windows"):
+            raise ValueError("请先接入新版受保护执行节点，当前更新说明已保存在本机")
+        from manager import Manager
+        with contextlib.closing(db_open(LOCAL)) as db:
             return Manager(db,ROOT,LOCAL,json.loads((HERE/"projects.json").read_text("utf8"))).dispatch(
                 req,actor=getpass.getuser(),role="editor")
-        # A configured pre-upgrade client may still point at an automatic service. Probe its protocol first.
-        if not paired and req["action"]!="catalog":
-            remote(request("catalog"),config)
-        if req["action"]=="readiness":
-            page = remote(request("page",req["project"]),config)
-            if "channel_status" not in page:
-                reason = ("当前节点在点击发布时检查源码、工具和渠道；新版节点支持单独预检。"
-                          if page["enabled"] else "此节点尚未开通该项目的正式发布权限。")
-                return {"errors":[reason],"heads":{}}
-        if req["action"]=="prepare_windows" and req["project"]=="console" and req["data"].get("operation")=="release":
-            try:
-                plan = remote(request("source_plan","console"),config)
-            except ValueError as exc:
-                if str(exc)!="未知操作": raise
-                plan = {}
-            if plan:
-                from delivery_inputs import source_packs
-                packs = source_packs(ROOT,plan)
-                if packs:
-                    req = {**req, "data":{**req["data"],"source_packs":packs}}
-        result = remote(req,config)
-        if req["action"]=="catalog":
-            for unit in result:
-                unit["name"]=workspace.NAMES.get(unit["project"],unit["name"])
-        if req["action"]=="page" and not compact and "channel_status" not in result:
-            # A desktop can be upgraded independently of a commissioned service.
-            manifests = remote(request("manifest",req["project"]),config)
-            result["channel_status"] = workspace.channel_states(result["channels"],manifests,result["log"],bool(result["active"]))
-        if not compact and paired and req["action"] in ("release_history","page"):
+    # A configured pre-upgrade client may still point at an automatic service. Probe its protocol first.
+    if not paired and req["action"]!="catalog":
+        remote(request("catalog"),config)
+    if req["action"]=="readiness":
+        page = remote(request("page",req["project"]),config)
+        if "channel_status" not in page:
+            reason = ("当前节点在点击发布时检查源码、工具和渠道；新版节点支持单独预检。"
+                      if page["enabled"] else "此节点尚未开通该项目的正式发布权限。")
+            return {"errors":[reason],"heads":{}}
+    if req["action"]=="prepare_windows" and req["project"]=="console" and req["data"].get("operation")=="release":
+        try:
+            plan = remote(request("source_plan","console"),config)
+        except ValueError as exc:
+            if str(exc)!="未知操作": raise
+            plan = {}
+        if plan:
+            from delivery_inputs import source_packs
+            packs = source_packs(ROOT,plan)
+            if packs:
+                req = {**req, "data":{**req["data"],"source_packs":packs}}
+    result = remote(req,config)
+    if req["action"]=="catalog":
+        for unit in result:
+            unit["name"]=workspace.NAMES.get(unit["project"],unit["name"])
+    if req["action"]=="page" and not compact and "channel_status" not in result:
+        # A desktop can be upgraded independently of a commissioned service.
+        manifests = remote(request("manifest",req["project"]),config)
+        result["channel_status"] = workspace.channel_states(result["channels"],manifests,result["log"],bool(result["active"]))
+    if not compact and paired and (req["action"]=="release_history" or req["action"]=="page" and not result["current"]):
+        with contextlib.closing(db_open(LOCAL)) as db:
             records = workspace.history(db,req["project"])
-            if req["action"]=="release_history":
-                merged = {r["snapshot"]:r for r in [*records,*result]}
-                result = sorted(merged.values(),key=lambda r:r["at"],reverse=True)
-            elif not result["current"]:
-                result["current"] = next((r for r in records if not r["component"]),{})
-        return result
+        if req["action"]=="release_history":
+            merged = {r["snapshot"]:r for r in [*records,*result]}
+            result = sorted(merged.values(),key=lambda r:r["at"],reverse=True)
+        elif not result["current"]:
+            result["current"] = next((r for r in records if not r["component"]),{})
+    return result
 
 
 def submit(req):

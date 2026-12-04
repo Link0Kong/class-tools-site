@@ -242,6 +242,21 @@ class ManualRelease(unittest.TestCase):
         self.assertEqual([p.name for p in folder.iterdir()],["0-bad.json"])
         self.assertEqual(self.req("page",key="server")["notes"],"网络恢复后的更新")
 
+    def test_paired_desktop_can_read_its_receipt_without_wal_write_access(self):
+        with patch.object(client,"LOCAL",self.f.state):
+            self.assertFalse(client.paired_ledger())
+            self.f.db.execute("INSERT INTO requests VALUES(?,?,?)",(client.ROUTE,"paired","{}"))
+            self.f.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            connect = sqlite3.connect
+            def readonly(filename, **options):
+                if "immutable=1" in filename:
+                    return connect(filename,**options)
+                error = sqlite3.OperationalError("unable to open database file")
+                error.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN
+                raise error
+            with patch.object(client.sqlite3,"connect",side_effect=readonly):
+                self.assertTrue(client.paired_ledger())
+
     def test_backup_restore_includes_wal_and_refuses_overwrite(self):
         from ledger import copy_database
         from contextlib import closing
