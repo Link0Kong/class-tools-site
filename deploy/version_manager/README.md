@@ -51,6 +51,10 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 ## 备份和恢复
 
+在原 Windows 机器上重新运行新版独立安装程序 `ClassTools.ReleaseSetup.exe`，可以接回保留的发布节点。安装程序核对服务映像、虚拟账号、程序、授权文件和账本目录的访问权限。原注册仍在时，保留原启停设置。如果注册已移除，管理员可选择“接回原发布节点”。安装程序在受保护的临时目录校验包含 WAL 的账本副本，成功后按原映像和账号恢复手动启动的服务。启动前请先核对待处理的发布任务。
+
+接回需要同时保留 `C:\Program Files\ClassTools Release`（含原策略、操作员授权、程序及镜像）和 `C:\ProgramData\ClassTools Release`（含账本和回执）。材料缺失时，先从同一节点、同一批受保护备份恢复，并保留原 ACL；同名服务身份冲突时由管理员先核实归属。首次安装与接回使用独立流程。接回沿用原配对信息和发布权限。
+
 运行 `client.py backup` 备份开发账本。新版节点支持 `client.py backup --protected`，备份存放在节点受保护的 backups 目录中。SQLite 在线备份包含 WAL 中已提交的内容，并检查完整性和外键。运行 `client.py restore --file 备份文件 --to 新目录` 得到可单独打开的恢复库。正式恢复时，管理员在维护窗口停止服务，保全当前账本及 WAL/SHM，核对恢复库、同批策略、候选与回执后再换入原目录。配对状态和待重放 outbox 一起保留。
 
 ## 本机验证

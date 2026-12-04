@@ -82,7 +82,7 @@ def main(folder):
         payload.with_suffix(".tmp").replace(payload)
         pin=Path(temp)/"Payload.cs"
         pin.write_text('internal static class Payload { internal const string Hash="'+file_hash(payload)+'"; }',encoding="ascii")
-        compile_cs(folder/"ClassTools.ReleaseSetup.exe",[HERE/"Setup.cs",pin],
+        compile_cs(folder/"ClassTools.ReleaseSetup.exe",[HERE/"Setup.cs",HERE/"HostRecovery.cs",HERE/"RetainedLedger.cs",pin],
                    ["System.IO.Compression.FileSystem","System.Windows.Forms"],manifest)
         print(file_hash(folder/"ClassTools.ReleaseSetup.exe"))
 if __name__=="__main__":

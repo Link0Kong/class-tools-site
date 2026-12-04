@@ -46,7 +46,8 @@ def assemble(folder, retire_old_sdk=False, refresh_console_sources=False, channe
         exe=folder/"ClassTools.ManualReleaseSetup.exe"
         subprocess.run([str(CSC),"/nologo","/target:winexe","/platform:x64","/codepage:65001","/optimize+",
                         "/reference:System.Windows.Forms.dll","/reference:System.IO.Compression.FileSystem.dll",
-                        "/win32manifest:"+str(manifest),"/resource:"+str(archive)+",host","/out:"+str(exe),str(HERE/"Upgrade.cs")],check=True)
+                        "/win32manifest:"+str(manifest),"/resource:"+str(archive)+",host","/out:"+str(exe),
+                        str(HERE/"Upgrade.cs"),str(HERE/"HostRecovery.cs"),str(HERE/"RetainedLedger.cs")],check=True)
     return exe
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)

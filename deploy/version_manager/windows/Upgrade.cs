@@ -12,7 +12,8 @@ internal static class Upgrade
     {
         const string root=@"C:\Program Files\ClassTools Release";
         try {
-            if (!File.Exists(Path.Combine(root,"ClassTools.Worker.exe"))) throw new IOException("请先安装正式执行服务。");
+            if (HostRecovery.Inspect()!=HostRecovery.Mode.Registered)
+                throw new IOException("请先从原安装程序接回已保留的发布节点，再升级。");
             var stage=Directory.CreateDirectory(Path.Combine(root,"updates",Guid.NewGuid().ToString("N")));
             string archive=Path.Combine(stage.FullName,"payload.zip");
             using(var payload=Assembly.GetExecutingAssembly().GetManifestResourceStream("host"))
@@ -30,7 +31,7 @@ internal static class Upgrade
             return 0;
         } catch(Exception ex) {
             if (Array.IndexOf(args,"--unattended")<0)
-                MessageBox.Show(ex.Message,"班级工具站 · 更新发布执行节点");
+                MessageBox.Show(ex.Message,"枫丹工具箱 · 更新发布执行节点");
             return 2;
         }
     }
