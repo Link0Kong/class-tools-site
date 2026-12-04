@@ -81,9 +81,13 @@ def wechat_upload(config, request, artifact):
         if app.get("appid") != config["appid"] or app.get("compileType") != "miniprogram":
             raise ValueError("微信上传项目与登记 AppID 不一致")
         # The digest in the upload description lets the read-only connector correlate a lost receipt.
+        report=root/"upload-info.json"
         command([pinned(config["cli"]), "upload", "--project", str(project), "--version", request["version"],
-                 "--desc", "CT-"+request["snapshot"][:16]+"-"+request["sha256"][:16]])
-        return {}
+                 "--desc", "CT-"+request["snapshot"][:16]+"-"+request["sha256"][:16],"--info-output",str(report)])
+        total=json.loads(report.read_text("utf-8-sig"))["size"]["total"]
+        if type(total) is not int or total<=0:
+            raise ValueError("微信开发工具未返回有效的上传包回执")
+        return {"upload_bytes":total}
 
 
 def deploy_function(config, artifact):

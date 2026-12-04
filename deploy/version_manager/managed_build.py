@@ -34,7 +34,7 @@ def pinned(config):
 def command(args, *, data=None, timeout=1800, cwd=None):
     # No inherited cloud/signing environment or output from untrusted tool logs.
     env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH", "USERPROFILE", "HOME",
-                                        "ProgramData", "LOCALAPPDATA", "DOCKER_CONFIG") if k in os.environ}
+                                        "ProgramData", "LOCALAPPDATA", "APPDATA", "DOCKER_CONFIG") if k in os.environ}
     proc = subprocess.run(args, input=data or b"", capture_output=True, env=env, cwd=cwd, timeout=timeout)
     if proc.returncode:
         raise ValueError("受保护工具执行失败，退出码 " + str(proc.returncode))
@@ -151,6 +151,11 @@ class AndroidSigner:
             pinned(self.config[name])
         if not re.fullmatch("[a-f0-9]{64}", self.config["certificate"]):
             raise ValueError("需要固定 Android 发行证书指纹")
+        if "signing_properties" in self.config:
+            for name in ("signing_properties","keystore"):
+                path=Path(self.config[name])
+                if not path.is_absolute() or not path.is_file():
+                    raise ValueError("Android 原有签名配置不可用")
 
     def sign(self, unsigned, signed, draft):
         self.check()
@@ -161,12 +166,36 @@ class AndroidSigner:
             candidate = Path(tmp)/"verified.apk"
             command([pinned(c["zipalign"]), "-P", "16", "-f", "4", str(unsigned), str(aligned)])
             signer = [pinned(c["java"]), "-jar", pinned(c["apksigner"])]
-            key_args = []
-            if c.get("key_password_file") and Path(c["key_password_file"]).resolve() != Path(c["store_password_file"]).resolve():
-                key_args = ["--key-pass", "file:"+c["key_password_file"]]
-            command(signer + ["sign", "--ks", c["keystore"], "--ks-key-alias", c["alias"],
-                              "--ks-pass", "file:"+c["store_password_file"], *key_args,
-                              "--v4-signing-enabled","false","--out", str(candidate), str(aligned)])
+            output_args=["--v4-signing-enabled","false","--out",str(candidate),str(aligned)]
+            if "signing_properties" in c:
+                # The JDK reads the project's existing Properties directly. Passwords never enter
+                # the process command line, an additional file, the build account or the ledger.
+                launcher=Path(tmp)/"ClassToolsApkSigner.java"
+                launcher.write_text("""import java.nio.file.*;
+import java.io.*;
+import java.util.*;
+import com.android.apksigner.ApkSignerTool;
+class ClassToolsApkSigner {
+    public static void main(String[] args) throws Exception {
+        Properties signing = new Properties();
+        try (InputStream in = Files.newInputStream(Path.of(args[0]))) { signing.load(in); }
+        List<String> options = new ArrayList<>(List.of("sign", "--ks", args[1], "--ks-key-alias",
+            Objects.requireNonNull(signing.getProperty("keyAlias")), "--ks-pass",
+            "pass:"+Objects.requireNonNull(signing.getProperty("storePassword")), "--key-pass",
+            "pass:"+Objects.requireNonNull(signing.getProperty("keyPassword"))));
+        options.addAll(Arrays.asList(args).subList(2,args.length));
+        ApkSignerTool.main(options.toArray(new String[0]));
+    }
+}
+""",encoding="utf8")
+                command([pinned(c["java"]),"-cp",pinned(c["apksigner"]),str(launcher),
+                         c["signing_properties"],c["keystore"],*output_args])
+            else:
+                key_args = []
+                if c.get("key_password_file") and Path(c["key_password_file"]).resolve() != Path(c["store_password_file"]).resolve():
+                    key_args = ["--key-pass", "file:"+c["key_password_file"]]
+                command(signer + ["sign", "--ks", c["keystore"], "--ks-key-alias", c["alias"],
+                                  "--ks-pass", "file:"+c["store_password_file"], *key_args,*output_args])
             evidence = command(signer + ["verify", "--verbose", "--print-certs", str(candidate)]).decode("utf8", "replace")
             certs = re.findall(r"^(?:Signer #\d+|V[\d.]+ Signer:) certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", evidence, re.M)
             if (not re.search(r"(?m)^Number of signers: 1\s*$", evidence) or

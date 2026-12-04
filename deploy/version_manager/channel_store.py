@@ -74,11 +74,12 @@ class DirectoryStore:
 
 class OssStore:
     """One protected writer per prefix, with collision-protected immutable objects."""
-    def __init__(self, prefix, region, bucket, limit=65536):
+    def __init__(self, prefix, region, bucket, limit=65536, *, identity=None):
         import oss2
         self.prefix = prefix
         self.limit = limit
-        self.bucket = oss2.Bucket(oss2.Auth(os.environ["ALIYUN_AK_ID"], os.environ["ALIYUN_AK_SECRET"]),
+        credentials = identity or (os.environ["ALIYUN_AK_ID"], os.environ["ALIYUN_AK_SECRET"])
+        self.bucket = oss2.Bucket(oss2.Auth(*credentials),
                                   "https://" + region + ".aliyuncs.com", bucket)
         self.missing = oss2.exceptions.NoSuchKey
 

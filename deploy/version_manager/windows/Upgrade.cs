@@ -8,7 +8,7 @@ using System.Windows.Forms;
 internal static class Upgrade
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         const string root=@"C:\Program Files\ClassTools Release";
         try {
@@ -28,6 +28,10 @@ internal static class Upgrade
                 if(process.ExitCode!=0) throw new IOException("升级未完成。详情见 "+stage.FullName+@"\upgrade.log");
             }
             return 0;
-        } catch(Exception ex) { MessageBox.Show(ex.Message,"班级工具站 · 更新发布执行节点"); return 2; }
+        } catch(Exception ex) {
+            if (Array.IndexOf(args,"--unattended")<0)
+                MessageBox.Show(ex.Message,"班级工具站 · 更新发布执行节点");
+            return 2;
+        }
     }
 }

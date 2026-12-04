@@ -30,7 +30,8 @@ class Manager:
         action=req.get("action","")
         try:
             if req.get("schema_version")!=1: raise ValueError("不支持的协议版本")
-            protected={"source_plan","authorize","prepare_windows","confirm_windows","adopt_pending","backup"}
+            protected={"source_plan","authorize","prepare_windows","confirm_windows","adopt_pending","backup",
+                       "desktop_claim","desktop_receipt","desktop_error","desktop_resume","channel_preview"}
             if action not in READ|DEVELOPER|EDITOR|protected: raise ValueError("未知操作")
             if (action in EDITOR and role not in ("editor","operator") or
                 action in protected and role!="operator" or role not in ("developer","editor","operator")):
@@ -153,6 +154,25 @@ class Manager:
             from windows_approval import enabled
             from delivery_inputs import source_plan
             return source_plan(self.life,key) if enabled(self.life,key) else {}
+        if action=="channel_preview":
+            from windows_approval import enabled
+            from delivery_inputs import prepared_sources
+            if not enabled(self.life,key):
+                return {"errors":["项目尚未接入发布节点"]}
+            if self.life.active(key):
+                raise ValueError("已有进行中的正式发布")
+            db.execute("SAVEPOINT preview_channel")
+            try:
+                with prepared_sources(self.life,key,data.get("source_packs"),restore=True):
+                    if key in self.life.policy.get("registered_source_projects",()):
+                        self.life.scan(key)
+                    report=self.life.report(key,manual=True,preview_version=data["version"])
+                snap=report["snapshot"]
+                return {"errors":report["errors"],"heads":snap["heads"],"channels":snap["draft"]["channels"],
+                        "deferred":snap.get("pending_next_commit",[])}
+            finally:
+                db.execute("ROLLBACK TO preview_channel")
+                db.execute("RELEASE preview_channel")
         if action=="prepare_windows":
             from windows_approval import prepare
             if data["operation"]=="release":
@@ -162,11 +182,25 @@ class Manager:
                 from delivery_inputs import prepared_sources, sync
                 sync(self.life,key)
                 with prepared_sources(self.life,key,data.get("source_packs")):
+                    if key in self.life.policy.get("registered_source_projects",()):
+                        self.life.scan(key)
                     return prepare(self.life,key,"release","")
             return prepare(self.life,key,data["operation"],data.get("channel",""))
         if action=="confirm_windows":
             from windows_approval import envelope
-            return self.life.authorize(key,envelope(self.life,data))
+            result=self.life.authorize(key,envelope(self.life,data))
+            if data["action"] in ("release","resume_release") and key in self.life.policy.get("desktop_cloud",{}):
+                result["desktop_cloud"]=True
+            return result
+        if action in ("desktop_claim","desktop_receipt","desktop_error"):
+            from desktop_cloud import exchange
+            return exchange(self.life,key,action,data)
+        if action=="desktop_resume":
+            from manual_release import grant
+            active=self.life.active(key)
+            if key not in self.life.policy.get("desktop_cloud",{}) or not active or not grant(self.life,active["id"]):
+                raise ValueError("没有这个项目已确认的云端发布")
+            return {"desktop_cloud":True,"snapshot":active["id"]}
         if action=="challenge": return self.life.challenge(key,data["operation"],data.get("channel",""))
         if action=="authorize": return self.life.authorize(key,data)
         if action=="manifest":

@@ -1,5 +1,6 @@
 """Advance only snapshots explicitly approved for the complete release by an operator."""
 import json
+from pathlib import Path
 
 from ledger import audit, canonical, digest, now, public_text_ok, writing
 
@@ -60,6 +61,19 @@ def advance(life, key):
                     action = "publish"
                     break
                 return False
+            if attempts[0]["state"] == "awaiting_desktop":
+                if not json.loads(previous["details"]).get("desktop_receipt"):
+                    return False
+                action = "verify_channel"
+                break
+            if attempts[0]["state"] == "awaiting_operator":
+                conf = life.policy.get("adapters", {}).get(key, {}).get("channels", {}).get(channel, {})
+                inbox = conf.get("confirmations")
+                if not conf.get("observe"):
+                    if not (inbox and (Path(inbox)/(ident+".json")).is_file()):
+                        return False
+                    action = "verify_channel"
+                    break
             if attempts[0]["ended"] is not None and attempts[0]["ended"]+300 <= now():
                 action = "verify_channel"
                 break

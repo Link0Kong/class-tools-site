@@ -9,7 +9,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from assemble import CSC, HERE, VM, MODULES, compile_cs
 from sources import git
 
-def assemble(folder, retire_old_sdk=False, refresh_console_sources=False):
+def assemble(folder, retire_old_sdk=False, refresh_console_sources=False, channel_plan=None):
     workspace=VM.parents[2]
     catalog=json.loads((VM/"projects.json").read_text("utf8"))
     remotes={}
@@ -36,6 +36,10 @@ def assemble(folder, retire_old_sdk=False, refresh_console_sources=False):
             z.write(HERE/"upgrade.py","upgrade.py")
             z.write(HERE/"native-task.ps1","native-task.ps1")
             z.write(HERE/"check_native.py","check_native.py")
+            if channel_plan:
+                z.write(HERE/"channel_setup.py", "channel_setup.py")
+                z.write(HERE/"record_platform.py", "record_platform.py")
+                z.write(channel_plan, "channel-plan.json")
             if retire_old_sdk:
                 z.write(HERE/"retire_sdk.py","retire_sdk.py")
             z.writestr("inputs.json",json.dumps({"remotes":remotes,"refresh_console_sources":refresh_console_sources}))
@@ -49,5 +53,6 @@ if __name__=="__main__":
     parser.add_argument("folder",type=Path)
     parser.add_argument("--retire-old-sdk",action="store_true")
     parser.add_argument("--refresh-console-sources",action="store_true")
+    parser.add_argument("--channel-plan",type=Path,help="经核验的本机渠道接入清单")
     args=parser.parse_args()
-    print(assemble(args.folder.resolve(),args.retire_old_sdk,args.refresh_console_sources))
+    print(assemble(args.folder.resolve(),args.retire_old_sdk,args.refresh_console_sources,args.channel_plan))

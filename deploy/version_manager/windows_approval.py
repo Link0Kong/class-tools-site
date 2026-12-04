@@ -43,6 +43,10 @@ def prepare(life, project, operation, channel):
         "console":"构建控制端并核验交付文件",
         "windows":"构建 Windows 客户端并核验交付渠道",
     }
+    if project in ("mp","harmony") and any(c.get("mode")=="manual" for c in
+            life.policy.get("adapters",{}).get(project,{}).get("channels",{}).values()):
+        operations[project]=("生成小程序候选并上传微信开发版，等待人工审核、发布和正式回执"
+                             if project=="mp" else "生成平台候选文件，等待人工审核、发布和正式回执")
     with (REQUESTS/(msg["nonce"]+".json")).open("x", encoding="utf8", newline="") as f:
         from workspace import current
         f.write(canonical({"message":msg,"snapshot":snap,"current":current(life,project).get("version","未核实"),"name":life.projects[project]["name"],

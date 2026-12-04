@@ -204,6 +204,10 @@ class Platform(Unit):
                     raise ValueError("静态站文件路由与构建范围不一致")
             elif channel == "delivery":
                 DirectoryStore(conf["directory"])
+            elif self.manual_platform(channel, conf):
+                DirectoryStore(conf["directory"])
+                if conf.get("observe"):
+                    pinned(conf["observe"])
             elif channel in ("local","ecs") and self.key in ("server","collector"):
                 routed.update(ServiceChannel(conf).routes)
             else:
@@ -230,6 +234,10 @@ class Platform(Unit):
             changed = set(filter(None, git(root/repo, "diff", "--no-renames", "--name-only", "-z",
                 bases[repo], heads[repo], "--", *src["paths"]).split("\0")))
             classified = set(files.get(repo, [])) | set(self.config.get("source_only",{}).get(repo,[]))
+            deployed = self.config.get("deployed_files",{}).get(repo,{})
+            for path in (changed-classified) & deployed.keys():
+                if checksum(git(root/repo,"show",heads[repo]+":"+path,binary=True))==deployed[path]:
+                    classified.add(path)
             if changed - classified:
                 raise ValueError("组件未覆盖此轮变更：" + ", ".join(sorted(changed-classified)[:4]))
 
@@ -264,6 +272,21 @@ class Platform(Unit):
                 "version":snap["draft"]["version"], "number":snap["draft"]["number"],
                 "baseline":snap["channel_bases"][channel]}
 
+    def manual_platform(self, channel, conf):
+        return conf.get("mode") == "manual" and (self.key, channel) in {
+            ("mp", "wechat"), ("harmony", "appgallery")}
+
+    def handoff(self, request, artifact, conf, *, write):
+        store = DirectoryStore(conf["directory"])
+        extension = "app" if self.key == "harmony" else "zip"
+        filename = f"{self.key}-{request['version']}-{request['snapshot']}.{extension}"
+        if write:
+            store.put_artifact(filename, artifact)
+        if file_hash(store.path(filename)) != request["sha256"]:
+            raise ValueError("平台待提交文件与已确认的候选不一致")
+        return {"status":"awaiting_operator", "snapshot":request["snapshot"],
+                "sha256":request["sha256"], "file":filename}
+
     def delivery(self, snap, artifact, channel, write):
         conf = self.config["channels"][channel]
         store = DirectoryStore(conf["directory"])
@@ -293,6 +316,8 @@ class Platform(Unit):
             return self.delivery(snap, artifact, channel, True)
         conf = self.config["channels"][channel]
         request = self.request(snap, artifact, channel)
+        if self.manual_platform(channel, conf):
+            return self.handoff(request, artifact, conf, write=True)
         if channel in ("local","ecs") and self.key in ("server","collector"):
             return ServiceChannel(conf).publish(request,artifact)
         baseline = self.verify_channel(root,snap,artifact,channel,{})
@@ -315,6 +340,20 @@ class Platform(Unit):
             return self.delivery(snap, artifact, channel, False)
         conf = self.config["channels"][channel]
         request = self.request(snap, artifact, channel)
+        if self.manual_platform(channel, conf):
+            handoff = self.handoff(request, artifact, conf, write=False)
+            if not conf.get("observe"):
+                if conf.get("confirmations"):
+                    record = Path(conf["confirmations"])/(request["snapshot"]+".json")
+                    if record.is_file():
+                        data = json.loads(record.read_text("utf8"))
+                        if (any(data.get(k)!=request[k] for k in ("project","channel","snapshot","version","number","sha256")) or
+                                data.get("status")!="published" or
+                                not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", str(data.get("platform_record","")))):
+                            raise ValueError("平台人工核对回执与本次候选不符")
+                        return {"status":"published","sha256":request["sha256"],"marker":digest(data),
+                                "evidence":"管理员已从平台正式版本记录核对："+data["platform_record"]}
+                return handoff
         if channel in ("local","ecs") and self.key in ("server","collector"):
             return ServiceChannel(conf).readback(request)
         observed = endpoint(conf["observe"], {**request, "action":"observe",
@@ -326,6 +365,8 @@ class Platform(Unit):
             return {"status":status,"submission_id":observed["submission_id"],"sha256":request["sha256"]}
         if (status == "baseline_verified" and observed.get("marker") == request["baseline"]
                 and observed.get("pending") is False and observed.get("evidence")):
+            if self.manual_platform(channel, conf):
+                return handoff
             prior=previous.get("result",{})
             if channel=="wechat" and prior.get("status")=="uploaded":
                 return {"status":"uploaded","submission_id":prior["submission_id"],"sha256":request["sha256"]}
@@ -342,8 +383,12 @@ def registry(projects, policy):
         if project.get("adapter") == key and key in {*NATIVE, "web","server","collector"}:
             if key=="web" and policy.get("adapters",{}).get(key,{}).get("homepage") is True:
                 from web_home_delivery import Homepage
-                enabled[key]=Homepage(project)
+                enabled[key]=Homepage(project,policy["adapters"][key].get("deployed_files"))
                 continue
             cls = Android if key == "android" else Platform
             enabled[key] = cls(key, policy.get("adapters",{}).get(key,{}), project)
+    from desktop_cloud import DesktopCloud, SUPPORTED
+    for key, directory in policy.get("desktop_cloud",{}).items():
+        if key in SUPPORTED and key in enabled:
+            enabled[key]=DesktopCloud(enabled[key],key,directory)
     return enabled

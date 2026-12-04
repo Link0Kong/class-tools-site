@@ -83,9 +83,9 @@ def serve():
                 size=int(self.headers.get("Content-Length",0))
                 if not 0<size<=(PREPARE_LIMIT if preparation else 1048576): raise ValueError("请求长度无效")
                 req=json.loads(self.rfile.read(size))
-                if preparation and (req.get("action")!="prepare_windows" or req.get("project")!="console" or
+                if preparation and req.get("action")!="channel_preview" and (req.get("action")!="prepare_windows" or
                                     req.get("data",{}).get("operation")!="release"):
-                    raise ValueError("增量准备只适用于控制端的新发布确认")
+                    raise ValueError("源码增量只适用于已接入项目的新发布确认")
                 self.send(200,{"result":m.dispatch(req,identity["name"],identity["role"])})
             except sqlite3.OperationalError as exc:
                 reason = getattr(exc,"sqlite_errorname","SQLITE_ERROR")

@@ -1,5 +1,6 @@
 """Fixed-input adapters. Only the installed executor can call a production transport."""
 import gzip
+from contextlib import contextmanager
 import hashlib
 import io
 import os
@@ -15,6 +16,9 @@ def file_hash(path):
 
 class Showcase:
     id="showcase-static-v1"
+
+    def __init__(self, *, desktop=False):
+        self.desktop = desktop
 
     def check(self, root, heads):
         repo=root/"class-tools-showcase"
@@ -51,25 +55,43 @@ class Showcase:
             compressed.write(raw)
         return {"size":destination.stat().st_size,"sha256":file_hash(destination),"adapter":self.id}
 
+    @contextmanager
+    def transports(self, root):
+        if self.desktop:
+            from web_home_delivery import transports
+            with transports(root/"web") as modules:
+                yield modules
+            return
+        import sys
+        previous=sys.path.copy()
+        try:
+            sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+            import ecs_site
+            import sync_tools
+            yield sync_tools,ecs_site
+        finally:
+            sys.path[:]=previous
+
     def publish(self, root, snapshot, artifact, channel):
         if channel!="ecs":
             raise ValueError("展示官网渠道未接入")
-        # Installed with the reviewed ECS transport. A worker must not import code from the candidate.
-        import sys
-        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-        import ecs_site
+        with self.transports(root) as (sync_tools,ecs_site):
+            return self.deploy(root,snapshot,artifact,sync_tools,ecs_site)
+
+    def deploy(self, root, snapshot, artifact, sync_tools, ecs_site):
         import oss2
-        import sync_tools
         checksum=file_hash(artifact)
         object_name="showcase/candidates/"+checksum+".tar.gz"
-        # Use an isolated runner identity. Never fall back to a developer's workspace credentials.
-        bucket=oss2.Bucket(oss2.Auth(os.environ["ALIYUN_AK_ID"],os.environ["ALIYUN_AK_SECRET"]),
+        # The commissioned desktop and service transports use their own identities.
+        identity = sync_tools.load_creds() if self.desktop else (os.environ["ALIYUN_AK_ID"],os.environ["ALIYUN_AK_SECRET"])
+        bucket=oss2.Bucket(oss2.Auth(*identity),
                            "https://"+sync_tools.REGION+".aliyuncs.com",sync_tools.BUCKET)
         bucket.put_object_from_file(object_name,str(artifact),headers={"Content-Type":"application/gzip"})
         expected=snapshot["tests"]["index_sha256"]
         baseline=snapshot["bases"]["class-tools-showcase"]
-        previous=hashlib.sha256(git(root/"class-tools-showcase","show",baseline+":dist/index.html",binary=True)).hexdigest()
-        if not re.fullmatch(r"[0-9a-f]{64}",expected):
+        previous=snapshot.get("channel_bases",{}).get("ecs") or hashlib.sha256(
+            git(root/"class-tools-showcase","show",baseline+":dist/index.html",binary=True)).hexdigest()
+        if not all(re.fullmatch(r"[0-9a-f]{64}",h) for h in (expected,previous)):
             raise ValueError("审核首页摘要无效")
         script=r"""set -euo pipefail
 exec 9>/var/lock/class-tools-showcase.lock
@@ -115,9 +137,15 @@ echo "SHOWCASE_VERIFIED __SUM__ $backup"
         """Reconcile an ambiguous transport result without repeating a deployment."""
         if channel != "ecs":
             raise ValueError("未知展示渠道")
-        import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        import ecs_site
+        from channel_store import public_digest
+        baseline = snapshot.get("channel_bases",{}).get(channel)
+        if (self.desktop and baseline and baseline!=snapshot["tests"]["index_sha256"] and
+                public_digest("https://tool.furina.fun/showcase/")==baseline):
+            return {"status":"baseline_verified","marker":baseline,"sha256":file_hash(artifact)}
+        with self.transports(root) as (_,ecs_site):
+            return self.inspect_deployment(snapshot,artifact,ecs_site)
+
+    def inspect_deployment(self, snapshot, artifact, ecs_site):
         checksum = file_hash(artifact)
         key = "showcase/candidates/" + checksum + ".tar.gz"
         script = r"""set -euo pipefail
@@ -140,4 +168,5 @@ cat "/var/www/tool_backup/.showcase-receipt-__SUM__"
         with urllib.request.urlopen(urllib.request.Request(url,headers={"Cache-Control":"no-cache","Accept-Encoding":"identity"}),timeout=30) as reply:
             if reply.status!=200 or hashlib.sha256(reply.read()).hexdigest()!=snapshot["tests"]["index_sha256"]:
                 raise ValueError("公网回读未通过")
-        return {"url":url,"sha256":checksum,"backup":backup.group(1),"verified":"full-tree-and-public-index"}
+        return {"url":url,"sha256":checksum,"marker":snapshot["tests"]["index_sha256"],
+                "backup":backup.group(1),"verified":"full-tree-and-public-index"}

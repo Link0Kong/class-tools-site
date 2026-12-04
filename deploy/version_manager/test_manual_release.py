@@ -118,6 +118,71 @@ class ManualRelease(unittest.TestCase):
         for _ in range(3): self.step()
         self.assertEqual(self.req("release_history")[0]["notes"],"修订说明")
 
+    def test_desktop_handoff_allows_one_write_then_only_readback(self):
+        from desktop_cloud import DesktopCloud, exchange
+        from ledger import canonical
+        from types import SimpleNamespace
+        from uuid import uuid4
+        self.note(); self.edit(); self.f.approve("release")
+        snap=self.life.active("android")
+        self.life.adapters["android"]=DesktopCloud(SimpleNamespace(id="fixture"),"android",self.f.state)
+        result={"snapshot":snap["id"],"file":"candidate","sha256":"a"*64}
+        self.life.db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",
+            ("test-desktop",snap["id"],"publish","ecs","awaiting_desktop",0,0,canonical({"result":result})))
+        req={"snapshot":snap["id"],"run":str(uuid4())}
+        self.assertTrue(exchange(self.life,"android","desktop_claim",req)["write"])
+        retry={**req,"run":str(uuid4())}
+        self.assertFalse(exchange(self.life,"android","desktop_claim",retry)["write"])
+        receipt={"status":"published","sha256":"b"*64,"marker":"c"*64}
+        with self.assertRaisesRegex(ValueError,"摘要"):
+            exchange(self.life,"android","desktop_receipt",{**retry,"job":"test-desktop","receipt":receipt})
+        receipt["sha256"]=result["sha256"]
+        exchange(self.life,"android","desktop_receipt",{**retry,"job":"test-desktop","receipt":receipt})
+        self.assertEqual(exchange(self.life,"android","desktop_claim",req)["state"],"verifying")
+        self.assertEqual(self.req("release_history"),[])
+
+    def test_manual_store_keeps_candidate_pending_until_matching_record(self):
+        from release_units import Platform
+        from ledger import digest
+        for project,channel in (("mp","wechat"),("harmony","appgallery")):
+            folder=self.f.state/project
+            folder.mkdir()
+            conf={"directory":str(folder),"confirmations":str(folder),"mode":"manual"}
+            unit=Platform(project,{"channels":{channel:conf}},{})
+            snap={"project":project,"draft":{"version":"1.2.3","number":4},"channel_bases":{channel:"a"*64}}
+            artifact=folder/"source"
+            artifact.write_bytes(b"fixture-candidate")
+            handoff=unit.publish(self.f.root,snap,artifact,channel)
+            self.assertEqual(handoff["status"],"awaiting_operator")
+            self.assertEqual(unit.verify_channel(self.f.root,snap,artifact,channel,{}),handoff)
+            record=unit.request(snap,artifact,channel)|{"status":"published","platform_record":"QA-52"}
+            file=folder/(digest(snap)+".json")
+            file.write_text(json.dumps(record|{"version":"1.2.2"}),"utf8")
+            with self.assertRaisesRegex(ValueError,"候选"):
+                unit.verify_channel(self.f.root,snap,artifact,channel,{})
+            file.write_text(json.dumps(record),"utf8")
+            self.assertEqual(unit.verify_channel(self.f.root,snap,artifact,channel,{})["status"],"published")
+
+    def test_wechat_upload_uses_the_official_size_receipt(self):
+        from platform_channels import wechat_upload
+        from zipfile import ZipFile
+        from pathlib import Path
+        from adapters import file_hash
+        src=self.f.state/"mini.zip"
+        with ZipFile(src,"w") as z:
+            z.writestr("project.config.json",json.dumps({"appid":"wx-test","compileType":"miniprogram"}))
+        tool=self.f.state/"tool"
+        tool.write_bytes(b"fixture")
+        conf={"cli":{"path":str(tool),"sha256":file_hash(tool)},"appid":"wx-test"}
+        request={"version":"1.2.3","snapshot":"a"*64,"sha256":file_hash(src)}
+        def cli(args):
+            self.assertEqual(args[1],"upload")
+            self.assertIn(request["version"],args)
+            info=Path(args[args.index("--info-output")+1])
+            info.write_text('{"size":{"total":32}}',"utf8")
+        with patch("platform_channels.command",side_effect=cli):
+            self.assertEqual(wechat_upload(conf,request,src),{"upload_bytes":32})
+
     def test_empty_notes_duplicate_version_and_stale_confirmation(self):
         self.edit("",version="1.0.0")
         with self.assertRaisesRegex(ValueError,"递增"): self.f.approve("release")

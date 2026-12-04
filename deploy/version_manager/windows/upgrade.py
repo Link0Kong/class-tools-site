@@ -112,6 +112,11 @@ def install(stage):
                 "console" in policy.get("windows_admin",{}).get("projects",[])):
             policy["refresh_console_sources"] = True
         created_task=install_native_console(policy,stage)
+        if (stage/"channel-plan.json").is_file():
+            import runpy
+            configure = runpy.run_path(str(stage/"channel_setup.py"))["configure"]
+            configure(ROOT,DB.parent,policy,json.loads((stage/"channel-plan.json").read_bytes()))
+            replace("record_platform.py",(stage/"record_platform.py").read_bytes())
         replace("ClassTools.Approval.exe",(stage/"ClassTools.Approval.exe").read_bytes(),ROOT)
         replace("policy.json",json.dumps(policy,ensure_ascii=False).encode())
         replace("projects.json",json.dumps(new,ensure_ascii=False).encode())

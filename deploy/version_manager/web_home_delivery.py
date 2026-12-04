@@ -139,8 +139,9 @@ class Homepage:
     """Use the commissioned homepage transports, one frozen candidate and one receipt per channel."""
     id="web-home-v1"
 
-    def __init__(self,project):
+    def __init__(self,project, deployed_files=None):
         self.paths=next(src["paths"] for src in project["sources"] if src["repo"]=="web")
+        self.deployed_files = deployed_files or {}
 
     def check(self,root,heads):
         files=candidate(root/"web",heads["web"])
@@ -149,6 +150,11 @@ class Homepage:
     def check_scope(self,root,heads,bases):
         names=git(root/"web","diff","--no-renames","--name-only","-z",bases["web"],heads["web"],"--",*self.paths)
         for name in filter(None,names.split("\0")):
+            if name.startswith(("docs/","tools/tests/")) or name=="deploy/ecs_site.py":
+                continue
+            if name.startswith("tools/knowledge/") and name in self.deployed_files:
+                if sha(git(root/"web","show",heads["web"]+":"+name,binary=True))==self.deployed_files[name]:
+                    continue
             if name not in ("tools/index.html","tools/src/app.css","tools/src/app.js") and not ASSET.fullmatch(name.removeprefix("tools/")):
                 raise ValueError("本次改动超出首页发布范围："+name)
 
@@ -176,11 +182,21 @@ class Homepage:
 
     def publish(self,root,snap,artifact,channel):
         old=snap["channel_bases"][channel]
-        before=candidate(root/"web",snap["bases"]["web"])
-        if sha(before["index.html"])!=old: raise ValueError("首页旧源码与渠道基线不符")
         from release_units import preserve
-        preserve(artifact,channel,before["index.html"],old)
         result=self.verify_channel(root,snap,artifact,channel,{})
+        before=candidate(root/"web",snap["bases"]["web"])["index.html"]
+        if sha(before)==old:
+            preserve(artifact,channel,before,old)
+        elif result.get("status")=="baseline_verified":
+            import urllib.request
+            site=SITES[("oss","ecs").index(channel)]
+            query=urllib.request.Request(site+"index.html",headers={"Accept-Encoding":"identity","Cache-Control":"no-cache"})
+            # A known deployment can combine two commits. Back up the exact confirmed live bytes.
+            with urllib.request.urlopen(query,timeout=30) as response:
+                before=response.read(4*1024*1024+1)
+            if len(before)>4*1024*1024:
+                raise ValueError("线上入口超过可备份范围")
+            preserve(artifact,channel,before,old)
         if result.get("status")!="baseline_verified": return result
         with ZipFile(artifact) as archive: files={name:archive.read(name) for name in snap["tests"]}
         with transports(root/"web") as (oss,ecs):

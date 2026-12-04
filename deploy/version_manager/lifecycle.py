@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from adapters import file_hash
 from ledger import CREDENTIAL, audit, canonical, digest, now, pool, public_text_ok, read_draft, rows, uid, writing
-from sources import commits, follows_release, observe
+from sources import commits, follows_release, git, observe, uncommitted_internal
 
 def version_key(value):
     match=re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)(\d+))?",value)
@@ -21,6 +21,8 @@ class Lifecycle:
         self.projects,self.adapters,self.policy=projects,adapters,policy
 
     def workspace(self,key):
+        if key in self.policy.get("registered_source_projects",()):
+            return self.state/"registered-inputs"/key
         if (key=="console" and self.policy.get("refresh_console_sources") and key in self.policy.get("admin_mirrors",[]) and
                 (self.state/"console-inputs/.ready").is_file()):
             return self.state/"console-inputs"
@@ -32,7 +34,7 @@ class Lifecycle:
 
     def scan(self,key,record=True):
         reports=[]
-        baseline=self.policy.get("baselines",{}).get(key,{})
+        baseline=self.release_baseline(key)
         for source in self.projects[key]["sources"]:
             src=source
             if "paths" in source and baseline.get("evidence") and source["repo"] in baseline.get("heads",{}):
@@ -43,21 +45,33 @@ class Lifecycle:
             reports.append(observe(self.db,root,key,src,record,ref=head))
         return reports
 
+    def release_baseline(self, key):
+        official = self.policy.get("baselines", {}).get(key, {})
+        if official:
+            return official
+        channel = {"mp":"wechat", "harmony":"appgallery"}.get(key)
+        config = self.policy.get("adapters", {}).get(key, {}).get("channels", {})
+        if channel and self.policy.get("release_channels", {}).get(key) == [channel] and config.get(channel, {}).get("mode") == "manual":
+            return self.policy.get("handoff_baselines", {}).get(key, {})
+        return {}
+
     def environment(self,key):
         directory=Path(__file__).resolve().parent
         checksums={name:hashlib.sha256((directory/name).read_bytes()).hexdigest() for name in
                    ("adapters.py","sources.py","lifecycle.py","manager.py","ledger.py","executor.py",
                     "release_units.py","managed_build.py","channel_store.py","build_worker.py","platform_channels.py",
-                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","manual_release.py","workspace.py","delivery_inputs.py","web_home_delivery.py","native_build.py")}
+                    "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","card_cloud.py","android_cloud.py","collector_cloud.py","manual_release.py","workspace.py","delivery_inputs.py","web_home_delivery.py","native_build.py","desktop_cloud.py")}
         return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0],
                 "profile":digest(self.policy.get("adapters",{}).get(key,{}))}
 
-    def report(self,key,manual=False):
+    def report(self,key,manual=False,preview_version=None):
         db=self.db
         config=self.projects[key]
         from workspace import release_draft
         draft=release_draft(self,key) if manual else read_draft(db,key)
         fields=draft["fields"]
+        if preview_version is not None:
+            fields["version"]=preview_version
         errors=[]
         reports=self.scan(key,record=not manual)
         heads={r["repo"]:r["head"] for r in reports}
@@ -65,9 +79,15 @@ class Lifecycle:
             if r["error"]: errors.append(r["repo"]+" · "+r["error"])
             if r["dirty"]: errors.append(r["repo"]+" 有未提交变更")
         entries=pool(db,key)
+        base=self.release_baseline(key)
+        last=db.execute("SELECT body FROM snapshots WHERE project=? AND state='published' ORDER BY at DESC,rowid DESC LIMIT 1",(key,)).fetchone()
+        bases=json.loads(last[0])["heads"] if last else base.get("heads",{})
         deferred = []
         if manual and key in self.policy.get("admin_mirrors", []):
-            deferred = [e["id"] for e in entries if follows_release(self.workspace(key), config["sources"], heads, e)]
+            deferred = [e["id"] for e in entries if follows_release(self.workspace(key), config["sources"], heads, e) or
+                        (key in self.policy.get("registered_source_projects",()) and
+                         uncommitted_internal(self.workspace(key),config["sources"],heads,bases,e,
+                             self.policy.get("uncommitted_inputs",{}).get(key,{}).get(e["id"])))]
             entries = [e for e in entries if e["id"] not in deferred]
         if not manual and (not entries or any(e["fields"]["disposition"]=="incomplete" for e in entries)):
             errors.append("更新池为空或仍有未补充的变更")
@@ -94,17 +114,14 @@ class Lifecycle:
                             AND json_extract(body,'$.component') IS NULL LIMIT 1""",(key,fields["version"])).fetchone():
                 raise ValueError("该正式版本号已经发布过")
             old=rows(db,"SELECT version,number FROM channels WHERE project=?",key)
-            base=self.policy.get("baselines",{}).get(key,{})
-            if base.get("version"): old.append(base)
+            official=self.policy.get("baselines",{}).get(key,{})
+            if official.get("version"): old.append(official)
             if config.get("observed"): old.append(config["observed"])
             for previous in old:
                 if target<=version_key(previous["version"]) or number<=previous["number"]:
                     raise ValueError("版本或内部编号未递增")
         except (ValueError,TypeError) as exc:
             errors.append(str(exc))
-        base=self.policy.get("baselines",{}).get(key,{})
-        last=db.execute("SELECT body FROM snapshots WHERE project=? AND state='published' ORDER BY at DESC,rowid DESC LIMIT 1",(key,)).fetchone()
-        bases=json.loads(last[0])["heads"] if last else base.get("heads",{})
         if not last and not base.get("evidence"):
             errors.append("缺少已核验的正式源码基线及凭据")
         links={(link["repo"],link["sha"]) for e in entries for link in e["links"]}
@@ -116,6 +133,13 @@ class Lifecycle:
             try:
                 actual=set(commits(self.workspace(key)/name,bases[name],heads[name],source["paths"]))
                 registered={sha for repo,sha in links if repo==name}
+                if not last and (base.get("imported_inputs") or
+                        (key in self.policy.get("handoff_baselines",{}) and not self.policy.get("baselines",{}).get(key))):
+                    # A tested store candidate is an input floor, not a store release. Retain and
+                    # display earlier registered changes in the first manually confirmed submission.
+                    for sha in registered-actual:
+                        git(self.workspace(key)/name,"merge-base","--is-ancestor",sha,bases[name])
+                    registered &= actual
                 if actual!=registered:
                     errors.append(name+" 的实际提交与更新池不一致，请核查基线、历史改写或缺失记录")
             except ValueError as exc:
@@ -124,10 +148,22 @@ class Lifecycle:
             errors.append("存在未关联源码的业务变更")
         risks=[e for e in entries if any(e["fields"].get(k) for k in ("migration","compatibility","dependencies"))]
         risk_evidence={}
+        if risks and manual:
+            validated = {}
+            known = self.policy.get("verified_changes",{}).get(key,{})
+            components = self.policy.get("component_baselines",{}).get("server",{})
+            for entry in risks:
+                proof = known.get(entry["id"],{})
+                if (proof.get("evidence") and proof.get("service_marker")==components.get("knowledge",{}).get("marker") and
+                        proof.get("entry_digest")==digest([entry["fields"],entry["links"]])):
+                    validated[entry["id"]]=proof
+            if validated:
+                risk_evidence["dependencies"]=validated
+                risks=[e for e in risks if e["id"] not in validated]
         if risks:
             from card_evidence import verify_scope
             try:
-                risk_evidence=verify_scope(key,risks,heads,bases,self.policy.get("adapters",{}).get(key,{}))
+                risk_evidence.update(verify_scope(key,risks,heads,bases,self.policy.get("adapters",{}).get(key,{}),self.workspace(key)))
             except (ValueError,TypeError,KeyError,OSError) as exc:
                 errors.append(str(exc))
         tests={}
@@ -178,7 +214,7 @@ class Lifecycle:
         elif action=="build":
             if snap["state"] not in ("reviewed","build_failed"): raise ValueError("当前状态不能授权构建")
         elif action in ("publish","verify_channel"):
-            if snap["state"] not in ("built","partial","publish_failed","external_review","external_approved","external_upload","publish_uncertain"):
+            if snap["state"] not in ("built","partial","publish_failed","awaiting_operator","awaiting_desktop","external_review","external_approved","external_upload","publish_uncertain"):
                 raise ValueError("当前状态不能执行渠道操作")
             previous=self.db.execute("""SELECT state,details FROM jobs WHERE snapshot=? AND channel=? AND action='publish'
                 ORDER BY rowid DESC LIMIT 1""",(snap["id"],channel)).fetchone()
@@ -342,15 +378,24 @@ class Lifecycle:
                         db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else "built",ident))
                         audit(db,"executor","baseline_verified",snap["project"],{"job":job["id"],"channel":job["channel"]})
                     return True
-                if details["result"].get("status") in ("uploaded","waiting_review","approved"):
+                if details["result"].get("status") in ("awaiting_desktop","awaiting_operator","uploaded","waiting_review","approved"):
                     status=details["result"]["status"]
-                    if not details["result"].get("submission_id") or details["result"].get("sha256")!=info["sha256"]:
+                    proof = details["result"].get("submission_id")
+                    if status=="awaiting_operator":
+                        proof = (job["channel"] in ("wechat","appgallery") and details["result"].get("file") and
+                                 details["result"].get("snapshot")==ident)
+                    if status=="awaiting_desktop":
+                        proof = (snap["project"] in self.policy.get("desktop_cloud",{}) and
+                                 details["result"].get("snapshot")==ident and details["result"].get("file")==ident+".candidate")
+                    if not proof or details["result"].get("sha256")!=info["sha256"]:
                         raise ValueError("外部平台送审回执不完整")
                     with writing(db):
                         db.execute("UPDATE jobs SET state=?,ended=?,details=? WHERE id=?",(status,now(),canonical(details),job["id"]))
                         partial=db.execute("SELECT 1 FROM history WHERE snapshot=?",(ident,)).fetchone()
-                        external={"uploaded":"external_upload","waiting_review":"external_review","approved":"external_approved"}
-                        db.execute("UPDATE snapshots SET state=? WHERE id=?",("partial" if partial else external[status],ident))
+                        external={"awaiting_desktop":"awaiting_desktop","awaiting_operator":"awaiting_operator","uploaded":"external_upload",
+                                  "waiting_review":"external_review","approved":"external_approved"}
+                        state = "partial" if partial and status not in ("awaiting_desktop","awaiting_operator") else external[status]
+                        db.execute("UPDATE snapshots SET state=? WHERE id=?",(state,ident))
                         audit(db,"executor","external_review",snap["project"],details["result"])
                     return True
                 if details["result"].get("status") not in (None,"published") or details["result"].get("sha256")!=info["sha256"]:

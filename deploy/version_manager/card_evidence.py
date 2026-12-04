@@ -27,10 +27,18 @@ def checked_file(item):
         raise ValueError("顶部卡片测试证据的摘要不匹配")
     return path
 
-def verify_scope(key, entries, heads, bases, config):
+def verify_scope(key, entries, heads, bases, config, root=None):
     evidence = config.get("card_evidence", {})
+    target = heads.get("web")
+    if root and key=="server" and target and target!=HEAD:
+        from sources import git
+        git(root/"web","merge-base","--is-ancestor",HEAD,target)
+        # Check runtime files, regression fixtures, replay and installer against the tested revision.
+        inputs = [*FILES,*(p for p in SOURCE_ONLY if p!="deploy/ecs_home_context.py")]
+        if not git(root/"web","diff","--name-only",HEAD,target,"--",*inputs):
+            target=HEAD
     if (key!="server" or len(entries)!=1 or entries[0]["id"]!=ENTRY
-            or entries[0]["fields"].get("dependencies") or heads.get("web")!=HEAD or bases.get("web")!=BASE
+            or entries[0]["fields"].get("dependencies") or target!=HEAD or bases.get("web")!=BASE
             or entries[0]["links"]!=[{"repo":"web","sha":HEAD}]
             or any(sha!=bases.get(repo) for repo,sha in heads.items() if repo!="web")
             or config.get("files")!={"web":list(FILES)} or evidence.get("tested_commit")!=HEAD):

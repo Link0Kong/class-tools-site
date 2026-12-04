@@ -8,8 +8,15 @@ from ledger import CREDENTIAL, canonical, digest, event, now
 
 SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?\Z")
 
+def trusted_checkout(repo):
+    parent=Path(r"C:\ProgramData\ClassTools Release\registered-inputs")
+    if repo.parent.parent==parent and repo.resolve()==repo:
+        # Admin installs these private checkouts; only the release service can update their refs.
+        return ["-c","safe.directory="+repo.as_posix()]
+    return []
+
 def git(repo, *args, binary=False):
-    cp=subprocess.run(["git","--no-optional-locks","-c","core.quotepath=false","-c","core.fsmonitor=false","-c","core.hooksPath=NUL","-C",str(repo),*args],
+    cp=subprocess.run(["git","--no-optional-locks",*trusted_checkout(repo),"-c","core.quotepath=false","-c","core.fsmonitor=false","-c","core.hooksPath=NUL","-C",str(repo),*args],
                       stdin=subprocess.DEVNULL,capture_output=True,timeout=90)
     if cp.returncode:
         raise ValueError("Git 无法完成 " + args[0] + "，请核对仓库、提交与权限")
@@ -42,6 +49,37 @@ def follows_release(root, sources, heads, entry):
         return (parent == heads[name] and
                 set(changed_files(root/name, sha, source["paths"])) == set(fields["files"]))
     except (ValueError, OSError):
+        return False
+
+
+def uncommitted_internal(root, sources, heads, bases, entry, evidence=None):
+    """Keep a documented, unpublished workspace change out of an unrelated frozen release."""
+    fields = entry["fields"]
+    if (len(sources) != 1 or entry["links"] or
+            fields.get("public") or fields["disposition"]!="pending" or not fields.get("files")):
+        return False
+    repo = sources[0]["repo"]
+    paths = fields["files"]
+    if fields.get("source")!="workspace":
+        if repo!="briefdesk" or fields.get("source")!="Codex":
+            return False
+        from collector_cloud import FILES
+        if not set(paths).isdisjoint(FILES):
+            return False
+    if not all(isinstance(p,str) and re.fullmatch(r"[\w./ -]+",p) and not p.startswith(("/", "-"))
+               and ".." not in p.split("/") for p in paths):
+        return False
+    try:
+        if (evidence and evidence.get("entry_digest")==digest([fields,entry["links"]]) and
+                evidence.get("missing_file") in paths):
+            anchor=evidence["missing_file"]
+            if all(not git(root/repo,"ls-tree",rev,"--",anchor) for rev in (bases[repo],heads[repo])):
+                return True
+        if git(root/repo, "diff", "--name-only", bases[repo], heads[repo], "--", *paths):
+            return False
+        present = git(root/repo,"ls-tree","-r","--name-only","-z",heads[repo],"--",*paths)
+        return bool(set(paths)-set(present.split("\0")))
+    except (KeyError,ValueError,OSError):
         return False
 
 def observe(db, root, key, source, record=True, *, ref="HEAD"):

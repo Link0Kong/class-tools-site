@@ -7,10 +7,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sources import SHA, git
+from sources import SHA, git, trusted_checkout
 
 # These two checkout roots are administrator-owned. The standalone console stays on its curated ref.
 CONSOLE_REPOS = ("web", "windows-class-tools")
+PROJECT_REPOS = {
+    "web": ("web",), "server": ("web", "mp-class-tools"),
+    "android": ("android-class-tools","web"), "harmony": ("harmony-class-tools",),
+    "mp": ("mp-class-tools",), "windows": ("windows-class-tools",),
+    "showcase": ("class-tools-showcase","web"), "collector":("briefdesk",), "console": CONSOLE_REPOS,
+}
 PACK_LIMIT = 48 * 1024 * 1024
 PREPARE_LIMIT = 4 * (PACK_LIMIT // 3) + 1048576
 
@@ -19,8 +25,11 @@ SOURCE_REF = "refs/classtools/console-input"
 
 
 def tracks_registered(life, key, name):
-    return (key == "console" and name in CONSOLE_REPOS and life.policy.get("refresh_console_sources") and
-            key in life.policy.get("admin_mirrors", ()))
+    if key not in life.policy.get("admin_mirrors", ()):
+        return False
+    if key == "console":
+        return name in CONSOLE_REPOS and bool(life.policy.get("refresh_console_sources"))
+    return key in life.policy.get("registered_source_projects", ()) and name in PROJECT_REPOS.get(key, ())
 
 
 def pinned_input(repo):
@@ -28,13 +37,13 @@ def pinned_input(repo):
 
 
 def source_plan(life, key):
-    if (key != "console" or not life.policy.get("refresh_console_sources") or
-            key not in life.policy.get("admin_mirrors", ())):
+    names = [n for n in PROJECT_REPOS.get(key, ()) if tracks_registered(life, key, n)]
+    if not names:
         return {}
     if life.active(key):
         raise ValueError("已有锁定快照")
     plan = {}
-    for name in CONSOLE_REPOS:
+    for name in names:
         links = life.db.execute("""SELECT DISTINCT l.sha FROM links l JOIN entries e ON e.id=l.entry
                     WHERE e.project=? AND e.archived IS NULL AND l.repo=?""", (key,name))
         repo = life.workspace(key)/name
@@ -47,12 +56,21 @@ def source_packs(root, plan):
     result = {}
     total = 0
     for name, item in plan.items():
-        if name not in CONSOLE_REPOS or not SHA.fullmatch(item["base"]):
+        if name not in {n for group in PROJECT_REPOS.values() for n in group} or not SHA.fullmatch(item["base"]):
             raise ValueError("源码计划无效")
-        repo, base = root/name, item["base"]
+        repo, base = (root/"briefdesk/release-source" if name=="briefdesk" else root/name), item["base"]
         branch = git(repo,"symbolic-ref","--short","HEAD")
-        refs = [git(repo,"rev-parse","--verify","refs/remotes/"+remote+"/"+branch+"^{commit}")
-                for remote in ("origin","gitee")]
+        refs = ([git(repo,"rev-parse","HEAD")] * 2 if name in ("class-tools-showcase","briefdesk") else
+                [git(repo,"rev-parse","--verify","refs/remotes/"+remote+"/"+branch+"^{commit}")
+                 for remote in ("origin","gitee")])
+        if refs[0]!=refs[1]:
+            remotes=(("origin","github.com"),("gitee","gitee.com"))
+            if {"origin","gitee"}<=set(git(repo,"remote").splitlines()) and all(re.fullmatch(r"https://"+re.escape(site)+r"/[\w.-]+/[\w.-]+",
+                                git(repo,"remote","get-url",remote)) for remote,site in remotes):
+                for remote,_ in remotes:
+                    ref="refs/remotes/"+remote+"/"+branch
+                    git(repo,"fetch","--quiet","--no-tags",remote,"refs/heads/"+branch+":"+ref)
+                refs=[git(repo,"rev-parse","refs/remotes/"+remote+"/"+branch) for remote,_ in remotes]
         if refs[0] != refs[1]:
             raise ValueError(name+" 双远端尚未同步")
         git(repo,"merge-base","--is-ancestor",base,refs[0])
@@ -94,7 +112,7 @@ def prepare_object_store(life, key):
 
 
 @contextmanager
-def prepared_sources(life, key, packs):
+def prepared_sources(life, key, packs, *, restore=False):
     """Only pinned fast-forwards named by the ledger may enter a release preflight."""
     if not packs:
         yield
@@ -102,7 +120,8 @@ def prepared_sources(life, key, packs):
     plan = source_plan(life,key)
     if not isinstance(packs,dict) or not set(packs).issubset(plan):
         raise ValueError("此项目未开通登记源码增量")
-    prepare_object_store(life,key)
+    if key == "console":
+        prepare_object_store(life,key)
     root = life.workspace(key)
     targets = {}
     previous = {}
@@ -110,7 +129,7 @@ def prepared_sources(life, key, packs):
     clean_env = {**os.environ,"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,
                  "GIT_TERMINAL_PROMPT":"0","GIT_NO_REPLACE_OBJECTS":"1","TEMP":str(life.state),"TMP":str(life.state)}
     def command(repo,*args,data=None):
-        cp = subprocess.run(["git","--no-optional-locks","-c","core.hooksPath="+os.devnull,
+        cp = subprocess.run(["git","--no-optional-locks",*trusted_checkout(repo),"-c","core.hooksPath="+os.devnull,
                              "-c","core.fsmonitor=false","-c","core.autocrlf=false","-c","protocol.allow=never",
                              "-c","user.name=ClassTools Release","-c","user.email=release@localhost.invalid",
                              "-C",str(repo),*args],input=data if data is not None else b"",
@@ -149,12 +168,15 @@ def prepared_sources(life, key, packs):
             moved.append(name)
         yield
     except BaseException:
-        for name in reversed(moved):
-            if previous[name]:
-                command(root/name,"update-ref",SOURCE_REF,previous[name],targets[name])
-            else:
-                command(root/name,"update-ref","-d",SOURCE_REF,targets[name])
+        restore = True
         raise
+    finally:
+        if restore:
+            for name in reversed(moved):
+                if previous[name]:
+                    command(root/name,"update-ref",SOURCE_REF,previous[name],targets[name])
+                else:
+                    command(root/name,"update-ref","-d",SOURCE_REF,targets[name])
 
 
 def upstream(repo,*args):

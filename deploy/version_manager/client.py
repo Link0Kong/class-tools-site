@@ -27,7 +27,7 @@ def remote(request, config):
     token = json.loads(config.read_text("utf8"))["token"]
     raw = canonical(request).encode()
     endpoint, limit = ENDPOINT, 1048576
-    if request["action"]=="prepare_windows" and request.get("data",{}).get("source_packs"):
+    if request["action"] in ("prepare_windows","channel_preview") and request.get("data",{}).get("source_packs"):
         from delivery_inputs import PREPARE_LIMIT
         endpoint, limit = ENDPOINT.removesuffix("/request")+"/prepare", PREPARE_LIMIT
     if len(raw) > limit:
@@ -112,9 +112,9 @@ def call(req, *, compact=False):
             reason = ("当前节点在点击发布时检查源码、工具和渠道；新版节点支持单独预检。"
                       if page["enabled"] else "此节点尚未开通该项目的正式发布权限。")
             return {"errors":[reason],"heads":{}}
-    if req["action"]=="prepare_windows" and req["project"]=="console" and req["data"].get("operation")=="release":
+    if req["action"]=="channel_preview" or req["action"]=="prepare_windows" and req["data"].get("operation")=="release":
         try:
-            plan = remote(request("source_plan","console"),config)
+            plan = remote(request("source_plan",req["project"]),config)
         except ValueError as exc:
             if str(exc)!="未知操作": raise
             plan = {}
@@ -159,6 +159,9 @@ def submit(req):
             result["projects"] = catalog
         return result
     path = None
+    if req["action"]=="append" and req["project"]=="collector" and not req["data"].get("links") and (ROOT/"briefdesk/release-source/.git").is_dir():
+        from collector_cloud import capture
+        req={**req,"data":{**req["data"],"links":[{"repo":"briefdesk","sha":capture(ROOT)}]}}
     if req["action"] in ("append","register","organize"):
         if CREDENTIAL.search(canonical(req.get("data",{}))) or not req.get("request_id"):
             raise ValueError("登记需要稳定编号和脱敏的说明")
@@ -169,6 +172,9 @@ def submit(req):
         temp.write_text(canonical(req),encoding="utf8")
         os.replace(temp,path)
     result = call(req)
+    if req["action"] in ("confirm_windows","desktop_resume") and result.get("desktop_cloud"):
+        from desktop_cloud import launch
+        launch(req["project"],result["snapshot"])
     if path:
         path.unlink(missing_ok=True)
     return result

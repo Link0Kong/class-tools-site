@@ -85,7 +85,7 @@ def current(life, key):
     if full:
         return full
     baseline = life.policy.get("baselines", {}).get(key, {})
-    if baseline.get("evidence") and baseline.get("version"):
+    if baseline.get("evidence") and baseline.get("version") and "-" not in baseline["version"]:
         return {"version": baseline["version"], "at": baseline.get("released_at")}
     # An observed Android update manifest can point at a beta. Do not promote it to stable.
     return {}
@@ -124,6 +124,13 @@ def page(life, key, *, compact=False):
     if active and active["state"] == "build_running":
         from native_build import current_stage
         stage = current_stage(key)
+    if active and active["state"] == "awaiting_operator":
+        stage = "候选文件已备好，等待平台人工审核、发布及正式回执。"
+        if key=="mp" and life.db.execute("""SELECT 1 FROM jobs WHERE snapshot=? AND action='publish'
+                AND json_extract(details,'$.development_uploaded.bytes')>0 LIMIT 1""",(active["id"],)).fetchone():
+            stage = "微信开发版已上传，等待在公众平台审核并正式发布。"
+    if active and active["state"] == "awaiting_desktop":
+        stage = "桌面账号正在执行已确认的云端发布。"
     if compact:
         issue = blocked or next((job["error"] for job in reversed(details) if job["error"]), "")
         return {**state,"enabled":enabled(life,key),"active":active["state"],"retry":retry,"issue":issue,"stage":stage}
@@ -156,7 +163,7 @@ def release_draft(life, key):
     saved = read_draft(life.db, key)
     doc = document(life.db, key)
     previous = rows(life.db, "SELECT number FROM channels WHERE project=?", key)
-    base = life.policy.get("baselines", {}).get(key, {})
+    base = life.release_baseline(key)
     observed = life.projects[key].get("observed") or {}
     number = max([0, base.get("number", 0), observed.get("number", 0)] + [r["number"] for r in previous]) + 1
     fields = {k:v for k,v in saved["fields"].items() if k in ("minimum","compatibility","rollback")}
