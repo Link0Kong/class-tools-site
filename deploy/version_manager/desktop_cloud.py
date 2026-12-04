@@ -241,7 +241,7 @@ def execute(project, sid):
                 if order["write"]:
                     try:
                         uploaded=wechat_upload(order["wechat"],{"version":snap["draft"]["version"],"snapshot":sid,
-                                               "sha256":order["sha256"]},artifact)
+                                               "sha256":order["sha256"]},artifact,size_receipt=True)
                     except Exception:
                         client.call(client.request("desktop_error",project,{**query,"job":order["job"]}))
                         return

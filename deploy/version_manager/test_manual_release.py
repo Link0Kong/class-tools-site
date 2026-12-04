@@ -181,7 +181,7 @@ class ManualRelease(unittest.TestCase):
             info=Path(args[args.index("--info-output")+1])
             info.write_text('{"size":{"total":32}}',"utf8")
         with patch("platform_channels.command",side_effect=cli):
-            self.assertEqual(wechat_upload(conf,request,src),{"upload_bytes":32})
+            self.assertEqual(wechat_upload(conf,request,src,size_receipt=True),{"upload_bytes":32})
 
     def test_empty_notes_duplicate_version_and_stale_confirmation(self):
         self.edit("",version="1.0.0")

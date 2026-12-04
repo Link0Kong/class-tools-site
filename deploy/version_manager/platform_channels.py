@@ -72,7 +72,7 @@ class StaticSite:
             raise ValueError("静态资源公网回读失败")
 
 
-def wechat_upload(config, request, artifact):
+def wechat_upload(config, request, artifact, *, size_receipt=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         project = root/"project"
@@ -82,8 +82,13 @@ def wechat_upload(config, request, artifact):
             raise ValueError("微信上传项目与登记 AppID 不一致")
         # The digest in the upload description lets the read-only connector correlate a lost receipt.
         report=root/"upload-info.json"
-        command([pinned(config["cli"]), "upload", "--project", str(project), "--version", request["version"],
-                 "--desc", "CT-"+request["snapshot"][:16]+"-"+request["sha256"][:16],"--info-output",str(report)])
+        args=[pinned(config["cli"]), "upload", "--project", str(project), "--version", request["version"],
+              "--desc", "CT-"+request["snapshot"][:16]+"-"+request["sha256"][:16]]
+        if size_receipt:
+            args.extend(["--info-output",str(report)])
+        command(args)
+        if not size_receipt:
+            return {}
         total=json.loads(report.read_text("utf-8-sig"))["size"]["total"]
         if type(total) is not int or total<=0:
             raise ValueError("微信开发工具未返回有效的上传包回执")
