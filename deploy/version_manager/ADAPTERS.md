@@ -38,7 +38,7 @@ ClassToolsRelease 保管正式账本、回执和渠道身份。经人工确认�
 
 |单元|候选构建|渠道及开通条件|
 |---|---|---|
-|HarmonyOS|离线 Hvigor assembleApp 生成临时 unsigned.app。受保护签名器逐个处理 HAP/HSP，回读内部、外层 pack.info、证书链与 provision 文件|delivery 为独占交付目录，核验版本化 APP 和 latest.json。应用市场另有审核流程|
+|HarmonyOS|离线 Hvigor assembleApp 生成 APP。应用市场单渠道对原始 APP 整包签名；包含本机交付时，先签 HAP/HSP，再签外层 APP。SDK 回读整包证书、授权描述和所有模块的版本，另验本机交付模块的签名|delivery 为独占交付目录，核验版本化 APP 和 latest.json。应用市场另有审核流程|
 |Windows|在固定源码导出中调用原 .NET SDK 的 dotnet publish，回读 PE ProductVersion 与内部编号后打 ZIP|delivery 核对版本化交付包和目录清单；其他平台分别核验正式分发回执|
 |电脑控制端|从 service-console、Windows Visits/版本视图及 Web 版本管理代码固定构建 WPF，交付包内包含版本管理 Python 目录|delivery 与客户端各用独立目录和基线，控制端宿主需先有受保护 Git 镜像|
 |微信小程序|从固定提交导出客户端，排除 cloudfunctions；在临时副本写入显示版本并冻结上传 ZIP|wechat 用开发者工具 CLI 上传，描述含快照和候选摘要片段。只读平台观察器用该关联查询真实票据。开发版上传、平台审核中均须等待正式可用证据|

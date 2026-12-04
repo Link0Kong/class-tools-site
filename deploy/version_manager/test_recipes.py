@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 from build_worker import native
-from harmony_sign import verify_app
+from harmony_sign import sign_app, verify_app
 from sources import git
 
 
@@ -62,6 +62,31 @@ class Recipes(unittest.TestCase):
             native("harmony",self.root,candidate,self.draft)
         with self.assertRaisesRegex(ValueError,"包名或版本"):
             verify_app(candidate,self.draft,{})
+
+    def test_harmony_store_and_local_candidates_sign_the_outer_app(self):
+        from adapters import file_hash
+        source = self.root/"original.app"
+        with zipfile.ZipFile(source,"w") as archive:
+            archive.writestr("entry.hap",b"module")
+        sample = self.root/"input"
+        sample.write_bytes(b"fixture-value")
+        ref = {"path":str(sample),"sha256":file_hash(sample)}
+        config = {"java":ref,"hap_sign_tool":ref,"alias":"qa","keystore":"qa.p12","app_cert":"qa.cer",
+                  "compatible_api":12,"provision":str(sample),"provision_sha256":file_hash(sample),
+                  "store_password_file":str(sample),"key_password_file":str(sample)}
+        for local in (False,True):
+            calls = []
+            def sdk(args, *, data):
+                self.assertNotIn("fixture-value",args)
+                self.assertEqual(data,b"fixture-value\nfixture-value\n")
+                original = Path(args[args.index("-inFile")+1])
+                calls.append(original.suffix)
+                if not local:
+                    self.assertEqual(original.read_bytes(),source.read_bytes())
+                shutil.copyfile(original,Path(args[args.index("-outFile")+1]))
+            with self.subTest(local=local), patch("harmony_sign.command",side_effect=sdk):
+                sign_app(source,self.root/("local" if local else "market"),config,local_modules=local)
+                self.assertEqual(calls,[".hap",".app"] if local else [".app"])
 
     def test_dotnet_client_and_wpf_console(self):
         for project,repo,project_path,exe in (

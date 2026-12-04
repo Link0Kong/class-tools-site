@@ -238,11 +238,13 @@ class Platform(Unit):
         with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
             work = Path(tmp)
             if self.key == "harmony":
-                from harmony_sign import sign_modules, verify_app
+                from harmony_sign import sign_app, verify_app
                 unsigned = work/"unsigned.app"
                 self.builder.build(root, snap, unsigned)
-                sign_modules(unsigned,destination,self.config["sign"])
-                return self.result(destination,**verify_app(destination,snap["draft"],self.config["sign"]))
+                local_modules = "delivery" in snap["draft"]["channels"]
+                sign_app(unsigned,destination,self.config["sign"],local_modules=local_modules)
+                return self.result(destination,**verify_app(destination,snap["draft"],self.config["sign"],
+                                                           local_modules=local_modules))
             elif self.key in NATIVE:
                 self.builder.build(root, snap, destination)
             else:
