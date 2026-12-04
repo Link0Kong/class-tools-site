@@ -185,6 +185,9 @@
           "assets/*",
           "setup/*",
           "setup/notice/*",
+          "setup/power/*.py",
+          "setup/power/*.json",
+          "checks/power/*.py",
           "checks/cloud-invocation/test_provider.py",
           "checks/**/*.cs",
           "checks/**/*.csproj"
