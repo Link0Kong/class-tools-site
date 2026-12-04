@@ -161,7 +161,7 @@
     "adapter": "windows"
   },
   "console": {
-    "name": "电脑控制端",
+    "name": "枫丹工具箱",
     "channels": [
       "delivery"
     ],
@@ -183,6 +183,12 @@
           "*.ps1",
           "*.manifest",
           "assets/*",
+          "setup/*.wxs",
+          "setup/*.wixproj",
+          "setup/*.ps1",
+          "setup/*.vbs",
+          "setup/notice/*.ps1",
+          "setup/notice/*.json",
           "checks/**/*.cs",
           "checks/**/*.csproj"
         ]

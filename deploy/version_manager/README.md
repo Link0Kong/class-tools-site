@@ -17,7 +17,7 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 | android / harmony / mp / windows | Android、HarmonyOS、微信小程序、Windows 客户端 |
 | web / showcase | 网页端、展示官网 |
 | server / collector | 共享服务端、本机采集与云端通知服务 |
-| console | 电脑控制端，包括本模块及 WPF 页面 |
+| console | 枫丹工具箱，包括本模块及 WPF 页面 |
 
 上游 BriefDesk 依赖沿用其自己的流程。服务端变更单独累计。开发规范文档变动不要求客户端重新发包。
 

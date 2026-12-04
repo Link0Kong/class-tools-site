@@ -4,7 +4,7 @@ import json
 from ledger import canonical, pool, public_text_ok, read_draft, rows
 from lifecycle import version_key
 
-NAMES = {"android":"Android 枫丹工具箱","windows":"Windows 客户端","console":"电脑服务控制端"}
+NAMES = {"android":"Android 枫丹工具箱","windows":"Windows 客户端","console":"枫丹工具箱"}
 
 
 def channel_states(channels, manifests, log, active):
