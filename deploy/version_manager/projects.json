@@ -183,12 +183,8 @@
           "*.ps1",
           "*.manifest",
           "assets/*",
-          "setup/*.wxs",
-          "setup/*.wixproj",
-          "setup/*.ps1",
-          "setup/*.vbs",
-          "setup/notice/*.ps1",
-          "setup/notice/*.json",
+          "setup/*",
+          "setup/notice/*",
           "checks/**/*.cs",
           "checks/**/*.csproj"
         ]
