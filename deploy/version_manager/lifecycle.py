@@ -15,6 +15,23 @@ def version_key(value):
     a,b,c,suffix,n=match.groups()
     return (int(a),int(b),int(c),("alpha","beta","rc",None).index(suffix),int(n or 0))
 
+def pending_fingerprint(entry):
+    return digest([entry["revision"], entry["fields"], entry["links"]])
+
+def previously_deferred(db, key, snapshot_id, previous, entry):
+    ident = entry["id"]
+    if ident not in previous.get("pending_next_commit", ()):
+        return False
+    if "pending_entry_fingerprints" in previous:
+        return previous["pending_entry_fingerprints"].get(ident) == pending_fingerprint(entry)
+    # Older confirmed snapshots recorded only IDs. The entry and approval share one ordered audit log;
+    # the wall clock has second resolution and two edits or a confirmation can have the same timestamp.
+    return db.execute("""SELECT 1 FROM audit WHERE project=? AND action='entry'
+        AND json_extract(detail,'$.id')=? AND json_extract(detail,'$.revision')=?
+        AND id < (SELECT MIN(id) FROM audit WHERE project=? AND action IN ('review','release')
+                  AND json_extract(detail,'$.snapshot')=?) LIMIT 1""",
+        (key, ident, entry["revision"], key, snapshot_id)).fetchone() is not None
+
 class Lifecycle:
     def __init__(self,db,root,state,projects,adapters,policy):
         self.db,self.root,self.state=db,root,state
@@ -80,14 +97,21 @@ class Lifecycle:
             if r["dirty"]: errors.append(r["repo"]+" 有未提交变更")
         entries=pool(db,key)
         base=self.release_baseline(key)
-        last=db.execute("SELECT body FROM snapshots WHERE project=? AND state='published' ORDER BY at DESC,rowid DESC LIMIT 1",(key,)).fetchone()
-        bases=json.loads(last[0])["heads"] if last else base.get("heads",{})
-        deferred = []
+        last=db.execute("SELECT id,body FROM snapshots WHERE project=? AND state='published' ORDER BY at DESC,rowid DESC LIMIT 1",(key,)).fetchone()
+        previous = json.loads(last["body"]) if last else {}
+        bases=previous["heads"] if last else base.get("heads",{})
+        deferred = {}
         if manual and key in self.policy.get("admin_mirrors", []):
-            deferred = [e["id"] for e in entries if follows_release(self.workspace(key), config["sources"], heads, e) or
-                        (key in self.policy.get("registered_source_projects",()) and
-                         uncommitted_internal(self.workspace(key),config["sources"],heads,bases,e,
-                             self.policy.get("uncommitted_inputs",{}).get(key,{}).get(e["id"])))]
+            root = self.workspace(key)
+            for entry in entries:
+                previous_head = None
+                if last and len(entry["links"]) == 1 and previously_deferred(db, key, last["id"], previous, entry):
+                    previous_head = bases.get(entry["links"][0]["repo"])
+                if follows_release(root, config["sources"], heads, entry, previous_head=previous_head) or (
+                        key in self.policy.get("registered_source_projects",()) and
+                        uncommitted_internal(root,config["sources"],heads,bases,entry,
+                            self.policy.get("uncommitted_inputs",{}).get(key,{}).get(entry["id"]))):
+                    deferred[entry["id"]] = pending_fingerprint(entry)
             entries = [e for e in entries if e["id"] not in deferred]
         if not manual and (not entries or any(e["fields"]["disposition"]=="incomplete" for e in entries)):
             errors.append("更新池为空或仍有未补充的变更")
@@ -188,7 +212,9 @@ class Lifecycle:
         snapshot={"schema_version":1,"project":key,"draft_revision":draft["revision"],"draft":fields,"heads":heads,
                   "bases":bases,"channel_bases":channel_bases,"environment":self.environment(key),"changes":entries,"tests":tests,"adapter":adapter.id if adapter else ""}
         if risk_evidence: snapshot["risk_evidence"]=risk_evidence
-        if deferred: snapshot["pending_next_commit"]=deferred
+        if deferred:
+            snapshot["pending_next_commit"] = list(deferred)
+            snapshot["pending_entry_fingerprints"] = deferred
         return {"errors":list(dict.fromkeys(errors)),"snapshot":snapshot,"hash":digest(snapshot)}
 
     def active(self,key):

@@ -1,5 +1,6 @@
 """Offline acceptance through the editor, confirmation, durable worker and simulated channels."""
 import json
+import shutil
 import sqlite3
 import sys
 import unittest
@@ -7,10 +8,12 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import client
+import delivery_inputs
 import manual_release
 import test_release
-from ledger import db_open, now, uid
+from ledger import db_open, digest, now, uid
 from manager import Manager
+from sources import follows_release
 
 
 class ManualRelease(unittest.TestCase):
@@ -59,6 +62,122 @@ class ManualRelease(unittest.TestCase):
         subprocess.run(["git","-C",str(mirror),"checkout","--quiet","--detach",next_sha],check=True)
         self.edit(version="1.2.0")
         self.assertTrue(any("兼容" in error for error in self.life.report("android",manual=True)["errors"]))
+
+    def publish_with_pending_branch(self, *, legacy):
+        self.f.cfg["android"]["sources"][0]["paths"] = ["android", "extra"]
+        self.note()
+        release = self.f.git("rev-parse", "HEAD")
+        self.f.git("checkout", "-qb", "pending-feature")
+        later = self.f.commit("尚待其他端上线")
+        self.req("register", {"id":"later", "fields":{"title":"后续入口","files":["android"],"compatibility":True},
+                              "links":[{"repo":"src","sha":later}]})
+        self.f.git("checkout", "-q", "--detach", release)
+        mirror = self.life.state/"sources"/"android"/"src"
+        mirror.parent.mkdir(parents=True)
+        shutil.copytree(self.f.repo, mirror)
+        self.f.repo = mirror
+        self.f.policy["admin_mirrors"] = ["android"]
+        self.edit()
+        report = self.life.report
+
+        def prior_report(*args, **kwargs):
+            result = report(*args, **kwargs)
+            if legacy:
+                result["snapshot"].pop("pending_entry_fingerprints", None)
+                result["hash"] = digest(result["snapshot"])
+            return result
+
+        with patch.object(self.life, "report", side_effect=prior_report):
+            self.f.approve("release")
+            for _ in range(3): self.step()
+        return release, later
+
+    def advance_main(self, version):
+        sha = self.f.commit("主线 " + version, "extra")
+        self.req("append", {"id":"main-"+version, "note":"主线更新 " + version, "links":[{"repo":"src","sha":sha}]})
+        self.edit(version=version)
+        return sha
+
+    def test_deferred_branch_fast_forward_and_merge_during_confirmation(self):
+        base, later = self.publish_with_pending_branch(legacy=True)
+        self.advance_main("1.2.0")
+        report = self.life.report("android", manual=True)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["snapshot"]["pending_next_commit"], ["later"])
+        self.assertEqual(set(report["snapshot"]["pending_entry_fingerprints"]), {"later"})
+        self.f.approve("release")
+        for _ in range(3): self.step()
+        self.assertEqual([e["id"] for e in self.req("project")["entries"]], ["later"])
+        registered = self.life.state/"registered-inputs"/"android"/"src"
+        registered.parent.mkdir(parents=True)
+        shutil.copytree(self.f.repo, registered)
+        self.f.repo = registered
+        self.f.policy["registered_source_projects"] = ["android"]
+        first = self.advance_main("1.3.0")
+        self.f.git("update-ref", delivery_inputs.SOURCE_REF, first)
+        self.f.git("merge", "-q", "--no-ff", "-m", "正式合入独立入口", "pending-feature")
+        merged = self.f.git("rev-parse", "HEAD")
+        # A replaced merge parent can disguise the real inclusion from normal porcelain.
+        self.f.git("replace", "--graft", merged, first)
+        self.assertEqual(self.f.git("merge-base", later, merged), base)
+        self.f.git("checkout", "-q", "--detach", first)
+        with patch.dict(delivery_inputs.PROJECT_REPOS, {"android":("src",)}):
+            challenge = self.req("challenge", {"operation":"release"})
+            # Source synchronization advances only its pinned ref; the worktree still points at first.
+            self.f.git("update-ref", delivery_inputs.SOURCE_REF, merged, first)
+            self.assertEqual(self.f.git("rev-parse", "HEAD"), first)
+            report = self.life.report("android", manual=True)
+            self.assertEqual(report["snapshot"]["heads"]["src"], merged)
+            self.assertNotIn("later", report["snapshot"].get("pending_next_commit", []))
+            self.assertTrue(any("兼容" in error for error in report["errors"]))
+            with self.assertRaises((ValueError, PermissionError)):
+                self.req("authorize", self.f.envelope(challenge))
+        self.assertIsNone(self.req("project")["active"])
+        self.assertEqual(len(self.req("release_history")), 2)
+
+    def test_legacy_deferred_branch_uses_audit_order_for_same_second_edit(self):
+        with patch("ledger.time.time", return_value=1800000000):
+            self.publish_with_pending_branch(legacy=True)
+            self.advance_main("1.2.0")
+            self.assertEqual(self.life.report("android", manual=True)["errors"], [])
+            self.req("register", {"id":"later","revision":1,"fields":{"title":"同秒收到修订"}})
+            report = self.life.report("android", manual=True)
+        self.assertNotIn("later", report["snapshot"].get("pending_next_commit", []))
+        self.assertTrue(any("实际提交" in error for error in report["errors"]))
+
+    def test_deferred_branch_requires_audited_id_and_unchanged_confirmation(self):
+        _, later = self.publish_with_pending_branch(legacy=False)
+        self.advance_main("1.2.0")
+        challenge = self.req("challenge", {"operation":"release"})
+        self.req("register", {"id":"later","revision":1,"fields":{"evidence":"修订已核对"}})
+        with self.assertRaises((ValueError, PermissionError)):
+            self.req("authorize", self.f.envelope(challenge))
+        self.req("register", {"id":"different","fields":{"title":"不同记录","files":["android"]},
+                              "links":[{"repo":"src","sha":later}]})
+        report = self.life.report("android", manual=True)
+        self.assertFalse(report["snapshot"].get("pending_next_commit"))
+        self.assertTrue(any("兼容" in error for error in report["errors"]))
+
+    def test_deferred_branch_checks_both_ancestors_and_the_original_files(self):
+        before = self.f.base
+        parent = self.f.commit("分支点", "tracked")
+        side = self.f.commit("延期功能", "android")
+        self.f.git("checkout", "-q", "--detach", parent)
+        previous = self.f.commit("已发布主线", "tracked")
+        main = self.f.commit("当前主线", "tracked")
+        entry = {"fields":{"disposition":"pending", "files":["android"]}, "links":[{"repo":"src","sha":side}]}
+        def matches(last, head):
+            return follows_release(self.f.root, self.f.cfg["android"]["sources"], {"src":head}, entry, previous_head=last)
+        self.assertTrue(matches(previous, main))
+        self.assertFalse(matches(before, main))    # The feature forked after the named prior release.
+        self.assertFalse(matches(main, previous)) # Rolling the candidate back must not defer the registered change.
+        self.assertFalse(matches(previous, side))
+        entry["fields"]["files"] = ["android", "extra"]
+        self.assertFalse(matches(previous, main))
+        entry["fields"]["files"] = ["android"]
+        self.f.git("checkout", "-q", "--detach", parent)
+        other = self.f.commit("改写的主线", "tracked")
+        self.assertFalse(matches(previous, other))
 
     def test_no_release_from_edit_register_old_policy_or_replay(self):
         self.f.policy["auto_delivery"]={"id":"old","projects":{"android":["one"]}}

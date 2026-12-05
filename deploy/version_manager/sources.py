@@ -16,7 +16,8 @@ def trusted_checkout(repo):
     return []
 
 def git(repo, *args, binary=False):
-    cp=subprocess.run(["git","--no-optional-locks",*trusted_checkout(repo),"-c","core.quotepath=false","-c","core.fsmonitor=false","-c","core.hooksPath=NUL","-C",str(repo),*args],
+    # Release ranges, parents and paths must describe the same immutable objects.
+    cp=subprocess.run(["git","--no-optional-locks","--no-replace-objects",*trusted_checkout(repo),"-c","core.quotepath=false","-c","core.fsmonitor=false","-c","core.hooksPath=NUL","-C",str(repo),*args],
                       stdin=subprocess.DEVNULL,capture_output=True,timeout=90)
     if cp.returncode:
         raise ValueError("Git 无法完成 " + args[0] + "，请核对仓库、提交与权限")
@@ -34,8 +35,8 @@ def changed_files(repo, sha, paths):
     value=git(repo,"diff-tree","--root","-m","--no-renames","--no-commit-id","--name-only","-r","-z",sha,"--",*paths)
     return sorted(set(filter(None,value.split("\0"))))
 
-def follows_release(root, sources, heads, entry):
-    """An internal change on the immediate next commit stays in the pending pool."""
+def follows_release(root, sources, heads, entry, *, previous_head=None):
+    """Keep a verified next commit pending, including a previously deferred branch after a fast-forward."""
     fields = entry["fields"]
     if fields.get("public") or fields["disposition"] != "pending" or len(entry["links"]) != 1 or not fields.get("files"):
         return False
@@ -44,10 +45,24 @@ def follows_release(root, sources, heads, entry):
     source = next((s for s in sources if s["repo"] == name and "paths" in s), None)
     if not source or not SHA.fullmatch(sha) or not SHA.fullmatch(heads.get(name, "")):
         return False
+    repo, head = root/name, heads[name]
     try:
-        parent = git(root/name, "show", "-s", "--format=%P", sha)
-        return (parent == heads[name] and
-                set(changed_files(root/name, sha, source["paths"])) == set(fields["files"]))
+        if git(repo, "cat-file", "-t", sha) != "commit":
+            return False
+        parents = git(repo, "show", "-s", "--format=%P", sha).split()
+        if len(parents) != 1:
+            return False
+        parent = parents[0]
+        if parent != head and (not previous_head or not SHA.fullmatch(previous_head)):
+            return False
+        if set(changed_files(repo, sha, source["paths"])) != set(fields["files"]):
+            return False
+        if parent == head:
+            return True
+        git(repo, "merge-base", "--is-ancestor", parent, previous_head)
+        git(repo, "merge-base", "--is-ancestor", previous_head, head)
+        # The registered commit has exactly one parent. Once included, its merge base is itself.
+        return git(repo, "merge-base", sha, head) == parent
     except (ValueError, OSError):
         return False
 
