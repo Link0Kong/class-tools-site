@@ -96,7 +96,9 @@ function card(item, view, covers) {
 async function plaza(ctx, studio = false) {
   const title = studio ? "创作工作台" : "知识广场";
   const header = node("div", { class: "spread intro" }, node("h1", {}, title));
-  if (ctx.me?.canCreate) header.append(btn("新建文章", () => navigate(route("new")), "primary"));
+  if (ctx.me?.canCreate) header.append(node("div", { class: "actions" },
+    studio ? btn("导入 ChatGPT 分享", () => navigate(route("import"))) : null,
+    btn("新建文章", () => navigate(route("new")), "primary")));
   const search = node("input", {
     class: "search",
     type: "search",
@@ -313,7 +315,7 @@ async function openPage(to, replace = false) {
     document.querySelector("#adminLink").hidden = !me?.isAdmin;
     for (const a of document.querySelectorAll("nav a")) {
       a.removeAttribute("aria-current");
-      if (a.hash === "#" + (["edit", "new", "recover"].includes(name) ? "studio" : name))
+      if (a.hash === "#" + (["edit", "new", "import", "recover"].includes(name) ? "studio" : name))
         a.setAttribute("aria-current", "page");
     }
     const ctx = { me, alive, navigate, aid, share, login, name, offline, slot: u.searchParams.get("slot") };
@@ -321,7 +323,7 @@ async function openPage(to, replace = false) {
     if (name === "read" && aid) {
       if (!me && !share) throw Object.assign(Error("登录后会继续打开这篇文章。"), { status: 401 });
       close = await (await import("./reader.js")).reader(ctx);
-    } else if (["studio", "edit", "new", "recover", "admin"].includes(name)) {
+    } else if (["studio", "edit", "new", "import", "recover", "admin"].includes(name)) {
       if (!me) throw Object.assign(Error("请先登录班级工具站。"), { status: 401 });
       if (!me.canCreate || (name === "admin" && !me.isAdmin)) throw Error("当前账号没有此项创作或管理权限。");
       if (name === "studio") close = await plaza(ctx, true);

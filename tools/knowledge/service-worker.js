@@ -10,6 +10,7 @@ const shell = [
   "studio.css",
   "editor.js",
   "authoring.js",
+  "chatgpt.js",
   "reader.js",
   "core/index.js",
   "core/registry.js",

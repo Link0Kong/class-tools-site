@@ -7,6 +7,7 @@ import {
 } from "./core/index.js";
 import { node, btn, field, select, dialog, copy, toast } from "./ui.js";
 import { api } from "./session.js";
+import { shareDocument } from "./chatgpt.js";
 
 export async function promptDialog(currentBlock = null) {
   const remote = await api("/compatibility");
@@ -123,34 +124,87 @@ export async function promptDialog(currentBlock = null) {
 export function importDialog(onImport) {
   const text = node("textarea", {
     class: "source mono",
-    placeholder: "粘贴 KMD、Markdown、JSON、SVG、Mermaid 或 HTML",
+    placeholder: "粘贴 ChatGPT 公开分享链接，或 KMD、Markdown、JSON、SVG、Mermaid、HTML 正文",
     "aria-label": "导入原文",
   });
   const file = node("input", {
     type: "file",
     accept: ".md,.markdown,.kmd,.json,.svg,.html,.htm,.mmd,.csv,text/*",
   });
-  let filename = "";
+  const report = node("div", { "aria-live": "polite" });
+  const shareOptions = node("div", { class: "stack share-options", hidden: true });
+  let filename = "", snapshot, scope, controller, generation = 0, applying = false;
+  function reset() {
+    generation++;
+    controller?.abort();
+    controller = null;
+    snapshot = scope = null;
+    shareOptions.hidden = true;
+    shareOptions.replaceChildren();
+    report.replaceChildren();
+  }
+  text.addEventListener("input", () => {
+    reset();
+    if (isShare()) filename = "";
+  });
   file.onchange = async () => {
     const f = file.files[0];
     if (!f) return;
+    reset();
+    const revision = generation;
     if (f.size > 4 * 1024 * 1024) {
       toast("文件超过 4 MiB，请拆分后导入。");
       return;
     }
-    filename = f.name;
-    text.value = await f.text();
-    inspect();
+    const source = await f.text();
+    if (generation === revision && d.open) {
+      filename = f.name;
+      text.value = source;
+      inspect();
+    }
   };
-  const report = node("div", { "aria-live": "polite" });
-  let last;
-  function inspect() {
+  function showScope() {
+    const entries = [["all", "整段对话（" + snapshot.messages.length + " 条消息）"]];
+    snapshot.messages.forEach((m, i) => {
+      if (m.role === "assistant") entries.push([String(i), "第 " + (i + 1) + " 条 · " +
+        (m.text.trim().slice(0, 48) || "含附件的回答")]);
+    });
+    scope = select(entries, "all");
+    scope.onchange = inspect;
+    shareOptions.replaceChildren(node("strong", {}, snapshot.title || "ChatGPT 分享对话"), field("导入范围", scope));
+    shareOptions.hidden = false;
+  }
+  function isShare() {
+    return /^https?:\/\/(?:chatgpt\.com|chat\.openai\.com)(?=[:/?#]|$)\S*$/i.test(text.value.trim());
+  }
+  function sharePreview() {
+    const messages = scope.value === "all" ? snapshot.messages : [snapshot.messages[Number(scope.value)]];
+    const transcript = messages.map((m) => [
+      m.role === "user" ? "提问" : "ChatGPT 回答",
+      m.text,
+      ...m.attachments.map((a) => "附件：" + a),
+    ].filter(Boolean).join("\n")).join("\n\n");
+    return node("details", {}, node("summary", {}, "预览分享原文"),
+      node("pre", { class: "share-preview" }, transcript));
+  }
+  async function inspect() {
+    if (controller) return;
+    const revision = generation;
     try {
       if (!text.value.trim()) throw Error("请先输入文章内容。");
-      last = importContent(text.value, filename);
-      const issues = last.issues || [];
+      if (!filename && isShare() && !snapshot) {
+        controller = new AbortController();
+        report.replaceChildren(node("p", {}, "正在读取 ChatGPT 公开分享…"));
+        const data = await api("/import/chatgpt", "POST", { url: text.value.trim() }, { signal: controller.signal });
+        if (generation !== revision || !d.open) return;
+        snapshot = data;
+        showScope();
+      }
+      const result = snapshot ? shareDocument(snapshot, scope.value) : importContent(text.value, filename);
+      const issues = result.issues || [];
       report.replaceChildren(
-        node("p", {}, "识别到 " + last.document.blocks.length + " 个内容块"),
+        node("p", {}, "识别到 " + result.document.blocks.length + " 个内容块"),
+        ...(snapshot ? [sharePreview()] : []),
         ...issues.map((x) =>
           node(
             "p",
@@ -165,16 +219,18 @@ export function importDialog(onImport) {
           ),
         ),
       );
-      return last;
+      return result;
     } catch (e) {
-      last = null;
-      report.replaceChildren(node("p", { class: "err" }, e.message));
+      if (generation === revision && d.open) report.replaceChildren(node("p", { class: "err" }, e.message));
+    } finally {
+      if (generation === revision) controller = null;
     }
   }
   const d = dialog(
     "导入知识内容",
     field("选择本地文件", file),
-    text,
+    field("正文或 ChatGPT 分享链接", text),
+    shareOptions,
     report,
     node(
       "div",
@@ -183,17 +239,34 @@ export function importDialog(onImport) {
       btn(
         "导入到编辑器",
         async () => {
-          const r = inspect();
+          if (applying) return;
+          const r = await inspect();
           if (!r) return;
           if (!(r.document.blocks || []).length) {
             toast("没有识别到可导入的内容块");
             return;
           }
-          await onImport(r.document, text.value, r.issues || []);
-          d.close();
+          applying = true;
+          const revision = generation, selected = scope?.value;
+          try {
+            let doc = r.document;
+            if (snapshot) {
+              if (r.issues.some((issue) => issue.severity !== "warning"))
+                throw Error("请根据诊断选择其他回答，或粘贴正文修复后导入。");
+              ({ document: doc } = await api("/import", "POST", { document: doc }));
+            }
+            if (!d.open || generation !== revision || scope?.value !== selected) return;
+            await onImport(doc, snapshot ? exportKmd(doc) : text.value, r.issues || []);
+            d.close();
+          } catch (e) {
+            if (d.open && generation === revision) report.append(node("p", { class: "err" }, e.message));
+          } finally {
+            applying = false;
+          }
         },
         "primary",
       ),
     ),
   );
+  d.addEventListener("close", reset, { once: true });
 }

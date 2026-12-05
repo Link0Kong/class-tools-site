@@ -13,6 +13,7 @@ from uuid import uuid4
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
+from .chatgpt_share import read_share
 from .exchange import append_exchange, image_payload, prepare_exchange, put_asset
 from .schedule import (
     Scheduler,
@@ -641,6 +642,22 @@ def create_app(
                 for kind, item in registry().items()
             },
         }
+
+    @app.post(PREFIX + "/import/chatgpt")
+    def import_chatgpt():
+        who = require(g.who)
+        with database.transaction() as db:
+            if not can_create(db, who):
+                deny()
+        request.max_content_length = 4096
+        body = request.get_json()
+        if not isinstance(body, dict):
+            invalid("url", "请输入 ChatGPT 分享链接")
+        snapshot = read_share(body.get("url"))
+        with database.transaction() as db:
+            if not can_create(db, who):
+                deny()
+        return jsonify(snapshot)
 
     @app.post(PREFIX + "/ai/assist")
     def ai_assist():

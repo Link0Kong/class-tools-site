@@ -54,7 +54,7 @@ export async function editor(ctx) {
       status = live.status;
       version = live.version;
     }
-  } else if (aid) {
+  } else if (aid && ctx.name !== "import") {
     const result = await api(articlePath(aid, "/draft"));
     doc = result.document;
     rev = result.revision;
@@ -1383,6 +1383,7 @@ export async function editor(ctx) {
   }
   window.addEventListener("beforeunload", guard);
   layout();
+  if (ctx.name === "import") importAt(true);
   if (recover) {
     warning.textContent = "已恢复本机草稿，保存时将核对服务器修订。";
   }

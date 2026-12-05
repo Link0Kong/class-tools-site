@@ -581,3 +581,17 @@ dialog .actions {
 .ks-reader button[aria-pressed="true"] {
   color: var(--surface);
 }
+.share-options,
+.share-options .field {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.share-options select {
+  width: 100%;
+}
+.share-preview {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

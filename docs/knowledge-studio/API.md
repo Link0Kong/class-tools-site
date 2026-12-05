@@ -17,6 +17,7 @@
 | PUT /admin/components/{type} | 本班管理员提交 `{enabled}`。兼容接口对各类型返回 enabled。停用后禁止新发布、回滚发布和推广含该组件的共享模板，同时保留已发布文章的显示 |
 | POST /ai/assist | 仅授权创作者。提交 `{instruction,mode:"article"或"block",document?或block?,componentType?,confirmExternal:true}`。返回校验后的 `{document,block?}` 供预览 |
 | POST /import 或 /validate | `{document}`。返回复核的 KMD。Markdown、HTML、CSV 文件由共享导入器定位原文与错误行，传输规范结构到服务端复核 |
+| POST /import/chatgpt | 授权创作者提交 `{url}`，返回 `{title,messages:[{role,text,attachments}]}` 供本次预览。服务只向 ChatGPT 的匿名分享端点读取指定快照，使用准确匹配的官方主机和分享 ID，不转发班级会话。分享不可用或格式不兼容返回 422，过大返回 413，限流返回 429，上游故障返回 502。选择范围后仍通过原有的 KMD 复核、保存草稿与发布接口。 |
 | GET /articles | `q,category,collection,tag,view,limit,offset`。latest 按首次发布排序，recent 按最近更新排序，其余支持 popular、recommended、bookmarks、history、drafts、archived。返回 items 和按同一访问条件计算的 total |
 | PUT /articles/{id}/draft | `{document,baseRevision}`。新建填 0。响应含 id、revision、version、status、scope、share。带交换包时额外返回完成资源重映射的 document |
 | GET /articles/{id}/draft | 当前可编辑文档、服务器修订号、发布范围、指定成员 |
