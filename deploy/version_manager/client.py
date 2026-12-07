@@ -14,7 +14,9 @@ import workspace
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-LOCAL = ROOT/"briefdesk/data/service-console/version-management"
+DATA_ROOT = Path(os.environ.get("CLASS_TOOLS_DATA") or r"C:\ProgramData\ClassTools Control")
+LOCAL = ((DATA_ROOT if DATA_ROOT.is_dir() else ROOT)
+         /"briefdesk/data/service-console/version-management")
 CONFIG = Path.home()/"AppData/Local/ClassTools/ServiceConsole/release-client.json"
 ENROLLED = Path(r"C:\Program Files\ClassTools Control\Release\enrollment\release-client.json")
 ENDPOINT = "http://127.0.0.1:18763/v1/request"

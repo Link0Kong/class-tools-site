@@ -29,7 +29,7 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 ## 已有账本与执行节点
 
-开发账本仍位于 `briefdesk/data/service-console/version-management/versions.sqlite3`。新版原位读取既有草稿、公开文案、历史、修订、提交关联和渠道回执。旧内部记录保留在账本，维持原来的公开范围。缺乏正式回执或可信基线时显示「未核实」。旧版按渠道记录的同一快照在历史窗口合并为一次发布。
+开发账本位于数据根 `C:\ProgramData\ClassTools Control\briefdesk\data\service-console\version-management\versions.sqlite3`（未安装时回退到工作区同名路径）。新版原位读取既有草稿、公开文案、历史、修订、提交关联和渠道回执。旧内部记录保留在账本，维持原来的公开范围。缺乏正式回执或可信基线时显示「未核实」。旧版按渠道记录的同一快照在历史窗口合并为一次发布。
 
 受保护服务与普通开发环境保持原有权限边界。首次接入或从旧自动执行节点升级时，在维护窗口备份账本及配置，完成已有活动发布，核对旧登记收件箱。由管理员通过原安装流程升级执行代码和 Windows 确认程序，再运行 `python -X utf8 web/deploy/version_manager/client.py connect`。命令使用已登记的本机操作员身份，验证新协议，将开发待发记录事务性合入受保护账本。冲突会中止迁移。成功后 CLI 和编辑器使用同一受保护账本，保留本地历史供查询。旧客户端已有独立 release-client.json 的安装沿用原连接。源码更新与节点安装分别进行。
 
