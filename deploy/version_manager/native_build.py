@@ -153,6 +153,11 @@ def compile_candidate(job, spec, work, progress):
     paths = [executable.parent, SYSTEM, SYSTEM.parent]
     if env.get("CT_NATIVE_NODE_HOME"):
         paths.insert(1, Path(env["CT_NATIVE_NODE_HOME"]))
+    if project == "harmony":
+        java_dir = Path(r"C:\Program Files (x86)\Common Files\Oracle\Java\java8path")
+        if (java_dir/"java.exe").is_file():
+            paths.insert(0, java_dir)
+
     env.update(PATH=os.pathsep.join(map(str, paths)), DOTNET_CLI_TELEMETRY_OPTOUT="1",
                DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="1", MSBUILDDISABLENODEREUSE="1",
                DOTNET_CLI_HOME=str(work), GRADLE_USER_HOME=str(work/".gradle"), CT_NATIVE_TOOL=str(executable))
@@ -162,9 +167,6 @@ def compile_candidate(job, spec, work, progress):
     os.environ.update(env)
     if project == "harmony" and env.get("CT_NATIVE_OH_MODULES"):
         shutil.copytree(env["CT_NATIVE_OH_MODULES"], work/"harmony-class-tools/oh_modules")
-        cache = Path(env["CT_NATIVE_OH_MODULES"]).parent / ".hvigor"
-        if cache.is_dir():
-            shutil.copytree(cache, work/"harmony-class-tools/.hvigor")
     progress(STAGES[1])
     result = work/"candidate"
     native(project, work, result, spec["draft"])
@@ -197,6 +199,15 @@ def worker():
                 digest = hashlib.file_digest(src, "sha256").hexdigest()
         record("result.json", {"job": name, "ok": True, "sha256": digest})
     except Exception as exc:
+        try:
+            import traceback
+            with open(str(Path(r"C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp\ct-native-error.log")),"a",encoding="utf-8") as log:
+                log.write(traceback.format_exc()+"\n")
+                if isinstance(exc, subprocess.CalledProcessError):
+                    log.write((exc.stdout or b"").decode("utf-8","replace")+"\n")
+                    log.write((exc.stderr or b"").decode("utf-8","replace")+"\n")
+        except Exception:
+            pass
         message = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
         if isinstance(exc, subprocess.CalledProcessError):
             message = "本机编译失败，退出码 " + str(exc.returncode)
