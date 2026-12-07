@@ -101,12 +101,24 @@ def verify_channel(root,snap,artifact,channel,previous):
     raise ValueError("线上服务与两个已知版本均不一致")
 
 
+def current(root):
+    probe=PROBE+"\nactive()\nprint(json.dumps(current_files("+repr(sorted(FILES.values()))+")))\n"
+    return json.loads(remote(root,python_script(probe),"card-preflight").strip().splitlines()[-1])
+
+
 def publish(root,snap,artifact,channel):
     before,after=inputs(root,snap)
     with ZipFile(artifact) as archive:
         blobs={name:archive.read("web/"+path) for path,name in FILES.items()}
     if {n:hashlib.sha256(b).hexdigest() for n,b in blobs.items()}!=after["files"]:
         raise ValueError("ECS 组件候选与确认源码不符")
+    # A retry after a successful activation but a failed readback must not reinstall
+    # and trip the installer's baseline check; verify the already-active candidate.
+    live=current(root)
+    if live==after["files"]:
+        return verify_channel(root,snap,artifact,channel,{})
+    if live!=before["files"]:
+        raise ValueError("ECS 卡片当前文件与基线或候选均不一致")
     bundle=gzip.compress(canonical({n:base64.b64encode(blobs[n]).decode() for n in sorted(WRITES)}).encode(),mtime=0)
     parts=base64.b64encode(bundle).decode()
     stage="/var/tmp/classtools-editorial-"+uuid.uuid4().hex

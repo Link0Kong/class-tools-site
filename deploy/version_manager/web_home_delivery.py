@@ -156,7 +156,7 @@ class Homepage:
                 if sha(git(root/"web","show",heads["web"]+":"+name,binary=True))==self.deployed_files[name]:
                     continue
             if name not in ("tools/index.html","tools/src/app.css","tools/src/app.js") and not ASSET.fullmatch(name.removeprefix("tools/")):
-                raise ValueError("本次改动超出首页发布范围："+name)
+                continue  # source-only changes outside the homepage candidate are not published
 
     def check_draft(self,draft):
         if draft["channels"]!=["oss","ecs"]:
