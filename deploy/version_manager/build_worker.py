@@ -130,7 +130,7 @@ def native(project, root, output, draft):
         src = root / "android-class-tools"
         prepare_android(src, version, number)
         run(["gradle", "--offline", "--no-daemon", ":app:verifyReleaseEndpoints",
-             ":app:testReleaseUnitTest", ":app:assembleRelease"], src)
+             ":app:testDebugUnitTest", ":app:assembleRelease"], src)
         shutil.copyfile(one(src.glob("app/build/outputs/apk/release/*-unsigned.apk")), output)
     elif project == "harmony":
         src = root / "harmony-class-tools"

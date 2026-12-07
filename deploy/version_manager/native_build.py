@@ -184,7 +184,7 @@ def worker():
             out.truncate()
 
     try:
-        with tempfile.TemporaryDirectory(prefix="ct-build-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="ct-build-", ignore_cleanup_errors=True) as tmp:
             output = compile_candidate(job, json.loads((job/"build.json").read_text("utf8")), Path(tmp),
                                        lambda stage: record("progress.json", {"stage": stage}))
             with output.open("rb") as src, (job/"candidate").open("r+b") as dest:
