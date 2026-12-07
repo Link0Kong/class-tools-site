@@ -72,7 +72,10 @@ def run(args, directory):
     if args[0] == "dotnet" and os.environ.get("CT_NATIVE_NUGET_SOURCE"):
         args = [*args, "--source", os.environ["CT_NATIVE_NUGET_SOURCE"], "-p:NuGetAudit=false",
                 "-p:UseSharedCompilation=false", "--disable-build-servers"]
-    subprocess.run([executable, *args[1:]], cwd=directory, stdin=subprocess.DEVNULL, check=True, timeout=1800)
+    cp = subprocess.run([executable, *args[1:]], cwd=directory, stdin=subprocess.DEVNULL, timeout=1800,
+                        capture_output=True)
+    if cp.returncode:
+        raise subprocess.CalledProcessError(cp.returncode, [executable, *args[1:]], output=cp.stdout, stderr=cp.stderr)
 
 
 def android_gate(text):

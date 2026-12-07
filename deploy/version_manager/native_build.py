@@ -162,6 +162,9 @@ def compile_candidate(job, spec, work, progress):
     os.environ.update(env)
     if project == "harmony" and env.get("CT_NATIVE_OH_MODULES"):
         shutil.copytree(env["CT_NATIVE_OH_MODULES"], work/"harmony-class-tools/oh_modules")
+        cache = Path(env["CT_NATIVE_OH_MODULES"]).parent / ".hvigor"
+        if cache.is_dir():
+            shutil.copytree(cache, work/"harmony-class-tools/.hvigor")
     progress(STAGES[1])
     result = work/"candidate"
     native(project, work, result, spec["draft"])
