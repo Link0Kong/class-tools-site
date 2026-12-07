@@ -5,18 +5,18 @@ import { node, btn, field, select, dialog, copy, toast, download } from "./ui.js
 import { api } from "./session.js";
 import { shareDocument } from "./chatgpt.js";
 
-export function downloadAiSpec(types) {
+export function downloadAiSpec() {
   download(
     SPEC_FILENAME,
-    new Blob([buildAiSpec(types ? { components: types } : undefined)], {
+    new Blob([buildAiSpec()], {
       type: "text/markdown;charset=utf-8",
     }),
   );
   toast("已下载 AI 格式规范");
 }
 
-export function copyAiSpec(types) {
-  return copy(buildAiSpec(types ? { components: types } : undefined));
+export function copyAiSpec() {
+  return copy(buildAiSpec());
 }
 
 export async function promptDialog(currentBlock = null) {
@@ -112,14 +112,14 @@ export async function promptDialog(currentBlock = null) {
     node(
       "p",
       { class: "muted" },
-      "提示词只列当前班级可用的组件。下载的规范文件包含这些组件的完整字段、示例、限额和自检表，可作为附件发给任何 AI。",
+      "提示词只列当前班级可用的组件。下载的规范文件包含全部注册类型的完整字段、示例、限额和自检表，可作为附件发给任何 AI。",
     ),
     node(
       "div",
       { class: "actions" },
       btn("复制 AI 创作提示词", () => copy(output.value), "primary"),
-      btn("下载格式规范", () => downloadAiSpec(availableTypes)),
-      btn("复制规范全文", () => copyAiSpec(availableTypes)),
+      btn("下载格式规范", () => downloadAiSpec()),
+      btn("复制规范全文", () => copyAiSpec()),
     ),
   );
 }
