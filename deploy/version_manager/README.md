@@ -51,7 +51,7 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 ## 安装位置与兼容联接
 
-桌面套件安装后，受保护节点的程序、镜像与交付目录位于 `C:\Program Files\ClassTools Control\Release`；旧路径 `C:\Program Files\ClassTools Release` 保留为目录联接，供已安装的控制台和既有路径解析。账本与回执仍在 `C:\ProgramData\ClassTools Release`，迁移不改变它们。节点升级、接回和确认工具以新路径为根；旧路径联接只作兼容，不应再作为新的安装位置。
+桌面套件安装后，受保护节点的程序、镜像与交付目录位于 `C:\Program Files\ClassTools Control\Release`；2026-12-07 运行面迁移后旧路径 `C:\Program Files\ClassTools Release` 的兼容联接已移除，节点、发布工具与运行面统一以控制台安装目录为根。账本与回执仍在 `C:\ProgramData\ClassTools Release`，迁移不改变它们。节点升级、接回和确认工具以 `ClassTools Control\Release` 为根。
 ## 备份和恢复
 
 在原 Windows 机器上重新运行新版独立安装程序 `ClassTools.ReleaseSetup.exe`，可以接回保留的发布节点。安装程序核对服务映像、虚拟账号、程序、授权文件和账本目录的访问权限。原注册仍在时，保留原启停设置。如果注册已移除，管理员可选择“接回原发布节点”。安装程序在受保护的临时目录校验包含 WAL 的账本副本，成功后按原映像和账号恢复手动启动的服务。启动前请先核对待处理的发布任务。
