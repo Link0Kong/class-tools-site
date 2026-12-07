@@ -1,6 +1,6 @@
 # 知识服务与 KMD 图片交换
 
-交付的 Caddy 配置为既有站点预留同源的 `/knowledge/` 和 `/knowledge-api/`。知识服务位于 `deploy/knowledge`，静态目录仅暴露 `tools/knowledge`。前端、原生端和控制端使用相同的 JSON API。书写和读取分别针对草稿与已发布快照。
+交付的 Caddy 配置为既有站点预留同源的 `/knowledge/` 和 `/knowledge-api/`。知识服务位于 `deploy/knowledge`，静态目录仅暴露 `tools/knowledge`。前端、原生端和控制端使用相同的 JSON API。书写和读取分别针对草稿与已发布快照。静态目录中的 `knowledge-ai-format.md` 是面向 AI 的生成规范，`core/registry.json` 是对应的机器注册表。
 
 ## 身份与接口约定
 

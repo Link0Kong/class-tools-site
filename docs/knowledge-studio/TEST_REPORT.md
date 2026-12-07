@@ -56,6 +56,10 @@ python -X utf8 web/deploy/tests/knowledge_ai_redirect_check.py
 python -X utf8 web/deploy/tests/knowledge_restore_check.py
 python -X utf8 web/deploy/tests/knowledge_benchmark.py
 python -B web/tools/tests/knowledge_renderer_check.py
+node web/tools/tests/knowledge_ai_spec_check.mjs
+python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 ```
+
+2026 年 12 月 7 日新增 AI 格式规范的下载与校验入口：静态规范由组件注册表生成，其中的完整文档、组件和 KMD 示例同时通过共享导入器与服务端 `validate_document` 校验；静态文件与生成结果不一致时测试失败。
 
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。

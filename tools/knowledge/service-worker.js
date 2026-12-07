@@ -15,6 +15,8 @@ const shell = [
   "core/index.js",
   "core/registry.js",
   "core/registry.json",
+  "core/ai-spec.js",
+  "core/ai-prompt.js",
   "core/protocol.js",
   "core/surface.js",
   "core/reading.js",

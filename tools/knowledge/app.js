@@ -96,9 +96,21 @@ function card(item, view, covers) {
 async function plaza(ctx, studio = false) {
   const title = studio ? "创作工作台" : "知识广场";
   const header = node("div", { class: "spread intro" }, node("h1", {}, title));
-  if (ctx.me?.canCreate) header.append(node("div", { class: "actions" },
-    studio ? btn("导入 ChatGPT 分享", () => navigate(route("import"))) : null,
-    btn("新建文章", () => navigate(route("new")), "primary")));
+  if (ctx.me?.canCreate)
+    header.append(
+      node(
+        "div",
+        { class: "actions" },
+        studio
+          ? btn("AI 格式规范", async () => {
+              const { downloadAiSpec } = await import("./authoring.js");
+              downloadAiSpec();
+            })
+          : null,
+        studio ? btn("导入 ChatGPT 分享", () => navigate(route("import"))) : null,
+        btn("新建文章", () => navigate(route("new")), "primary"),
+      ),
+    );
   const search = node("input", {
     class: "search",
     type: "search",

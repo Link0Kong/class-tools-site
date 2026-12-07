@@ -129,13 +129,25 @@ export function validMermaid(text) {
     )
   );
 }
+// Models often wrap their whole answer in one Markdown fence. Unwrap only a
+// single outer fence with a recognised info string, so ordinary code examples
+// inside an article keep their meaning.
+function singleFence(text) {
+  const match = /^\s*(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)\n\1\s*$/.exec(text);
+  if (!match) return null;
+  const info = match[2].trim().split(/\s+/)[0].toLowerCase();
+  if (["json", "kmd", "markdown", "md"].includes(info)) return match[3];
+  if (!info && match[3].trimStart().startsWith("{")) return match[3];
+  return null;
+}
 export function importContent(input, filename = "") {
-  const issues = [],
-    original = String(input ?? "").replace(/^\uFEFF/, ""),
+  const supplied = String(input ?? "").replace(/^\uFEFF/, ""),
+    original = singleFence(supplied) ?? supplied,
     raw = original.trim();
   let document = createDocument();
-  const issue = (message, line = 1, path = "source", severity = "error") =>
-    issues.push({ line, path, message, severity });
+  const issues = [],
+    issue = (message, line = 1, path = "source", severity = "error") =>
+      issues.push({ line, path, message, severity });
   const append = (type, props) => {
     const b = createBlock(type);
     b.props = props;

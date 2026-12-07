@@ -1,13 +1,23 @@
-import {
-  registry,
-  createDocument,
-  createBlock,
-  exportKmd,
-  importContent,
-} from "./core/index.js";
-import { node, btn, field, select, dialog, copy, toast } from "./ui.js";
+import { registry, exportKmd, importContent } from "./core/index.js";
+import { buildAiSpec, SPEC_FILENAME } from "./core/ai-spec.js";
+import { buildAiPrompt } from "./core/ai-prompt.js";
+import { node, btn, field, select, dialog, copy, toast, download } from "./ui.js";
 import { api } from "./session.js";
 import { shareDocument } from "./chatgpt.js";
+
+export function downloadAiSpec(types) {
+  download(
+    SPEC_FILENAME,
+    new Blob([buildAiSpec(types ? { components: types } : undefined)], {
+      type: "text/markdown;charset=utf-8",
+    }),
+  );
+  toast("已下载 AI 格式规范");
+}
+
+export function copyAiSpec(types) {
+  return copy(buildAiSpec(types ? { components: types } : undefined));
+}
 
 export async function promptDialog(currentBlock = null) {
   const remote = await api("/compatibility");
@@ -18,6 +28,7 @@ export async function promptDialog(currentBlock = null) {
       remote.components[k]?.version === entry.version,
   );
   if (!available.length) throw Error("当前班级没有已启用的兼容组件。");
+  const availableTypes = available.map(([key]) => key);
   const defaults = [
     ["知识主题", ""],
     ["学科", "通识"],
@@ -43,58 +54,43 @@ export async function promptDialog(currentBlock = null) {
     [["", "整篇文章"], ...available.map(([k, v]) => [k, v.label || k])],
     currentBlock?.type,
   );
+  const outputFormat = select(
+    [
+      ["json", "JSON 文档（推荐）"],
+      ...(availableTypes.includes("markdown") ? [["kmd", "KMD Markdown"]] : []),
+    ],
+    "json",
+  );
   const output = node("textarea", {
     class: "prompt mono",
     readonly: true,
     "aria-label": "生成的提示词",
   });
   function generate() {
-    const keys = types.value ? [types.value] : available.map(([k]) => k);
-    const sample = createDocument();
-    sample.title = fields[0][1].value || "从一个问题开始";
-    sample.blocks = [
-      createBlock(types.value || (keys.includes("chart") ? "chart" : keys[0])),
-    ];
-    const format = keys
-      .map(
-        (k) =>
-          k +
-          " " +
-          JSON.stringify(registry[k].schema) +
-          " 默认参数 " +
-          JSON.stringify(registry[k].defaults),
-      )
-      .join("\n");
-    output.value = [
-      "请按班级工具站公开的 Knowledge Markdown 协议 v" +
-        sample.protocolVersion +
-        " 编写可以直接导入的" +
-        (types.value ? "单组件" : "完整知识文章") +
-        "。",
-      fields.map(([n, i]) => n + "：" + i.value).join("；"),
-      "包含 " +
-        options
-          .filter(([, i]) => i.checked)
-          .map(([n]) => n)
-          .join("、"),
-      "解释结论、假设、单位，使用虚构教学数据。为图形提供 alt 与 fallback，引用可核验的原始资料。仅输出 KMD 正文或符合以下结构的 JSON。",
-      "根据登记的类型和参数生成。普通代码保留作展示；禁止脚本、外部嵌入、事件属性及作者提供的 Mermaid 配置。实验仅用声明式结构和受支持的数学表达式。",
-      "可用组件与参数：",
-      format,
-      "可导入示例：",
-      exportKmd(sample),
-      currentBlock
-        ? "请优化或修复下列当前组件，保留原有教学意图：\n" +
-          JSON.stringify(currentBlock)
-        : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    output.value = buildAiPrompt({
+      availableTypes,
+      componentType: types.value,
+      outputFormat: outputFormat.value,
+      topic: fields[0][1].value,
+      subject: fields[1][1].value,
+      reader: fields[2][1].value,
+      difficulty: fields[3][1].value,
+      length: fields[4][1].value,
+      visual: fields[5][1].value,
+      interaction: fields[6][1].value,
+      include: options.filter(([, i]) => i.checked).map(([n]) => n),
+      currentBlock,
+    });
   }
   const controls = node(
     "div",
     { class: "stack" },
-    field("输出范围", types),
+    node(
+      "div",
+      { class: "formgrid" },
+      field("输出范围", types),
+      field("输出格式", outputFormat),
+    ),
     node(
       "div",
       { class: "formgrid" },
@@ -114,9 +110,16 @@ export async function promptDialog(currentBlock = null) {
     controls,
     field("提示词", output),
     node(
+      "p",
+      { class: "muted" },
+      "提示词只列当前班级可用的组件。下载的规范文件包含这些组件的完整字段、示例、限额和自检表，可作为附件发给任何 AI。",
+    ),
+    node(
       "div",
       { class: "actions" },
       btn("复制 AI 创作提示词", () => copy(output.value), "primary"),
+      btn("下载格式规范", () => downloadAiSpec(availableTypes)),
+      btn("复制规范全文", () => copyAiSpec(availableTypes)),
     ),
   );
 }

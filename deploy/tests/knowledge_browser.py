@@ -69,7 +69,8 @@ def run():
                 creator.get_by_label("知识主题",exact=True).fill("数据库查询")
                 button(creator,"复制 AI 创作提示词").click()
                 prompt=creator.evaluate("navigator.clipboard.readText()")
-                assert "数据库查询" in prompt and "code-trace" in prompt and "kmd-document" in prompt
+                assert "数据库查询" in prompt and "code-trace" in prompt and "protocolVersion" in prompt and "knowledge-ai-format.md" in prompt
+                expect(creator.locator("dialog").get_by_role("button",name="下载格式规范")).to_be_visible()
                 creator.locator("dialog").get_by_role("button",name="关闭").click()
             button(creator,"导入文章").click()
             creator.get_by_label("选择本地文件").set_input_files(path)

@@ -3,11 +3,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { registry } from "../tools/knowledge/core/registry.js";
+import { buildAiSpec, SPEC_FILENAME } from "../tools/knowledge/core/ai-spec.js";
 const root = path.dirname(fileURLToPath(import.meta.url)),
   core = path.resolve(root, "../tools/knowledge/core"),
   dst = path.join(core, "vendor");
 await fs.mkdir(dst, { recursive: true });
 await fs.writeFile(path.join(core, "registry.json"), JSON.stringify(registry, null, 2) + "\n");
+await fs.writeFile(path.resolve(root, "../tools/knowledge", SPEC_FILENAME), buildAiSpec());
 for (const [name, source] of Object.entries({ text: "text-entry.js", highlight: "highlight-entry.js" })) {
   await build({
     entryPoints: [path.join(root, source)],

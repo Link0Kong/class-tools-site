@@ -2,6 +2,8 @@
 
 KMD 把人能编辑的 Markdown、开放的交换格式与服务器保存的 JSON 文档连接起来。协议读写入口在 `tools/knowledge/core/protocol.js`。组件的机器可读参数见 `tools/knowledge/core/registry.json`。网页创作提示词、编辑器与服务端都使用该注册表。
 
+面向 AI 的完整格式规范由同一注册表生成，静态文件为 `/knowledge/knowledge-ai-format.md`，生成器在 `tools/knowledge/core/ai-spec.js`，构建入口为 `knowledge-build/build.mjs`。规范包含完整文档结构、单组件与 KMD 示例、全部组件 Schema、表达式说明、限额和输出前自检表。`importContent` 容忍模型把整篇答案包在一层 `json`、`kmd` 或 `markdown` 围栏中；文章内部的普通代码围栏仍按 Markdown 语义保留。
+
 ## 文档与内容块
 
 文档必备字段是 `protocolVersion`（整数 1）、`id`、`title` 与 `blocks`。创建器同时给出 `summary, cover, author, category, tags, collection, assets, metadata, references, releaseVersion, createdAt, updatedAt, minRendererVersion`。服务端决定实际作者、发布版本、权限与时间记录，文档内这些字段仅用于导入和交换。资源清单以 ID 关联本文章资源。图片语法为 `![说明](asset:资源ID)`。引用的资源也须出现在文档资产清单和相应块的 `assets` 中。
