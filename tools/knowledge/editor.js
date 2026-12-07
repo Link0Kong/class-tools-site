@@ -1,4 +1,4 @@
-import { main, node, btn, select, field, dialog, toast, copy, id, route, formText } from "./ui.js";
+import { main, node, btn, select, field, dialog, toast, copy, id, route, formText, icon } from "./ui.js";
 import {
   api,
   articlePath,
@@ -97,7 +97,7 @@ export async function editor(ctx) {
     backedUpSeq = -1,
     backedUpRev = -1;
   let left = matchMedia("(min-width: 981px)").matches,
-    right = false,
+    right = matchMedia("(min-width: 1180px)").matches,
     previewTheme = document.documentElement.dataset.theme,
     previewWidth = "",
     low = false,
@@ -115,17 +115,82 @@ export async function editor(ctx) {
     placeholder: "文章标题",
     "aria-label": "文章标题",
   });
-  const saveState = node("span", { role: "status", class: "muted" }),
-    warning = node("p", { class: "err", role: "alert" });
+  const titleMeta = node("div", { class: "title-meta" });
+  const titleWrap = node(
+    "div",
+    { class: "title-wrap" },
+    node("p", { class: "eyebrow" }, icon("pen"), "编辑草稿"),
+    title,
+    titleMeta,
+  );
+  const saveState = node("span", { role: "status", class: "save-pill" }),
+    warning = node("p", { class: "err editor-warning", role: "alert" });
   const toolbar = node("div", { class: "bar editorbar" }),
     grid = node("div", { class: "editor" }),
     side = node("aside", { class: "sidebar" }),
     work = node("div", { class: "workspace" }),
-    props = node("aside", { class: "sidebar" });
+    props = node("aside", { class: "sidebar props-side" });
   grid.append(side, work, props);
-  main.replaceChildren(node("div", { class: "spread intro" }, title, saveState), toolbar, warning, grid);
+  const editorHead = node(
+    "div",
+    { class: "editor-head" },
+    node("div", { class: "editor-title-row" }, titleWrap, node("div", { class: "editor-status" }, saveState)),
+  );
+  const mobileDock = node(
+    "div",
+    { class: "mobile-dock" },
+    btn("返回列表", () => navigate(route("studio")), "ghost", "arrowLeft"),
+    btn("保存", () => save().catch(report), "save-action", "save"),
+    btn("发布文章", publish, "primary", "globe"),
+  );
+  main.replaceChildren(editorHead, toolbar, warning, grid, mobileDock);
   const current = () => doc.blocks.find((b) => b.id === selected);
   const own = () => identity()?.token === owner;
+  function renderTitleMeta() {
+    const chips = [];
+    const seen = new Set();
+    const add = (kind, text) => {
+      if (!text || seen.has(text)) return;
+      seen.add(text);
+      chips.push([kind, text]);
+    };
+    add("category", doc.category);
+    add("collection", doc.collection);
+    if (Array.isArray(doc.tags)) for (const tag of doc.tags.slice(0, 4)) add("tag", tag);
+    chips.push(["count", doc.blocks.length + " 个内容块"]);
+    if (doc.visibility || visibility)
+      add(
+        "visibility",
+        visibility === "self"
+          ? "仅自己"
+          : visibility === "class"
+            ? "当前班级"
+            : visibility === "members"
+              ? "指定成员"
+              : visibility === "site"
+                ? "全站登录"
+                : visibility === "public"
+                  ? "公开链接"
+                  : visibility,
+      );
+    if (status && status !== "draft")
+      add(
+        "status",
+        { review: "待审核", published: "已发布", updated: "已更新", withdrawn: "已撤回", archived: "已归档", scheduled: "已排期" }[status] ||
+          status,
+      );
+    titleMeta.replaceChildren(
+      ...chips.map(([kind, text]) =>
+        node(
+          "span",
+          { class: "meta-chip " + kind },
+          icon(kind === "tag" ? "tag" : kind === "count" ? "list" : kind === "visibility" ? "eye" : kind === "status" ? "check" : kind === "collection" ? "layers" : "folder"),
+          text,
+        ),
+      ),
+      btn("编辑信息", metadata, "quiet meta-edit", "sliders"),
+    );
+  }
   function snapshot() {
     return JSON.stringify({ doc, raw, unfinished });
   }
@@ -276,13 +341,23 @@ export async function editor(ctx) {
   }
   function updateStatus() {
     let label = rev ? "草稿已保存 · 修订 " + rev : "新草稿";
+    let state = "saved";
     if (serial !== synced) {
       const local = (backedUpSeq === serial && backedUpRev === rev) || (recoveredRecord && serial === 1);
       label = navigator.onLine ? "有未保存的修改" : local ? "离线 · 已在本机暂存" : "离线 · 尚未在本机保存";
+      state = local ? "local" : "dirty";
     }
-    if (saving) label = "正在保存…";
-    if (conflict) label = "版本冲突";
+    if (saving) {
+      label = "正在保存…";
+      state = "saving";
+    }
+    if (conflict) {
+      label = "版本冲突";
+      state = "conflict";
+    }
     saveState.textContent = label;
+    saveState.dataset.state = state;
+    if (conflict) saveState.dataset.state = "conflict";
   }
   function parseRaw() {
     if (raw === null) return true;
@@ -532,21 +607,52 @@ export async function editor(ctx) {
       .querySelectorAll(".block")
       .forEach((row) => row.classList.toggle("selected", row.dataset.id === selected));
   }
+  function iconAction(label, iconName, action, extra = "") {
+    return node(
+      "button",
+      {
+        type: "button",
+        class: "icon-button " + extra,
+        "aria-label": label,
+        title: label,
+        onclick: (e) => {
+          e.stopPropagation();
+          try {
+            action();
+          } catch (err) {
+            toast(err.message || String(err));
+          }
+        },
+      },
+      icon(iconName),
+    );
+  }
   function visual() {
+    let bulkBar;
+    const compact = matchMedia("(max-width: 720px)").matches;
     const rows = doc.blocks.map((b, i) => {
+      const kind = registry[b.type]?.label || b.type;
       const check = node("input", {
         type: "checkbox",
         checked: checked.has(b.id),
         "aria-label": "选中第 " + (i + 1) + " 块",
-        onchange: (e) => (e.target.checked ? checked.add(b.id) : checked.delete(b.id)),
+        onchange: (e) => {
+          e.target.checked ? checked.add(b.id) : checked.delete(b.id);
+          if (bulkBar) bulkBar.hidden = compact && !checked.size;
+        },
       });
       const handle = node(
         "button",
         {
           type: "button",
+          class: "icon-button block-handle",
           draggable: true,
           "aria-label": "拖动第 " + (i + 1) + " 块",
-          ondragstart: (e) => e.dataTransfer.setData("text/plain", b.id),
+          title: "拖动排序",
+          ondragstart: (e) => {
+            e.dataTransfer.setData("text/plain", b.id);
+            e.dataTransfer.effectAllowed = "move";
+          },
         },
         "⠿",
       );
@@ -554,37 +660,75 @@ export async function editor(ctx) {
         preview = node("div", { class: "reading-text" });
       const settings = node(
         "details",
-        {},
-        node("summary", {}, b.type === "markdown" ? "编辑正文" : "编辑内容与参数"),
-        input,
+        { class: "block-edit" },
+        node(
+          "summary",
+          {},
+          icon(b.type === "markdown" ? "pen" : "sliders"),
+          node("span", {}, b.type === "markdown" ? "编辑正文" : "编辑内容与参数"),
+          node("span", { class: "edit-hint" }, b.type === "markdown" ? "Markdown" : "JSON 参数"),
+        ),
+        node("div", { class: "edit-body" }, input),
       );
       const row = node(
         "section",
         {
           class: "block",
           "data-id": b.id,
-          ondragover: (e) => e.preventDefault(),
+          "data-type": b.type,
+          ondragover: (e) => {
+            e.preventDefault();
+            row.classList.add("drop-target");
+          },
+          ondragleave: () => row.classList.remove("drop-target"),
           ondrop: (e) => {
             e.preventDefault();
+            row.classList.remove("drop-target");
             const j = doc.blocks.findIndex((x) => x.id === e.dataTransfer.getData("text/plain"));
             if (j >= 0 && i !== j) move(doc.blocks[j].id, i - j);
           },
         },
         node(
           "div",
-          { class: "spread meta" },
-          node("label", {}, check, " " + (i + 1) + " · " + (registry[b.type]?.label || b.type)),
+          { class: "block-head" },
+          node(
+            "label",
+            { class: "block-select" },
+            check,
+            node("span", { class: "block-index" }, String(i + 1).padStart(2, "0")),
+            node("span", { class: "block-kind" }, kind),
+            node("span", { class: "block-type" }, b.type),
+          ),
           node(
             "div",
-            { class: "bar" },
+            { class: "block-actions" },
             handle,
-            btn("↑", () => move(b.id, -1)),
-            btn("↓", () => move(b.id, 1)),
+            iconAction("上移第 " + (i + 1) + " 块", "arrowUp", () => move(b.id, -1), i === 0 ? "edge" : ""),
+            iconAction(
+              "下移第 " + (i + 1) + " 块",
+              "arrowDown",
+              () => move(b.id, 1),
+              i === doc.blocks.length - 1 ? "edge" : "",
+            ),
+            iconAction("创建第 " + (i + 1) + " 块副本", "duplicate", () => change(() => insert([b], b.id))),
+            iconAction("删除第 " + (i + 1) + " 块", "trash", () => {
+              change(() => {
+                const pos = doc.blocks.findIndex((x) => x.id === b.id);
+                doc.blocks = doc.blocks.filter((x) => x.id !== b.id);
+                delete unfinished[b.id];
+                checked.delete(b.id);
+                selected = doc.blocks[Math.min(pos, doc.blocks.length - 1)]?.id;
+              });
+            }, "danger"),
           ),
         ),
-        preview,
+        node("div", { class: "block-preview" }, preview),
         settings,
+        b.type === "drawing"
+          ? node("div", { class: "block-foot" }, btn("编辑绘图", () => drawing(b), "small", "pen"))
+          : null,
       );
+      if (i === 0) row.classList.add("first");
       let stop, timer;
       const paint = () => {
         stop?.();
@@ -617,13 +761,52 @@ export async function editor(ctx) {
           properties();
         }
       });
-      if (b.type === "drawing") row.append(btn("编辑绘图", () => drawing(b)));
       return row;
     });
-    work.replaceChildren(
-      ...rows,
-      btn("添加内容块", () => components()),
+    work.replaceChildren(...rows);
+    if (!doc.blocks.length)
+      work.append(
+        node(
+          "div",
+          { class: "empty-state canvas-empty" },
+          node("span", { class: "state-icon", "aria-hidden": "true" }, icon("pen")),
+          node("h2", {}, "从第一个内容块开始"),
+          node("p", {}, "可以直接插入组件、套用模板，或把已有的 Markdown / KMD 导入进来。"),
+          node(
+            "div",
+            { class: "actions" },
+            btn("从组件库选择", components, "", "layout"),
+            btn("套用模板", templates, "", "book"),
+            btn("导入整篇文章", () => importAt(true), "", "upload"),
+          ),
+        ),
+      );
+    work.append(
+      node(
+        "button",
+        { type: "button", class: "add-block", onclick: () => components() },
+        icon("plus"),
+        node("span", { class: "btn-label" }, "添加内容块"),
+        node("span", { class: "add-hint" }, "从组件库选择"),
+      ),
+      (bulkBar = node(
+        "div",
+        { class: "bulk-bar" },
+        node("span", { class: "bulk-label" }, checked.size ? "已选 " + checked.size + " 块" : "批量操作"),
+        [
+          ["复制", "copy", "copy"],
+          ["剪切", "cut", "scissors"],
+          ["粘贴", "paste", "clipboard"],
+          ["创建副本", "duplicate", "duplicate"],
+          ["删除选中", "remove", "trash"],
+        ].map(([label, k, iconName]) => {
+          const control = btn(label, () => bulk(k), k === "remove" ? "danger" : "", iconName);
+          control.setAttribute("aria-label", label);
+          return control;
+        }),
+      )),
     );
+    bulkBar.hidden = doc.blocks.length === 0 || (compact && !checked.size);
     highlight();
   }
   function drawing(b) {
@@ -645,6 +828,8 @@ export async function editor(ctx) {
     if (!right) return;
     const b = current();
     if (!b) return;
+    const index = doc.blocks.findIndex((x) => x.id === b.id);
+    const kind = registry[b.type]?.label || b.type;
     const alt = formText(b.alt || ""),
       fallback = formText(typeof b.fallback === "string" ? b.fallback : "");
     const type = select(
@@ -671,7 +856,7 @@ export async function editor(ctx) {
           toast("请填写有效 JSON");
         }
       };
-      return field(k, t);
+      return field(k === "layout" ? "布局 JSON" : k === "theme" ? "主题 JSON" : "资源列表 JSON", t);
     });
     for (const [input, key] of [
       [alt, "alt"],
@@ -699,42 +884,105 @@ export async function editor(ctx) {
     props.append(
       node(
         "div",
-        { class: "panel stack" },
-        node("h2", {}, "块属性"),
-        field("组件类型", type),
-        parameters,
-        field("替代文本", alt),
-        field("兼容降级说明", fallback),
-        objFields,
-        btn("单块预览", () => showPreview({ ...doc, blocks: [b] })),
-        btn("全屏编辑参数", () => {
-          const input = editText(b);
-          const d = dialog("编辑内容块", input);
-          d.addEventListener("close", layout);
-        }),
-        btn("AI 优化此块", () => promptDialog(b)),
-        btn("保存为组件模板", () => saveTemplate([b])),
+        { class: "props-page" },
+        node(
+          "div",
+          { class: "props-head" },
+          node(
+            "div",
+            { class: "props-title" },
+            node("p", { class: "side-label" }, "块属性"),
+            node("h2", {}, kind),
+            node("span", { class: "props-index" }, "第 " + (index + 1) + " 块 · " + b.id.slice(0, 8)),
+          ),
+          iconAction("收起属性面板", "panelRight", () => {
+            right = false;
+            layout();
+          }),
+        ),
+        node(
+          "div",
+          { class: "props-body" },
+          node(
+            "section",
+            { class: "props-section" },
+            node("h3", {}, "基础"),
+            field("组件类型", type),
+            parameters,
+          ),
+          node(
+            "section",
+            { class: "props-section" },
+            node("h3", {}, "无障碍与降级"),
+            field("替代文本", alt),
+            field("兼容降级说明", fallback),
+          ),
+          node("section", { class: "props-section" }, node("h3", {}, "高级参数"), objFields),
+          node(
+            "div",
+            { class: "props-actions" },
+            btn("单块预览", () => showPreview({ ...doc, blocks: [b] }), "", "eye"),
+            btn("全屏编辑参数", () => {
+              const input = editText(b);
+              const d = dialog("编辑内容块", input);
+              d.addEventListener("close", layout);
+            }, "", "layout"),
+            btn("AI 优化此块", () => promptDialog(b), "", "sparkles"),
+            btn("保存为组件模板", () => saveTemplate([b]), "", "save"),
+            btn("复制块 ID", () => copy(b.id), "quiet", "copy"),
+          ),
+        ),
       ),
     );
   }
+  function typeIcon(type) {
+    if (["markdown", "callout", "cards", "comparison"].includes(type)) return "pen";
+    if (["svg", "drawing", "image"].includes(type)) return "image";
+    if (["math", "code", "code-trace"].includes(type)) return "file";
+    if (["function", "geometry", "interactive", "animation", "steps", "quiz"].includes(type)) return "bolt";
+    if (["tabs", "collapse", "columns", "layout"].includes(type)) return "layout";
+    return "square";
+  }
   function components() {
-    const search = formText("", "搜索中文或组件类型"),
-      menu = node("div", { class: "menu" });
-    const d = dialog("组件库", search, menu);
+    const search = node("input", {
+      type: "search",
+      placeholder: "搜索中文名称或组件类型",
+      "aria-label": "搜索组件",
+    });
+    const menu = node("div", { class: "component-grid" });
+    const d = dialog(
+      "组件库",
+      node("div", { class: "dialog-tools" }, icon("search"), search),
+      menu,
+    );
     function populate() {
-      menu.replaceChildren(
-        ...Object.entries(registry)
-          .filter(([k, v]) => (k + " " + v.label).toLowerCase().includes(search.value.toLowerCase()))
-          .map(([k, v]) =>
-            btn(v.label + " · " + k, () => {
-              change(() => insert([createBlock(k)]));
-              d.close();
-            }),
-          ),
+      const q = search.value.trim().toLowerCase();
+      const entries = Object.entries(registry).filter(([k, v]) =>
+        (k + " " + v.label).toLowerCase().includes(q),
       );
+      menu.replaceChildren(
+        ...entries.map(([k, v]) =>
+          node(
+            "button",
+            {
+              type: "button",
+              class: "component-card",
+              onclick: () => {
+                change(() => insert([createBlock(k)]));
+                d.close();
+              },
+            },
+            node("span", { class: "component-icon", "aria-hidden": "true" }, icon(typeIcon(k))),
+            node("span", { class: "component-name" }, v.label),
+            node("span", { class: "component-code" }, k),
+          ),
+        ),
+      );
+      if (!entries.length) menu.append(node("p", { class: "empty" }, "没有匹配的组件，试试更短的关键词。"));
     }
     search.oninput = populate;
     populate();
+    search.focus();
   }
   async function saveTemplate(blocks = doc.blocks) {
     const name = formText(doc.title);
@@ -760,25 +1008,45 @@ export async function editor(ctx) {
     const { items } = await api("/catalog/templates");
     const d = dialog(
       "模板库",
-      node(
-        "div",
-        { class: "stack" },
-        items.length
-          ? items.map((t) =>
-              btn(t.name, () => {
-                if (!t.document?.blocks) throw Error("模板内容不可用");
-                change(() => {
-                  insert(t.document.blocks);
-                  if (!doc.title) {
-                    doc.title = t.name;
-                    title.value = t.name;
-                  }
-                });
-                d.close();
-              }),
-            )
-          : node("p", {}, "尚无已启用的模板。"),
-      ),
+      items.length
+        ? node(
+            "div",
+            { class: "template-grid" },
+            items.map((t) =>
+              node(
+                "button",
+                {
+                  type: "button",
+                  class: "template-card",
+                  onclick: () => {
+                    if (!t.document?.blocks) return toast("模板内容不可用");
+                    change(() => {
+                      insert(t.document.blocks);
+                      if (!doc.title) {
+                        doc.title = t.name;
+                        title.value = t.name;
+                      }
+                    });
+                    d.close();
+                  },
+                },
+                node("span", { class: "component-icon", "aria-hidden": "true" }, icon("book")),
+                node("span", { class: "template-name" }, t.name),
+                node(
+                  "span",
+                  { class: "template-meta" },
+                  (t.document?.blocks?.length || 0) + " 个内容块 · 插入到当前块之后",
+                ),
+              ),
+            ),
+          )
+        : node(
+            "div",
+            { class: "empty-state" },
+            node("span", { class: "state-icon", "aria-hidden": "true" }, icon("book")),
+            node("h2", {}, "尚无已启用的模板"),
+            node("p", {}, "管理员可在内容管理中启用模板，或把当前文章保存为模板。"),
+          ),
     );
   }
   function showPreview(documentModel = doc) {
@@ -817,7 +1085,7 @@ export async function editor(ctx) {
       node("div", { class: "bar" }, width, scheme, size, node("label", {}, degrade, " 低性能降级")),
       body,
     );
-    d.style.width = "min(1320px,96vw)";
+    d.style.width = Math.min(1320, Math.max(320, innerWidth * 0.96)) + "px";
     let stop;
     function refresh() {
       stop?.();
@@ -835,39 +1103,74 @@ export async function editor(ctx) {
     d.addEventListener("close", () => stop?.(), { once: true });
   }
   function sidebar() {
+    const items = doc.blocks.map((b) => {
+      const title = (b.type === "markdown" && b.version === 1 && typeof b.props.source === "string"
+        ? b.props.source
+            .split("\n")
+            .find((l) => l.trim())
+            ?.replace(/^#+\s*/, "")
+        : b.alt || registry[b.type]?.label || b.type
+      )?.slice(0, 32) || "空白内容块";
+      return [b, title];
+    });
     const out = node(
       "ol",
       { class: "outline" },
-      doc.blocks.map((b) =>
-        node(
-          "li",
-          {},
-          btn(
-            (b.type === "markdown" && b.version === 1 && typeof b.props.source === "string"
-              ? b.props.source
-                  .split("\n")
-                  .find((l) => l.trim())
-                  ?.replace(/^#+\s*/, "")
-              : b.alt || registry[b.type]?.label || b.type
-            )?.slice(0, 25),
-            () => {
-              selected = b.id;
-              highlight();
-              properties();
-              for (const r of work.querySelectorAll(".block"))
-                if (r.dataset.id === b.id) r.scrollIntoView({ block: "center" });
-            },
-          ),
-        ),
-      ),
+      items.length
+        ? items.map(([b, title]) =>
+            node(
+              "li",
+              { "data-text": (title + " " + b.type).toLowerCase() },
+              btn(
+                title,
+                () => {
+                  selected = b.id;
+                  highlight();
+                  properties();
+                  for (const r of work.querySelectorAll(".block"))
+                    if (r.dataset.id === b.id) r.scrollIntoView({ block: "center", behavior: "smooth" });
+                },
+                "outline-item",
+                typeIcon(b.type),
+              ),
+            ),
+          )
+        : node("li", { class: "outline-empty" }, "还没有内容块"),
     );
+    const filter = node("input", {
+      type: "search",
+      class: "outline-search",
+      placeholder: "筛选内容块",
+      "aria-label": "筛选大纲",
+    });
+    filter.oninput = () => {
+      const q = filter.value.trim().toLowerCase();
+      for (const li of out.children)
+        if (li.dataset.text) li.hidden = Boolean(q) && !li.dataset.text.includes(q);
+    };
     side.replaceChildren(
-      node("details", { class: "panel", open: true }, node("summary", {}, "文档大纲"), out),
-      btn("组件库", components),
-      btn("模板库", templates),
-      btn("资源管理", resources),
-      btn("文章信息", metadata),
-      btn("保存文章模板", () => saveTemplate()),
+      node(
+        "div",
+        { class: "side-actions" },
+        btn("组件库", components, "", "layout"),
+        btn("模板库", templates, "", "book"),
+        btn("资源管理", resources, "", "image"),
+        btn("文章信息", metadata, "", "file"),
+        btn("保存文章模板", () => saveTemplate(), "", "save"),
+      ),
+      node(
+        "details",
+        { class: "panel side-panel outline-panel", open: true },
+        node(
+          "summary",
+          {},
+          icon("outline"),
+          node("span", {}, "文档大纲"),
+          node("span", { class: "count-pill" }, doc.blocks.length + " 块"),
+        ),
+        filter,
+        node("div", { class: "outline-scroll" }, out),
+      ),
     );
   }
   function metadata() {
@@ -1270,8 +1573,13 @@ export async function editor(ctx) {
       class: "source mono",
       "aria-label": "KMD 源码",
       value: raw ?? exportKmd(doc),
+      spellcheck: "false",
     });
     const preview = node("div", { class: "preview reading-text" });
+    const status = node("span", { class: "source-status" });
+    const updateCount = () => {
+      status.textContent = t.value.split("\n").length + " 行 · " + t.value.length + " 字符";
+    };
     function refresh() {
       previewCleanup?.();
       if (mode === "split" && rawValid) previewCleanup = render(preview, doc);
@@ -1281,12 +1589,49 @@ export async function editor(ctx) {
       raw = t.value;
       const ok = parseRaw();
       warning.textContent = ok ? "" : sourceError;
+      updateCount();
       dirty();
       clearTimeout(previewTimer);
       previewTimer = setTimeout(refresh, 180);
     };
-    work.replaceChildren(mode === "split" ? node("div", { class: "source-split" }, t, preview) : t);
+    updateCount();
+    const head = node(
+      "div",
+      { class: "source-head" },
+      node("div", { class: "source-title" }, icon("file"), node("b", {}, "KMD v1 源码")),
+      status,
+    );
+    work.replaceChildren(
+      node(
+        "div",
+        { class: "source-view" },
+        head,
+        mode === "split"
+          ? node(
+              "div",
+              { class: "source-split" },
+              node("div", { class: "source-pane source-code" }, t),
+              node(
+                "div",
+                { class: "source-pane source-preview" },
+                node("div", { class: "pane-label" }, "实时预览"),
+                preview,
+              ),
+            )
+          : node("div", { class: "source-pane source-code" }, t),
+      ),
+    );
     refresh();
+  }
+  function syncEditorTop() {
+    requestAnimationFrame(() => {
+      const headerH =
+        parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 64;
+      document.documentElement.style.setProperty(
+        "--editor-top",
+        Math.round(headerH + toolbar.offsetHeight + 16) + "px",
+      );
+    });
   }
   function layout() {
     clearBlocks();
@@ -1300,67 +1645,87 @@ export async function editor(ctx) {
       ],
       mode,
     );
+    modes.className = "mode-select";
     modes.setAttribute("aria-label", "编辑模式");
     modes.onchange = () => switchMode(modes.value);
     const more = node(
       "details",
       { class: "edit-more" },
-      node("summary", {}, "更多操作"),
+      node("summary", {}, icon("more"), node("span", { class: "btn-label" }, "更多操作")),
       node(
         "div",
-        { class: "panel stack" },
-        btn("插入组件文件", () => importAt(false)),
-        btn("草稿修订", draftHistory),
-        btn("撤销", () => stepHistory(undo, redo)),
-        btn("重做", () => stepHistory(redo, undo)),
+        { class: "panel stack more-menu" },
+        btn("插入组件文件", () => importAt(false), "", "file"),
+        btn("草稿修订", draftHistory, "", "clock"),
+        btn("撤销", () => stepHistory(undo, redo), "", "undo"),
+        btn("重做", () => stepHistory(redo, undo), "", "redo"),
         btn("大纲", () => {
           left = !left;
           layout();
-        }),
+        }, "", "panelLeft"),
         btn("属性", () => {
           right = !right;
           layout();
-        }),
-        status !== "review" ? btn("提交审核", submitForReview) : node("span", {}, "等待管理员审核"),
+        }, "", "panelRight"),
+        status !== "review"
+          ? btn("提交审核", submitForReview, "", "check")
+          : node("span", { class: "waiting" }, icon("clock"), "等待管理员审核"),
       ),
     );
-    toolbar.replaceChildren(
-      btn("草稿列表", () => navigate(route("studio"))),
-      modes,
-      btn("导入文章", () => importAt(true)),
-      btn("AI 提示词", () => promptDialog()),
-      btn("多端预览", () => {
-        if (parseRaw()) showPreview();
-        else toast(sourceError);
-      }),
-      btn("保存草稿", () => save().catch(report)),
-      btn("发布", publish, "primary"),
-      btn("发布历史", historyDialog),
+    const toolgroup = (...children) => node("div", { class: "toolgroup" }, children);
+    const saveButton = btn("保存草稿", () => save().catch(report), "save-action", "save");
+    saveButton.title = "保存草稿（Ctrl+S）";
+    const actionGroup = toolgroup(
+      saveButton,
+      btn("发布", publish, "primary", "globe"),
+      btn("发布历史", historyDialog, "", "clock"),
       more,
     );
-    if (me.aiEnabled) toolbar.append(btn("AI 辅助创作", assistantDialog));
+    actionGroup.classList.add("action-group");
+    more.addEventListener("toggle", () => {
+      toolbar.classList.toggle("more-open", more.open);
+      syncEditorTop();
+    });
+    toolbar.replaceChildren(
+      ...[
+        toolgroup(
+          btn("草稿列表", () => navigate(route("studio")), "ghost", "arrowLeft"),
+          node("label", { class: "mode-field" }, icon("layout"), modes),
+        ),
+        toolgroup(
+          btn("导入文章", () => importAt(true), "", "upload"),
+          btn("AI 提示词", () => promptDialog(), "", "sparkles"),
+          btn(
+            "多端预览",
+            () => {
+              if (parseRaw()) showPreview();
+              else toast(sourceError);
+            },
+            "",
+            "preview",
+          ),
+        ),
+        node("span", { class: "toolbar-spacer" }),
+        me.aiEnabled ? btn("AI 辅助创作", assistantDialog, "ai-action", "sparkles") : null,
+        actionGroup,
+      ].filter(Boolean),
+    );
     side.hidden = !left;
-    props.hidden = !right;
-    grid.className = "editor" + (left ? "" : " left-off") + (right ? "" : " right-off");
+    const showProps = right && doc.blocks.length > 0;
+    props.hidden = !showProps;
+    grid.className =
+      "editor" +
+      (left ? "" : " left-off") +
+      (showProps ? "" : " right-off") +
+      (showProps ? " props-open" : "");
+    grid.dataset.mode = mode;
     if (left) sidebar();
     properties();
-    if (mode === "visual") {
-      visual();
-      work.append(
-        node(
-          "div",
-          { class: "bar" },
-          [
-            ["复制", "copy"],
-            ["剪切", "cut"],
-            ["粘贴", "paste"],
-            ["创建副本", "duplicate"],
-            ["删除选中", "remove"],
-          ].map(([label, k]) => btn(label, () => bulk(k))),
-        ),
-      );
-    } else source();
+    if (mode === "visual") visual();
+    else source();
+    renderTitleMeta();
     updateStatus();
+    syncEditorTop();
   }
   title.addEventListener("focus", remember);
   title.oninput = () => {
@@ -1382,6 +1747,33 @@ export async function editor(ctx) {
     }
   }
   window.addEventListener("beforeunload", guard);
+  const onResize = () => syncEditorTop();
+  window.addEventListener("resize", onResize);
+  function shortcuts(e) {
+    if (e.isComposing || e.defaultPrevented) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && (e.key === "s" || e.key === "S")) {
+      e.preventDefault();
+      save().catch(report);
+      return;
+    }
+    if (mod && e.key === "Enter") {
+      e.preventDefault();
+      publish().catch((err) => toast(err.message || String(err)));
+      return;
+    }
+    if (
+      e.altKey &&
+      !mod &&
+      mode === "visual" &&
+      (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+      current()
+    ) {
+      e.preventDefault();
+      move(selected, e.key === "ArrowUp" ? -1 : 1);
+    }
+  }
+  window.addEventListener("keydown", shortcuts);
   layout();
   if (ctx.name === "import") importAt(true);
   if (recover) {
@@ -1398,6 +1790,8 @@ export async function editor(ctx) {
     clearTimeout(previewTimer);
     window.removeEventListener("knowledge-online", retry);
     window.removeEventListener("beforeunload", guard);
+    window.removeEventListener("resize", onResize);
+    window.removeEventListener("keydown", shortcuts);
   }
   close.beforeLeave = beforeLeave;
   close.url = () => editorURL;

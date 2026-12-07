@@ -1,7 +1,15 @@
-import { main, node, btn, field, select, route, toast, dateLabel } from "./ui.js";
+import { main, node, btn, select, route, toast, dateLabel, icon } from "./ui.js";
 import { api, identity, waitSession, nativeMode, recoverAll, activeToken } from "./session.js";
 import { articleAssets, coverId } from "./assets.js";
 
+const statusLabels = {
+  draft: "草稿",
+  review: "待审核",
+  published: "已发布",
+  updated: "已更新",
+  withdrawn: "已撤回",
+  archived: "已归档",
+};
 let cleanup = () => {},
   serial = 0,
   navigation = 0;
@@ -15,7 +23,7 @@ function recoveryChoices(records) {
       ? new Date(record.savedAt).toLocaleString("zh-CN", { hour12: false })
       : "旧版草稿";
     const label = title + " · " + saved + " · " + record.slot.slice(0, 8);
-    return btn(label, () => navigate(route("recover", record.document.id, "", record.slot)));
+    return btn(label, () => navigate(route("recover", record.document.id, "", record.slot)), "recovery-item", "refresh");
   });
 }
 function login() {
@@ -29,42 +37,81 @@ function login() {
 function errorPanel(err) {
   return node(
     "div",
-    { class: "panel" },
+    { class: "panel error-state" },
+    node("span", { class: "state-icon", "aria-hidden": "true" }, icon(err.status === 401 ? "users" : "refresh")),
     node("h2", {}, err.status === 401 ? "需要班级身份" : "暂时无法打开"),
     node("p", {}, err.message),
     node(
       "div",
       { class: "actions" },
-      btn("重试", openPage),
-      err.status === 401 ? btn("前往班级登录", login, "primary") : null,
-      btn("返回知识广场", () => navigate(route("square"))),
+      btn("重试", openPage, "", "refresh"),
+      err.status === 401 ? btn("前往班级登录", login, "primary", "external") : null,
+      btn("返回知识广场", () => navigate(route("square")), "", "square"),
+    ),
+  );
+}
+function skeletonStory(index) {
+  return node(
+    "article",
+    { class: "story skeleton", "aria-hidden": "true", style: "--i:" + index },
+    node("div", { class: "story-cover" }),
+    node(
+      "div",
+      { class: "story-body" },
+      node("span", { class: "skeleton-line w-30" }),
+      node("span", { class: "skeleton-line w-80 tall" }),
+      node("span", { class: "skeleton-line w-95" }),
+      node("span", { class: "skeleton-line w-60" }),
+      node("span", { class: "skeleton-line w-45 small" }),
     ),
   );
 }
 function card(item, view, covers) {
   const url = route(view === "drafts" ? "edit" : "read", item.id);
   const key = coverId(item.cover);
-  const cover = key ? node("img", { class: "cover", alt: "", loading: "lazy", hidden: true }) : null;
-  const story = node(
-    "article",
-    { class: "story" },
-    cover,
-    node("small", {}, [item.category, item.collection].filter(Boolean).join(" · ")),
-    node("h2", {}, node("a", { href: url, "data-nav": true }, item.title || "无标题")),
-    item.summary ? node("p", {}, item.summary) : null,
+  const coverBox = node("div", { class: "story-cover" });
+  const initial = (item.category || "知识").trim().slice(0, 1);
+  coverBox.dataset.category = item.category || "知识";
+  coverBox.append(
     node(
-      "small",
-      {},
-      [
-        typeof item.author === "object" ? item.author?.name : item.author,
-        dateLabel(item.publishedAt || item.updatedAt),
-        item.interactive ? "含互动组件" : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      "span",
+      { class: "cover-fallback", "aria-hidden": "true" },
+      node("b", {}, initial),
+      node("small", {}, item.category || "知识"),
     ),
   );
-  if (cover) {
+  const author = typeof item.author === "object" ? item.author?.name : item.author;
+  const story = node(
+    "article",
+    { class: "story clickable" },
+    coverBox,
+    node(
+      "div",
+      { class: "story-body" },
+      node(
+        "div",
+        { class: "card-top" },
+        item.category ? node("span", { class: "card-cat" }, item.category) : null,
+        item.collection ? node("span", { class: "card-collection" }, item.collection) : null,
+        item.interactive ? node("span", { class: "card-badge" }, icon("bolt"), "互动") : null,
+      ),
+      node("h2", {}, node("a", { href: url, "data-nav": true }, item.title || "无标题")),
+      item.summary ? node("p", { class: "card-summary" }, item.summary) : null,
+      node(
+        "div",
+        { class: "card-meta" },
+        author ? node("span", { class: "avatar", "aria-hidden": "true" }, String(author).slice(0, 1)) : null,
+        author ? node("span", { class: "card-author" }, author) : null,
+        author && dateLabel(item.publishedAt || item.updatedAt) ? node("span", { class: "dot", "aria-hidden": "true" }) : null,
+        node("span", {}, dateLabel(item.publishedAt || item.updatedAt)),
+        view === "drafts" && item.status
+          ? node("span", { class: "card-status" }, statusLabels[item.status] || item.status)
+          : null,
+      ),
+    ),
+  );
+  if (key) {
+    const image = node("img", { class: "cover", alt: "", loading: "lazy" });
     const assets = articleAssets(item.id);
     let observer;
     const load = () => {
@@ -72,8 +119,9 @@ function card(item, view, covers) {
       assets
         .resolveAsset(key)
         .then((src) => {
-          cover.src = src;
-          cover.hidden = false;
+          image.src = src;
+          coverBox.classList.add("has-cover");
+          coverBox.append(image);
         })
         .catch(() => {});
     };
@@ -91,30 +139,53 @@ function card(item, view, covers) {
       assets.dispose();
     });
   }
+  story.addEventListener("click", (event) => {
+    if (event.target.closest("a,button,input,select,textarea")) return;
+    if (window.getSelection()?.toString()) return;
+    navigate(url);
+  });
   return story;
 }
 async function plaza(ctx, studio = false) {
   const title = studio ? "创作工作台" : "知识广场";
-  const header = node("div", { class: "spread intro" }, node("h1", {}, title));
-  if (ctx.me?.canCreate)
-    header.append(
-      node(
-        "div",
-        { class: "actions" },
-        studio
-          ? btn("AI 格式规范", async () => {
-              const { downloadAiSpec } = await import("./authoring.js");
-              downloadAiSpec();
-            })
-          : null,
-        studio ? btn("导入 ChatGPT 分享", () => navigate(route("import"))) : null,
-        btn("新建文章", () => navigate(route("new")), "primary"),
-      ),
-    );
+  const eyebrow = studio ? "作者空间" : "班级知识库";
+  const lede = studio
+    ? "继续编辑本机草稿或云端草稿，也可以从 Markdown、KMD 或 AI 对话开始一篇新文章。"
+    : "阅读同学与老师发布的可交互讲解，按学科、专栏或标签快速找到需要的内容。";
+  const header = node(
+    "div",
+    { class: "page-head" },
+    node(
+      "div",
+      { class: "page-head-copy" },
+      node("p", { class: "eyebrow" }, icon(studio ? "pen" : "bookOpen"), eyebrow),
+      node("h1", {}, title),
+      node("p", { class: "lede" }, lede),
+    ),
+    ctx.me?.canCreate
+      ? node(
+          "div",
+          { class: "hero-actions" },
+          studio
+            ? btn(
+                "AI 格式规范",
+                async () => {
+                  const { downloadAiSpec } = await import("./authoring.js");
+                  downloadAiSpec();
+                },
+                "",
+                "file",
+              )
+            : null,
+          studio ? btn("导入 ChatGPT 分享", () => navigate(route("import")), "", "sparkles") : null,
+          btn("新建文章", () => navigate(route("new")), "primary", "plus"),
+        )
+      : null,
+  );
   const search = node("input", {
     class: "search",
     type: "search",
-    placeholder: "搜索标题、正文、作者或专栏",
+    placeholder: studio ? "搜索草稿标题、正文或标签" : "搜索标题、正文、作者或专栏",
     "aria-label": "搜索知识",
   });
   const category = select([["", "全部学科"]]),
@@ -123,33 +194,38 @@ async function plaza(ctx, studio = false) {
   category.setAttribute("aria-label", "学科");
   collection.setAttribute("aria-label", "专栏");
   const list = node("div", { class: "articles" }),
-    state = node("p", { role: "status", class: "muted" }),
-    tabs = node("div", { class: "bar filters" }),
-    local = node("div"),
-    pages = node("div", { class: "bar" });
-  main.replaceChildren(
-    header,
-    node(
-      "form",
-      {
-        class: "bar",
-        onsubmit: (e) => {
-          e.preventDefault();
-          start();
-        },
-      },
-      search,
-      category,
-      collection,
-      tag,
-      node("button", { class: "primary" }, "搜索"),
-    ),
-    tabs,
-    local,
-    state,
-    list,
-    pages,
+    state = node("p", { role: "status", class: "result-count" }),
+    tabs = node("div", { class: "tabs", role: "group", "aria-label": "内容排序与筛选" }),
+    local = node("div", { class: "recovery-zone" }),
+    pages = node("div", { class: "pager" });
+  const reset = btn(
+    "重置筛选",
+    () => {
+      search.value = "";
+      tag.value = "";
+      category.value = "";
+      collection.value = "";
+      start();
+    },
+    "quiet reset-filters",
+    "close",
   );
+  reset.hidden = true;
+  const filterForm = node(
+    "form",
+    {
+      class: "filter-bar",
+      role: "search",
+      onsubmit: (e) => {
+        e.preventDefault();
+        start();
+      },
+    },
+    node("div", { class: "search-wrap" }, icon("search"), search),
+    node("div", { class: "filter-selects" }, category, collection, node("div", { class: "tag-wrap" }, icon("tag"), tag)),
+    node("div", { class: "filter-actions" }, reset, node("button", { class: "primary", type: "submit" }, icon("search"), "搜索")),
+  );
+  main.replaceChildren(header, filterForm, tabs, local, state, list, pages);
   let offset = 0,
     seq = 0,
     view = studio ? "drafts" : "latest",
@@ -173,10 +249,14 @@ async function plaza(ctx, studio = false) {
     const b = btn(label, () => {
       view = v;
       start();
-    });
+    }, "tab");
     b.dataset.view = v;
+    b.setAttribute("aria-pressed", "false");
     tabs.append(b);
   }
+  if (views.length === 1) tabs.classList.add("single");
+  const activeFilters = () =>
+    Boolean(search.value.trim() || tag.value.trim() || category.value || collection.value);
   function start() {
     offset = 0;
     void load();
@@ -188,8 +268,10 @@ async function plaza(ctx, studio = false) {
     tabs
       .querySelectorAll("button")
       .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+    reset.hidden = !activeFilters();
     state.textContent = "正在读取…";
-    list.replaceChildren();
+    list.setAttribute("aria-busy", "true");
+    list.replaceChildren(...Array.from({ length: 6 }, (_, i) => skeletonStory(i)));
     pages.replaceChildren();
     try {
       const qs = new URLSearchParams({
@@ -203,40 +285,82 @@ async function plaza(ctx, studio = false) {
       });
       const data = await api("/articles?" + qs);
       if (!ctx.alive() || thisSeq !== seq) return;
+      list.removeAttribute("aria-busy");
       list.replaceChildren(...data.items.map((i) => card(i, view, covers)));
-      state.textContent = data.total ? "共 " + data.total + " 篇" : "";
-      if (!data.items.length)
+      state.textContent = data.total
+        ? studio
+          ? "共 " + data.total + " 份草稿"
+          : "共 " + data.total + " 篇文章"
+        : "";
+      state.classList.toggle("has-results", Boolean(data.total));
+      if (!data.items.length) {
+        list.replaceChildren();
         list.append(
           node(
-            "p",
-            { class: "empty" },
-            studio ? "还没有草稿。可以新建文章，或粘贴 AI 生成的 KMD。" : "此条件下还没有可阅读的文章。",
+            "div",
+            { class: "empty-state" },
+            node("span", { class: "state-icon", "aria-hidden": "true" }, icon(studio ? "pen" : "search")),
+            node("h2", {}, activeFilters() ? (studio ? "没有符合条件的草稿" : "没有找到相关文章") : studio ? "还没有草稿" : "这里还很安静"),
+            node(
+              "p",
+              {},
+              activeFilters()
+                ? "换个关键词或清除筛选条件再试一次。"
+                : studio
+                  ? "新建一篇文章，或把 AI 生成的 KMD / Markdown 粘贴进来。"
+                  : "等第一篇班级知识发布后，它会出现在这里。",
+            ),
+            node(
+              "div",
+              { class: "actions" },
+              activeFilters() ? btn("清除筛选", () => reset.click(), "", "close") : null,
+              !activeFilters() && ctx.me?.canCreate ? btn("开始写第一篇", () => navigate(route("new")), "primary", "plus") : null,
+            ),
           ),
         );
+      }
       if (offset > 0)
         pages.append(
-          btn("上一页", () => {
-            offset -= 24;
-            load();
-          }),
+          btn(
+            "上一页",
+            () => {
+              offset -= 24;
+              load();
+            },
+            "",
+            "arrowLeft",
+          ),
         );
       if (offset + 24 < data.total)
         pages.append(
-          btn("下一页", () => {
-            offset += 24;
-            load();
-          }),
+          btn(
+            "下一页",
+            () => {
+              offset += 24;
+              load();
+            },
+            "",
+            "arrowRight",
+          ),
         );
     } catch (e) {
       if (ctx.alive() && thisSeq === seq) {
+        list.removeAttribute("aria-busy");
         state.textContent = "";
         list.replaceChildren(errorPanel(e));
       }
     }
   }
-  for (const el of [category, collection]) el.onchange = start;
+  let filterDelay;
+  for (const el of [category, collection])
+    el.onchange = () => {
+      reset.hidden = !activeFilters();
+      clearTimeout(filterDelay);
+      filterDelay = setTimeout(start, 80);
+    };
   for (const el of [search, tag])
     el.oninput = () => {
+      reset.hidden = !activeFilters();
       clearTimeout(delay);
       delay = setTimeout(start, 260);
     };
@@ -252,12 +376,27 @@ async function plaza(ctx, studio = false) {
   }
   if (studio) {
     const records = await recoverAll();
-    if (ctx.alive() && records.length)
-      local.append(node("div", { class: "panel" }, node("h2", {}, "本机待恢复"), recoveryChoices(records)));
+    if (ctx.alive() && records.length) {
+      local.append(
+        node(
+          "section",
+          { class: "recovery-panel" },
+          node(
+            "div",
+            { class: "recovery-head" },
+            node("span", { class: "recovery-icon", "aria-hidden": "true" }, icon("save")),
+            node("div", {}, node("h2", {}, "本机待恢复"), node("p", {}, "这些草稿加密保存在本机，选择后可继续编辑。")),
+            node("span", { class: "count-pill" }, records.length + " 份"),
+          ),
+          node("div", { class: "recovery-list" }, recoveryChoices(records)),
+        ),
+      );
+    }
   }
   await load();
   return () => {
     clearTimeout(delay);
+    clearTimeout(filterDelay);
     seq++;
     covers.forEach((stop) => stop());
   };
@@ -286,8 +425,9 @@ async function openPage(to, replace = false) {
     share = u.searchParams.get("share") || "";
   const name = hash || (aid ? "read" : "square"),
     alive = () => generation === serial;
+  document.body.dataset.page = name;
   if (name !== "read") window.scrollTo(0, 0);
-  main.replaceChildren(node("p", { role: "status" }, "正在读取…"));
+  main.replaceChildren(node("p", { class: "loading-state", role: "status" }, "正在读取…"));
   try {
     await waitSession();
     let me = null,
@@ -308,14 +448,15 @@ async function openPage(to, replace = false) {
             me = { canCreate: true, isAdmin: false };
           } else {
             main.replaceChildren(
-              node("h1", {}, "本机草稿"),
+              node("p", { class: "eyebrow" }, icon("save"), "本机草稿"),
+              node("h1", {}, "暂时无法连接班级服务"),
               node(
                 "p",
-                {},
-                "暂时无法连接班级服务。可以继续编辑此身份加密保存的草稿，联网后再核验权限和修订。",
+                { class: "lede" },
+                "可以继续编辑此身份加密保存的草稿，联网后再核验权限和修订。",
               ),
-              node("div", { class: "stack" }, recoveryChoices(local)),
-              btn("重试连接", openPage),
+              node("div", { class: "recovery-list" }, recoveryChoices(local)),
+              btn("重试连接", openPage, "primary", "refresh"),
             );
             return;
           }
@@ -327,9 +468,20 @@ async function openPage(to, replace = false) {
     document.querySelector("#adminLink").hidden = !me?.isAdmin;
     for (const a of document.querySelectorAll("nav a")) {
       a.removeAttribute("aria-current");
-      if (a.hash === "#" + (["edit", "new", "import", "recover"].includes(name) ? "studio" : name))
-        a.setAttribute("aria-current", "page");
+      const target =
+        name === "read" ? "square" : ["edit", "new", "import", "recover"].includes(name) ? "studio" : name;
+      if (a.hash === "#" + target) a.setAttribute("aria-current", "page");
     }
+    const pageTitles = {
+      edit: "编辑文章",
+      new: "新建文章",
+      import: "导入文章",
+      recover: "恢复草稿",
+      studio: "创作工作台",
+      admin: "内容管理",
+      read: "阅读",
+    };
+    document.title = (pageTitles[name] || "知识广场") + " · 知识工坊";
     const ctx = { me, alive, navigate, aid, share, login, name, offline, slot: u.searchParams.get("slot") };
     let close;
     if (name === "read" && aid) {
@@ -384,6 +536,13 @@ window.addEventListener("pagehide", () => {
   main.replaceChildren();
 });
 window.addEventListener("online", () => window.dispatchEvent(new Event("knowledge-online")));
+const header = document.querySelector("header");
+function syncHeader() {
+  document.documentElement.style.setProperty("--header-h", header.offsetHeight + "px");
+}
+if ("ResizeObserver" in window) new ResizeObserver(syncHeader).observe(header);
+window.addEventListener("resize", syncHeader);
+syncHeader();
 void openPage();
 if (!nativeMode && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./service-worker.js", { scope: "./" }).catch(() => {});

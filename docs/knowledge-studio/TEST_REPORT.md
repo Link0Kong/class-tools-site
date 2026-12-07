@@ -62,4 +62,18 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 
 2026 年 12 月 7 日新增 AI 格式规范的下载与校验入口：静态规范由组件注册表生成，其中的完整文档、组件和 KMD 示例同时通过共享导入器与服务端 `validate_document` 校验；静态文件与生成结果不一致时测试失败。
 
+## 2026-12-07 界面、操作与页面适配复验
+
+本轮只调整网页端知识工坊的界面与交互，不改动 KMD 协议、知识 API、数据库或客户端导航。五个页面共用新的标题、卡片、面板、按钮、状态色和焦点样式：广场增加筛选栏、结果数、骨架屏与空状态；创作工作台增加草稿状态、标题信息条、文档大纲筛选、块级操作、可折叠属性栏、源码字数与移动端固定操作栏；阅读页增加吸顶操作条、阅读进度、字号控制、桌面目录栏与回到顶部；内容管理增加状态徽标和统一的筛选与行布局。页面标题、按钮名称、KMD 内容、公开分享和旧缓存路径均保持兼容。
+
+| 验收项目 | 实测结果 |
+| --- | --- |
+| 响应式溢出 | 以 320、390、768、1024、1440、1920 六档宽度，对广场、创作工作台、编辑器、阅读页和内容管理分别使用浅色与深色，共 60 组真实浏览器页面。每组检查根元素横向溢出、解析失败和控制台页面错误，结果均为 0；页头、吸顶工具栏、阅读目录、移动端操作栏和横向标签栏均可操作。 |
+| 桌面与平板 | 1440 与 1920 下编辑器使用大纲、正文、属性三栏，阅读页使用目录、正文、讨论三栏；1024 下属性栏收起为可展开的侧栏，768 下编辑器单列、阅读操作条换行。广场在 1920 下显示五列卡片。 |
+| 手机 | 390 与 320 下页头和导航换行，筛选、卡片和表单保持单列；编辑器工具栏可横向滑动，底部提供「返回列表」「保存」「发布文章」；长按区块显示上移、下移、副本和删除按钮；「更多操作」展开为收纳在工具栏内的面板，不被裁切。阅读公式可横向滚动，目录和讨论保持在正文下方。 |
+| 回归 | `knowledge_browser.py` 六篇导入、编辑、发布、阅读、导出与撤回全部通过；`knowledge_paste_browser.py` 两项通过；`knowledge_admin_browser.py` 八项通过；`knowledge_recovery_browser.py`、`knowledge_multitab_recovery.py`、`knowledge_revoked_session_browser.py`、`knowledge_outline_browser.py`、`knowledge_schedule_browser.py`、`knowledge_asset_exports.py`、`knowledge_chatgpt_browser.py`、`knowledge_host_entry.py`、`knowledge_accessibility_preview.py` 均通过。四档模拟视口仍分别量到 390、412、375、768 像素；1.35 倍字号、低性能降级、键盘跳至正文和弱网滑块操作保持可用。 |
+| 单元与渲染器 | `test_knowledge.py`、`test_knowledge_chatgpt.py`、`test_knowledge_ai_format.py` 共 25 项、17 个子测试通过；`knowledge_renderer_check.py` 的离线实验、三档组件和图表降级通过；`knowledge_ai_spec_check.mjs` 通过。`knowledge_node_check.py` 需要本机 PostgreSQL 的 `psycopg` 环境，本轮未安装，未记为通过。 |
+
+图片证据更新为[新广场](qa/plaza.png)和[新编辑器](qa/editor.png)；[手机深色函数实验](qa/function-dark-mobile.png)、[视口与网络回执](qa/viewport-network.json)、[文章流程](qa/web-journey.json)、[管理回执](qa/admin-ai-browser.json)、[粘贴回执](qa/paste-browser.json)、[定时发布回执](qa/scheduled-browser.json)与[导出回执](qa/asset-exports.json)随本轮复跑更新。本机原先没有 Playwright，验收时临时安装到工作区 `work/ks-ui-verify`（约 43 MB），使用本机 Edge 158.0.4370.61 运行，完成后删除。未执行生产部署、版本号变更、签名或客户端发包。
+
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。

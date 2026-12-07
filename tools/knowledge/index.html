@@ -11,22 +11,55 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'self'; form-action 'none'"
     />
+    <meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111614" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
     <title>知识工坊 · 班级工具站</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231f6448'/%3E%3Cpath d='M9 8.5A1.5 1.5 0 0 1 10.5 7H23v15.5H10.5A1.5 1.5 0 0 0 9 24V8.5Z' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="./studio.css" />
     <script type="module" src="./app.js"></script>
   </head>
   <body>
     <a class="skip" href="#main">跳至正文</a>
     <header>
-      <a class="brand" href="./" aria-label="知识工坊首页"
-        ><span aria-hidden="true">▤</span> 知识工坊</a
-      >
+      <a class="brand" href="./" aria-label="知识工坊首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false">
+            <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v14.5H6.5A2.5 2.5 0 0 0 4 20V5.5Z" />
+            <path d="M4 20a2.5 2.5 0 0 1 2.5-2.5H20" />
+          </svg>
+        </span>
+        <span class="brand-text">知识工坊</span>
+      </a>
       <nav aria-label="知识工坊">
-        <a href="#square">知识广场</a
-        ><a href="#studio" hidden id="studioLink">创作工作台</a
-        ><a href="#admin" hidden id="adminLink">内容管理</a>
+        <a href="#square">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+          </svg>
+          知识广场
+        </a>
+        <a href="#studio" hidden id="studioLink">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5Z" />
+          </svg>
+          创作工作台
+        </a>
+        <a href="#admin" hidden id="adminLink">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M13 4v4M7 10v4M15 16v4" />
+          </svg>
+          内容管理
+        </a>
       </nav>
-      <a class="back" href="/#tab=workbench">班级工作台 ↗</a>
+      <a class="back" href="/#tab=workbench">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M7 17 17 7M8 7h9v9" />
+        </svg>
+        班级工作台
+      </a>
     </header>
     <main id="main" tabindex="-1"><p role="status">正在打开知识工坊…</p></main>
     <div id="toast" role="status" aria-live="polite" hidden></div>

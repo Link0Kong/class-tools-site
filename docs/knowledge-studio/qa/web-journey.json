@@ -1,37 +1,37 @@
 {
-  "browser": "158.0.4370.45",
+  "browser": "158.0.4370.61",
   "desktop": "1440x960 light",
   "mobile": "390x844 dark / emulated viewport",
   "lessons": [
     {
       "file": "c-pointers.json",
       "blocks": 5,
-      "mobile_title_ms": 198
+      "mobile_title_ms": 191
     },
     {
       "file": "database.json",
       "blocks": 12,
-      "mobile_title_ms": 161
+      "mobile_title_ms": 141
     },
     {
       "file": "electric-work.json",
       "blocks": 5,
-      "mobile_title_ms": 154
+      "mobile_title_ms": 127
     },
     {
       "file": "network-request.json",
       "blocks": 6,
-      "mobile_title_ms": 155
+      "mobile_title_ms": 132
     },
     {
       "file": "quadratic.json",
       "blocks": 5,
-      "mobile_title_ms": 154
+      "mobile_title_ms": 140
     },
     {
       "file": "sorting.json",
       "blocks": 5,
-      "mobile_title_ms": 155
+      "mobile_title_ms": 152
     }
   ],
   "page_errors": [],

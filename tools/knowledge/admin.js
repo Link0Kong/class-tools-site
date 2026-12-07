@@ -9,6 +9,7 @@ import {
   route,
   id,
   formText,
+  icon,
 } from "./ui.js";
 import { api, articlePath } from "./session.js";
 import { registry } from "./core/index.js";
@@ -30,9 +31,23 @@ export async function admin(ctx) {
     ["compatibility", "组件协议"],
     ["audit", "操作审计"],
   ];
-  const menu = node("div", { class: "bar filters" }),
-    body = node("section", { class: "stack" });
-  main.replaceChildren(node("h1", {}, "内容管理"), menu, body);
+  const menu = node("div", { class: "tabs admin-tabs", role: "group", "aria-label": "管理分类" }),
+    body = node("section", { class: "admin-body stack" });
+  main.replaceChildren(
+    node(
+      "div",
+      { class: "page-head admin-head" },
+      node(
+        "div",
+        { class: "page-head-copy" },
+        node("p", { class: "eyebrow" }, icon("sliders"), "内容运营"),
+        node("h1", {}, "内容管理"),
+        node("p", { class: "lede" }, "审核、发布与整理班级知识内容，管理模板、成员权限和读者反馈。"),
+      ),
+    ),
+    menu,
+    body,
+  );
   let screen = "articles",
     view = "drafts",
     offset = 0,
@@ -44,8 +59,9 @@ export async function admin(ctx) {
     refresh();
   };
   for (const [k, label] of tabs) {
-    const b = btn(label, () => show(k));
+    const b = btn(label, () => show(k), "tab");
     b.dataset.screen = k;
+    b.setAttribute("aria-pressed", "false");
     menu.append(b);
   }
   async function refresh() {
@@ -63,21 +79,21 @@ export async function admin(ctx) {
     const page = (num, total) =>
       node(
         "div",
-        { class: "bar" },
+        { class: "pager" },
         offset > 0
           ? btn("上一页", () => {
               offset -= 30;
               refresh();
-            })
+            }, "", "arrowLeft")
           : null,
         (total != null ? offset + num < total : num === 30)
           ? btn("下一页", () => {
               offset += 30;
               refresh();
-            })
+            }, "", "arrowRight")
           : null,
       );
-    const row = (...v) => node("div", { class: "sectionline listrow" }, ...v);
+    const row = (...v) => node("div", { class: "sectionline listrow admin-row" }, ...v);
     try {
       if (screen === "articles") {
         const data = await api(
@@ -94,17 +110,22 @@ export async function admin(ctx) {
           return row(
             node(
               "div",
-              {},
-              node("b", {}, a.title),
+              { class: "row-main" },
+              node(
+                "div",
+                { class: "row-title" },
+                node("b", {}, a.title),
+                node("span", { class: "status-chip " + (a.status || "draft") }, statusLabels[a.status] || a.status),
+              ),
               node(
                 "p",
                 { class: "muted" },
-                [a.author, statusLabels[a.status] || a.status, "修订 " + a.revision].join(" · "),
+                [a.author, "修订 " + a.revision].filter(Boolean).join(" · "),
               ),
             ),
             node(
               "div",
-              { class: "bar" },
+              { class: "bar row-actions" },
               a.status === "archived"
                 ? btn("恢复草稿", () => op("restore", "恢复"))
                 : btn("打开编辑与审核", () =>
@@ -156,6 +177,7 @@ export async function admin(ctx) {
           search = formText(q, "按标题或正文搜索");
         mode.setAttribute("aria-label", "文章状态");
         search.setAttribute("aria-label", "检索管理文章");
+        search.className = "search";
         mode.onchange = () => {
           view = mode.value;
           offset = 0;
@@ -163,23 +185,33 @@ export async function admin(ctx) {
         };
         display(
           node(
-            "form",
-            {
-              class: "bar",
-              onsubmit: (e) => {
-                e.preventDefault();
-                q = search.value.trim();
-                offset = 0;
-                refresh();
+            "div",
+            { class: "admin-toolbar" },
+            node(
+              "form",
+              {
+                class: "filter-bar admin-filter",
+                onsubmit: (e) => {
+                  e.preventDefault();
+                  q = search.value.trim();
+                  offset = 0;
+                  refresh();
+                },
               },
-            },
-            mode,
-            search,
-            node("button", {}, "搜索"),
+              node("div", { class: "search-wrap" }, icon("search"), search),
+              mode,
+              node("button", { class: "primary", type: "submit" }, icon("search"), "搜索"),            ),
+            node("p", { class: "result-count" }, "共 " + data.total + " 篇文章"),
           ),
           list.length
             ? list
-            : node("p", { class: "empty" }, "没有符合条件的文章"),
+            : node(
+                "div",
+                { class: "empty-state" },
+                node("span", { class: "state-icon", "aria-hidden": "true" }, icon("search")),
+                node("h2", {}, "没有符合条件的文章"),
+                node("p", {}, "尝试切换状态或调整搜索关键词。"),
+              ),
           page(data.items.length, data.total),
         );
       } else if (["categories", "collections", "templates"].includes(screen)) {

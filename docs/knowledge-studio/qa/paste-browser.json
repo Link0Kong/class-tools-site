@@ -1,6 +1,6 @@
 {
-  "checkedAt": "2026-12-02T16:29:37.101142+00:00",
-  "browser": "158.0.4370.45",
+  "checkedAt": "2026-12-07T15:01:03.242955+00:00",
+  "browser": "158.0.4370.61",
   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
   "backend": "loopback Flask with temporary SQLite and separate synthetic class identities",
   "creatorViewport": "1360×844 light",

@@ -4,10 +4,13 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.ks-reader :where(h1, h2, h3) {
+  text-wrap: balance;
+}
 .ks-block {
   min-width: 0;
   margin: 1em 0;
-  scroll-margin-top: 4rem;
+  scroll-margin-top: 6rem;
 }
 .ks-block[data-width="reading"] {
   max-inline-size: 68ch;
@@ -67,6 +70,16 @@
 .ks-math {
   overflow: auto;
   max-width: 100%;
+  scrollbar-width: thin;
+}
+.ks-reader .katex-display {
+  margin: 0.35em 0;
+  padding-bottom: 0.15rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.ks-reader input[type="range"] {
+  accent-color: var(--accent, #4777a2);
 }
 .ks-block table {
   border-collapse: collapse;
