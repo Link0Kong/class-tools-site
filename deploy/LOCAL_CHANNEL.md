@@ -26,20 +26,20 @@ python deploy\local_channel.py --open          # 或 --port 8899
 
 ## 原理（为什么不用改配置）
 
-1. 由本脚本在内存里把 `tools/index.html` 的 CloudBase 基址
-   `https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/` 替换成同源 `/__cb/`；
+1. 由本脚本在内存里把 `tools/index.html` / `src/app.js` 的班级后端基址
+   `https://tool.furina.fun/v1/rdb/rest/` 替换成同源 `/__cb/`；
 2. 浏览器所有班级数据请求走 `http://127.0.0.1:8787/__cb/...`（同源，**没有任何 CORS**）；
-3. 本脚本在服务端把请求原样转发到 CloudBase，并带上 `Origin: https://tool.furina.fun`
-   （网关白名单内的来源）→ 云端按现有 RLS 正常鉴权；
+3. 本脚本在服务端把请求原样转发到 `https://tool.furina.fun`，并带上 `Origin: https://tool.furina.fun`
+   → 云端按现有 RLS 正常鉴权；
 4. OSS 上的 PPT 图片/视频仍由浏览器直连（`<img>/<video>` 不需要 CORS）。
 
-即：**不改线上页面、不改 CloudBase 网关配置、不需要恢复 DNS、不涉及证书**，只在本机多一个进程。
+即：**不改线上页面、不改班级后端配置、不需要恢复 DNS、不涉及证书**，只在本机多一个进程。
 
 ## 安全边界
 
 - 默认**只监听 `127.0.0.1`**，只有本机能访问；不要随意 `--host 0.0.0.0`（那会暴露给同一局域网）。
 - 不保存、不打印任何 token / 密钥；身份 token 仍是浏览器 `localStorage` 里的原有机制。
-- 不改 `tools/index.html` 原文件（只在响应时内存替换）；不写云端任何配置。
+- 不改 `tools/index.html` / `src/app.js` 原文件（只在响应时内存替换）；不写云端任何配置。
 - 页面仍是 `http://127.0.0.1`（浏览器把 localhost/127.0.0.1 视为安全上下文，全屏/剪贴板等能力正常）。
 
 ## 自检（改动本工具后跑）

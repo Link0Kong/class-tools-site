@@ -26,7 +26,7 @@ except Exception:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.dirname(os.path.dirname(HERE))
-REST = "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/"
+REST = "https://tool.furina.fun/v1/rdb/rest/"
 KEY = open(os.path.join(WEB, "deploy", "cloudbase", "publish_key.txt"), encoding="utf-8").read().strip()
 TEST_SID, TEST_NAME = "3260799999", "测试账号"
 RV_TMP = "9-QA-WATER-01"          # 临时测试房号（不在 PW_ROOMS，不会与真实宿舍冲突）

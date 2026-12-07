@@ -43,7 +43,7 @@ sys.path.insert(0, DRAWQA)
 import _cdp           # noqa: E402
 import draw_canon     # noqa: E402
 
-REST = "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/"
+REST = "https://tool.furina.fun/v1/rdb/rest/"
 KEY = open(os.path.join(WEB, "deploy", "cloudbase", "publish_key.txt"), encoding="utf-8").read().strip()
 TEST_SID, TEST_NAME = "3260799999", "测试账号"
 SHOTS = os.path.join(DRAWQA, "shots")
@@ -359,8 +359,8 @@ def main():
           cfg.get("存证编号") == rid and bool(cfg.get("存证时间")) and
           str(cfg.get("今日抽签") or "").startswith("第 ") and cfg.get("记录哈希") == rec.get("hash", "")[:16],
           str(cfg.get("今日抽签")))
-        T("L23 导出 QR = canonical 核验深链（127.0.0.1 回退 tool.furina.fun，预期行为）",
-          eo.get("qr") == "https://tool.furina.fun/#verify=" + rid, str(eo.get("qr")))
+        T("L23 导出 QR = canonical 核验深链 /l/draw/（127.0.0.1 回退 tool.furina.fun，预期行为）",
+          eo.get("qr") == "https://tool.furina.fun/l/draw/" + rid, str(eo.get("qr")))
         T("L24 导出 qrTitle/qrCap/qrNote 符合契约",
           eo.get("qrTitle") == "抽签存证核验" and
           eo.get("qrCap") == "扫码核验本次抽签记录（需登录班级身份）" and

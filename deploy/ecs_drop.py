@@ -38,6 +38,7 @@ WEB = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import ecs_site  # noqa: E402
+import service_limits  # noqa: E402  （cloud-17：unit 资源上限，见 deploy/service_limits.py）
 
 APP_LOCAL = os.path.join(HERE, "drop_app.py")
 PUBLISH_KEY_LOCAL = os.path.join(HERE, "cloudbase", "publish_key.txt")
@@ -45,12 +46,12 @@ SERVICE = "class-tools-drop"
 APP_DIR = "/opt/class-tools/drop"
 BASE_URL = "http://%s/drop" % ecs_site.ECS_IP
 HEALTH_URL = BASE_URL + "/__health"
-GATEWAY = ("https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com"
+GATEWAY = ("https://tool.furina.fun"
            "/v1/rdb/rest/")
 TEST_SID, TEST_NAME = "3260799999", "测试账号"
 CHUNK_SIZE = 8388608
 
-UNIT_TEXT = r"""[Unit]
+UNIT_TEXT_RAW = r"""[Unit]
 Description=Class tools file transfer relay (same-account cross-device; Caddy /drop)
 After=network-online.target
 Wants=network-online.target
@@ -61,7 +62,7 @@ User=www-data
 Group=www-data
 Environment=DROP_ROOT=/opt/class-tools/drop
 Environment=DROP_PORT=8093
-Environment=DROP_GATEWAY=https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/
+Environment=DROP_GATEWAY=https://tool.furina.fun/v1/rdb/rest/
 Environment=DROP_TTL_SEC=259200
 Environment=DROP_MAX_FILE_BYTES=0
 Environment=DROP_MAX_SESSION_BYTES=0
@@ -82,6 +83,14 @@ ReadWritePaths=/opt/class-tools/drop
 [Install]
 WantedBy=multi-user.target
 """
+
+
+def unit_text(limits=None):
+    """生成 systemd unit；cloud-17 注入 MemoryMax/CPUQuota/TimeoutStopSec 托管块。"""
+    return service_limits.inject_limits(UNIT_TEXT_RAW, "drop", **(limits or {}))
+
+
+UNIT_TEXT = unit_text()  # 兼容旧引用（默认值；env 覆盖时以 unit_text() 为准）
 
 APP_B64_CHUNK = 9000      # 单条云助手命令建议 <16KB（base64 后），app.py 分片追加
 
@@ -105,7 +114,7 @@ def _publish_key_b64():
     return base64.b64encode(key.encode("utf-8")).decode("ascii")
 
 
-def build_final_script():
+def build_final_script(limits=None):
     return r"""#!/bin/bash
 set -e
 APP_DIR="__APP_DIR__"
@@ -172,11 +181,11 @@ du -sh "$APP_DIR/sessions" "$APP_DIR/files" "$APP_DIR/uploads" 2>/dev/null || tr
 df -h / | tail -2
 echo "done: $(date -Is)"
 """.replace("__APP_DIR__", APP_DIR).replace("__SERVICE__", SERVICE) \
-   .replace("__UNIT_TEXT__", UNIT_TEXT)
+   .replace("__UNIT_TEXT__", unit_text(limits))
 
 
-def install_service():
-    """分片上传 app.py + publish_key，安装 unit 并重启。返回 0=成功。"""
+def install_service(limits=None):
+    """分片上传 app.py + publish_key，安装 unit 并重启。返回 0=成功（limits：cloud-17 覆盖）。"""
     app_b64 = _b64_file(APP_LOCAL)
     chunks = [app_b64[i:i + APP_B64_CHUNK]
               for i in range(0, len(app_b64), APP_B64_CHUNK)]
@@ -208,7 +217,7 @@ def install_service():
             return 1
     else:
         print("[publish_key] WARN 本地缺少 deploy/cloudbase/publish_key.txt，跳过")
-    st, rc, out = ecs_site.run_script(build_final_script(), label="drop-final",
+    st, rc, out = ecs_site.run_script(build_final_script(limits), label="drop-final",
                                       timeout=240, wait=360)
     print(out or "")
     print("[结果] status=%s exit=%s" % (st, rc))
@@ -763,12 +772,19 @@ def selftest():
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ECS 大屏临时互联服务部署（云助手）")
     ap.add_argument("cmd", choices=["deploy", "probe", "verify", "selftest", "diag"])
+    service_limits.add_unit_limit_args(ap)  # cloud-17：可选 --memory-max/--cpu-quota/...
     ns = ap.parse_args(argv)
     if ns.cmd == "deploy":
         from release_gate import deny
         deny("ecs_drop")
     if ns.cmd == "deploy":
-        rc = install_service()
+        limits = service_limits.overrides_from_args(ns)
+        resolved = service_limits.resolve_limits("drop", **limits)
+        print("[deploy] systemd 资源上限：MemoryMax=%s CPUQuota=%s TimeoutStopSec=%ds%s"
+              % (resolved["memory_max"], resolved["cpu_quota"],
+                 resolved["timeout_stop_sec"],
+                 "" if resolved["tasks_max"] is None else " TasksMax=%s" % resolved["tasks_max"]))
+        rc = install_service(limits=limits)
         if rc != 0:
             return rc
         print("\n[deploy] 服务已安装并本机健康检查通过；"

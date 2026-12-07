@@ -36,7 +36,7 @@ WEB = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(HERE, "_qa_v2"))
 import _cdp  # noqa: E402
 
-REST = "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/"
+REST = "https://tool.furina.fun/v1/rdb/rest/"
 KEY = open(os.path.join(WEB, "deploy", "cloudbase", "publish_key.txt"), encoding="utf-8").read().strip()
 TEST_SID, TEST_NAME = "3260799999", "测试账号"
 RV = "4-23B---423"          # 23B（1–6 自选，本次用 5 人）

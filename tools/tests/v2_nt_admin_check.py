@@ -142,7 +142,7 @@ window.fetch=function(url,opt){
   var method=String(opt.method||"GET").toUpperCase();
   var rest="";
   try{rest=s.split("/v1/rdb/rest/")[1]||"";}catch(e){rest="";}
-  if(s.indexOf("tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/")>=0){
+  if(s.indexOf("tool.furina.fun/v1/rdb/rest/")>=0){
     var path=rest.split("?")[0],qs=rest.indexOf("?")>=0?rest.slice(rest.indexOf("?")+1):"";
     if(path==="site_config"){
       var id=qid(qs);

@@ -476,7 +476,7 @@ class TestChunkAssembly(unittest.TestCase):
 
 class TestTokenRefresh(unittest.TestCase):
     def test_scheduled_cloud_base_default_and_override(self):
-        default = "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/"
+        default = "https://tool.furina.fun/v1/rdb/rest/"
         for setting, expected in (("", default), ("  ", default),
                                   (" https://example.test/rest/// ", "https://example.test/rest/")):
             with self.subTest(setting=setting), mock.patch.dict(os.environ, {"CLASS_CB_BASE": setting}):

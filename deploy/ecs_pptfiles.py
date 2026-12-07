@@ -2,7 +2,8 @@
 """部署「PPT 文件缓存服务」到阿里云 ECS（云助手通道，无需 SSH）。
 
 - 代码：`deploy/pptfiles_app.py` → `/opt/class-tools/pptfiles/app.py`
-- 缓存：`/opt/class-tools/pptfiles/ppt/...`（www-data 可写，上限 5GiB 自动清最旧）
+- 缓存：`/opt/class-tools/pptfiles/ppt/...`（www-data 可写，默认上限 5GiB 按 mtime 自动清最旧；
+  2026-11-30 perf-audit cloud-27：上限可配 `deploy --max-gb N`，40GB 系统盘上推荐 2–3GiB）
 - 服务：systemd `class-tools-pptfiles.service`，127.0.0.1:8092，Python 标准库
 - 路由：由 `deploy/ecs_site.py` 的 Caddy 配置提供 `/pptfiles/*` 反代（strip_prefix）
 
@@ -11,6 +12,7 @@
 
 用法（web 目录，系统 python，需要 aliyunsdkcore）：
   python deploy\\ecs_pptfiles.py deploy     # 安装/更新服务 + 重启 + 本机健康检查
+  python deploy\\ecs_pptfiles.py deploy --max-gb 3   # 调整缓存上限（默认 5GiB）
   python deploy\\ecs_pptfiles.py probe      # 只读：服务状态/缓存大小/磁盘/日志
   python deploy\\ecs_pptfiles.py force-selftest  # 强制刷新自测（同 key 换内容）\n  python deploy\\ecs_pptfiles.py verify --path ppt/a/<deck>/<build>/compat.pptx
                                             # 公网 HEAD/GET/Range + 预热 + 下载测速
@@ -27,13 +29,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import ecs_site  # noqa: E402
+import service_limits  # noqa: E402  （cloud-17：unit 资源上限，见 deploy/service_limits.py）
 
 APP_LOCAL = os.path.join(HERE, "pptfiles_app.py")
 SERVICE = "class-tools-pptfiles"
 APP_DIR = "/opt/class-tools/pptfiles"
 HEALTH_URL = "http://%s/pptfiles/__health" % ecs_site.ECS_IP
+DEFAULT_PPTFILES_MAX_GB = 5.0  # 与 pptfiles_app.py 默认 5GiB 一致（cloud-27 可配）
+GIB = 1073741824
 
-UNIT_TEXT = r"""[Unit]
+
+def unit_text(max_bytes, limits=None):
+    """生成 systemd unit（缓存上限写入 Environment=PPTFILES_MAX_BYTES）。
+
+    cloud-17：再注入 service_limits 的 MemoryMax/CPUQuota/TimeoutStopSec 托管块；
+    limits 为 None/{} 时用默认值（env CLASS_LIMIT_* 可覆盖）。
+    """
+    text = r"""[Unit]
 Description=Class tools PPT files cache (OSS -> local disk, Caddy /pptfiles)
 After=network-online.target
 Wants=network-online.target
@@ -44,7 +56,7 @@ User=www-data
 Group=www-data
 Environment=PPTFILES_ROOT=/opt/class-tools/pptfiles
 Environment=PPTFILES_PORT=8092
-Environment=PPTFILES_MAX_BYTES=5368709120
+Environment=PPTFILES_MAX_BYTES=__MAX_BYTES__
 Environment=PPTFILES_TIMEOUT=30
 ExecStart=/usr/bin/python3 /opt/class-tools/pptfiles/app.py
 Restart=always
@@ -57,7 +69,11 @@ PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
-"""
+""".replace("__MAX_BYTES__", str(int(max_bytes)))
+    return service_limits.inject_limits(text, "pptfiles", **(limits or {}))
+
+
+UNIT_TEXT = unit_text(int(DEFAULT_PPTFILES_MAX_GB * GIB))  # 兼容旧引用（== 5GiB 默认值）
 
 
 def _b64_file(path):
@@ -67,7 +83,7 @@ def _b64_file(path):
 
 APP_B64_CHUNK = 9000  # 单条云助手命令建议 <16KB（base64 后），app.py 分片追加
 
-FINAL_SCRIPT = r"""#!/bin/bash
+FINAL_SCRIPT_TEMPLATE = r"""#!/bin/bash
 set -e
 APP_DIR="__APP_DIR__"
 SERVICE="__SERVICE__"
@@ -109,12 +125,21 @@ cat /tmp/pptfiles_health.json; echo ""
 echo "--- cache ---"; du -sh "$APP_DIR/ppt" 2>/dev/null || true
 df -h / | tail -2
 echo "done: $(date -Is)"
-""".replace("__APP_DIR__", APP_DIR).replace("__SERVICE__", SERVICE) \
-   .replace("__UNIT_TEXT__", UNIT_TEXT)
+"""
 
 
-def install_service():
-    """分片上传 app.py（>16KB），再安装 systemd unit / 缓存目录 / 健康检查。返回 0=成功。"""
+def build_final_script(max_bytes, limits=None):
+    return FINAL_SCRIPT_TEMPLATE.replace("__APP_DIR__", APP_DIR) \
+        .replace("__SERVICE__", SERVICE).replace("__UNIT_TEXT__", unit_text(max_bytes, limits))
+
+
+def install_service(max_bytes=None, limits=None):
+    """分片上传 app.py（>16KB），再安装 systemd unit / 缓存目录 / 健康检查。返回 0=成功。
+
+    max_bytes：PPT 缓存上限（cloud-27）；None 时用默认 5GiB，部署时可通过 `--max-gb` 覆盖。
+    limits：systemd 资源上限覆盖（cloud-17）；None 时用默认值/环境变量。
+    """
+    max_bytes = int(DEFAULT_PPTFILES_MAX_GB * GIB) if max_bytes is None else int(max_bytes)
     app_b64 = _b64_file(APP_LOCAL)
     chunks = [app_b64[i:i + APP_B64_CHUNK]
               for i in range(0, len(app_b64), APP_B64_CHUNK)]
@@ -134,7 +159,8 @@ def install_service():
               % (idx, len(chunks), st, rc, (out or "").strip()[:120]))
         if st != "Success":
             return 1
-    st, rc, out = ecs_site.run_script(FINAL_SCRIPT, label="pptfiles-final",
+    st, rc, out = ecs_site.run_script(build_final_script(max_bytes, limits),
+                                      label="pptfiles-final",
                                       timeout=240, wait=360)
     print(out or "")
     print("[结果] status=%s exit=%s" % (st, rc))
@@ -357,12 +383,26 @@ def main(argv=None):
     ap.add_argument("--path", default="ppt/a/dmwalrdlgevz90l/c0e5834805/compat.pptx",
                     help="verify 用的缓存路径（相对 /pptfiles，仅 ppt/ 前缀）")
     ap.add_argument("--timeout", type=int, default=25, help="下载测速采样秒数")
+    ap.add_argument("--max-gb", type=float, default=DEFAULT_PPTFILES_MAX_GB,
+                    help="PPT 缓存上限 GiB（cloud-27；默认 %.0f；40GB 盘推荐 2–3）"
+                         % DEFAULT_PPTFILES_MAX_GB)
+    service_limits.add_unit_limit_args(ap)  # cloud-17：可选 --memory-max/--cpu-quota/...
     ns = ap.parse_args(argv)
     if ns.cmd == "deploy":
         from release_gate import deny
         deny("ecs_pptfiles")
     if ns.cmd == "deploy":
-        return install_service()
+        if ns.max_gb <= 0:
+            ap.error("--max-gb 必须大于 0")
+        limits = service_limits.overrides_from_args(ns)
+        resolved = service_limits.resolve_limits("pptfiles", **limits)
+        print("[deploy] PPT 缓存上限：%s GiB（%d B）"
+              % (ns.max_gb, int(ns.max_gb * GIB)))
+        print("[deploy] systemd 资源上限：MemoryMax=%s CPUQuota=%s TimeoutStopSec=%ds%s"
+              % (resolved["memory_max"], resolved["cpu_quota"],
+                 resolved["timeout_stop_sec"],
+                 "" if resolved["tasks_max"] is None else " TasksMax=%s" % resolved["tasks_max"]))
+        return install_service(max_bytes=int(ns.max_gb * GIB), limits=limits)
     if ns.cmd == "probe":
         return probe()
     if ns.cmd == "force-selftest":

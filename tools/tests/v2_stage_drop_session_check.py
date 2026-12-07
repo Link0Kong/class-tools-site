@@ -91,7 +91,7 @@ window.fetch=function(u,o){
   var s=String((u&&u.url!==undefined)?u.url:u);
   o=o||{};var method=String(o.method||"GET").toUpperCase();
   var body={};try{body=o.body?JSON.parse(o.body):{};}catch(e){}
-  if(s.indexOf("/drop")>=0&&s.indexOf("tcloudbasegateway")<0){
+  if(s.indexOf("/drop")>=0&&s.indexOf("v1/rdb/rest")<0){
     var path=s.replace(/^.*\/drop/,"").split("#")[0];
     SRV.calls.push({t:Date.now(),m:method,path:path,body:body});
     if(path.indexOf("/open")===0){
@@ -119,7 +119,7 @@ window.fetch=function(u,o){
     if(path.indexOf("/upload/")===0)return ok({ok:true,uploadId:"u1",chunkSize:8388608,file:{id:"f1",name:"x.bin",size:1,mime:"application/octet-stream",downloadUrl:"#dl"}});
     return ok({ok:true});
   }
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("rpc/class_members")>=0)return ok(DATA.members);
     if(s.indexOf("rpc/class_league")>=0)return ok(LEAGUE);
     if(s.indexOf("rpc/poll_list")>=0)return ok({ok:true,now:Date.now(),polls:[POLL]});

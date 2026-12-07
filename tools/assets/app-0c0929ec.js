@@ -279,12 +279,13 @@ var DEFAULT_COURSE=[
 {"name":"体育1","teacher":"甘子怡讲师（高校）","room":"体育场篮球区(篮球场1-3)","day":5,"start":6,"end":7,"weeks":"9","parity":"all"}
 ];
 
-/* ---------------- 云端同步 · CloudBase PostgREST（契约见 CLOUDBASE.md） ---------------- */
-var CB="https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/";
+/* ---------------- 云端同步 · 班级后端 PostgREST（契约见 CLOUDBASE.md） ---------------- */
+var CB="https://tool.furina.fun/v1/rdb/rest/";
 var CBK="eyJhbGciOiJSUzI1NiIsImtpZCI6IjkwMTNkMzBkLWY3NTEtNGE4Yi05OGNlLTlmNTFiMzk3ZDdjNyJ9.eyJpc3MiOiJodHRwczovL3Rvb2wtZDRnb3N1ZG9rNDZlMGUwODEuYXAtc2hhbmdoYWkudGNiLWFwaS50ZW5jZW50Y2xvdWRhcGkuY29tIiwic3ViIjoiYW5vbiIsImF1ZCI6InRvb2wtZDRnb3N1ZG9rNDZlMGUwODEiLCJleHAiOjQwOTUyNzY4ODAsImlhdCI6MTc5MTU5MzY4MCwibm9uY2UiOiItdGJncVVhcVNZS25jNUx0VmZ2QWZRIiwiYXRfaGFzaCI6Ii10YmdxVWFxU1lLbmM1THRWZnZBZlEiLCJuYW1lIjoiQW5vbnltb3VzIiwic2NvcGUiOiJhbm9ueW1vdXMiLCJwcm9qZWN0X2lkIjoidG9vbC1kNGdvc3Vkb2s0NmUwZTA4MSIsIm1ldGEiOnsicGxhdGZvcm0iOiJQdWJsaXNoYWJsZUtleSJ9LCJyb2xlIjoiYW5vbiIsImlzX2Fub255bW91cyI6dHJ1ZSwiYXBwX21ldGFkYXRhIjp7InByb3ZpZGVyIjoiYW5vbnltb3VzIiwicHJvdmlkZXJzIjpbImFub255bW91cyJdfSwidXNlcl9tZXRhZGF0YSI6eyJuYW1lIjoiQW5vbnltb3VzIn0sInVzZXJfdHlwZSI6IiIsImNsaWVudF90eXBlIjoiY2xpZW50X3VzZXIiLCJpc19zeXN0ZW1fYWRtaW4iOmZhbHNlfQ.Iyf827jPzSxTtY6l9tjeRSWG0DVkU8a-sqOcg43b0sP-4CuykUQ_2DpIm3vQSd6t9gDjQRsODpuQzZt4X2iabRr7eahQnB5UFjNuHWBJYtg9O1IZSdx1qfiyQ9NHLHLMOGQKw95E5qhqEs-tQXu-FbASsAl4Y-O_ssL3_OrwFP6qUWfLRb53D0X5gqkumEaKvf-hHhSlyFCzOImKdTKnoI-Qr_N-xa3_WE1AWjGXC_5lo8BhsxZFrGXrkp90eB1kT4303lPA_bzuzP1RXHdrNRmJRbobZmOUUa3k8SoqoeSrizQxCSaL-1oyhZZBFn_zBMpN7wGw0H2uC8I-NTE5Vg";
-/* 迁移第 3 步：站点在 tool.furina.fun（或 ECS IP 调试入口）时走同源反代 /v1/rdb/rest/*，
-   消除 CORS 与跨云一跳；其它来源（OSS 默认域名/本地文件）继续用 CloudBase 网关。
-   注意：var CB 字面量必须保留（本机脚本用它解析网关地址），这里只做运行时覆盖。 */
+/* 2026-11-30 起 CloudBase 回滚档已移除：默认即正式域名。站点在 tool.furina.fun（或 ECS IP
+   调试入口）时覆盖为同源 /v1/rdb/rest/*，消除 CORS；本地文件/OSS 也不再回退 CloudBase。
+   CBK 是历史上 CloudBase 签发的公开匿名 token，自建 Caddy 会剥掉 Authorization；保留仅为兼容
+   仍解析 var CBK 的本机脚本，不构成 CloudBase 运行依赖。 */
 (function(){try{var h=String(location.hostname||"");
   if(/^(?:[a-z0-9-]+\.)*tool\.furina\.fun$/i.test(h)||h==="121.196.47.2"){CB=location.origin+"/v1/rdb/rest/";}
 }catch(e){}})();
@@ -2647,7 +2648,13 @@ var DEVEDIT=false;
 function cbById(t,id,extra){return fetch(CB+t+"?select=*&id=eq."+encodeURIComponent(id),{headers:cbH(false,extra),cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http"+r.status);return r.json();}).then(function(a){return a[0]||null;});}
 function identityGet(){try{var x=nativeTool?nativeIdentity:JSON.parse(localStorage.getItem("zq_class_identity")||"null");return (x&&x.token&&x.sid)?x:null;}catch(e){return null;}}
 function identityStore(x){if(nativeTool){nativeIdentity=x;return;}try{localStorage.setItem("zq_class_identity",JSON.stringify(x));}catch(e){}}
-function identityClear(){if(nativeTool){nativeIdentity=null;return;}try{localStorage.removeItem("zq_class_identity");}catch(e){}}
+function identityClear(){if(nativeTool){nativeIdentity=null;return;}try{
+  var previous=identityGet();
+  if(previous)Object.keys(localStorage).forEach(function(key){
+    if(["recovery","recent","session"].some(function(kind){return key.indexOf("ct.knowledge."+kind+"."+previous.sid+".")===0;}))localStorage.removeItem(key);
+  });
+  localStorage.removeItem("zq_class_identity");
+}catch(e){}}
 function sessionGet(){var i=identityGet();return i?{acc:i.sid,identity:i}:null;}
 function authHdr(){var i=identityGet();return (i&&i.token)?{"X-Device-Id":i.token}:{};}
 
@@ -3499,6 +3506,7 @@ var TOOLS=[
  {k:"settings",n:"设置",d:"外观、备份与协议"},
  {k:"workbench",n:"工作台",d:"今日课程、个人任务和最新通知"},
  {k:"map",n:"地图",d:"校园 2.5D 地图与道路导航"},
+ {k:"knowledge",n:"知识工坊",d:"阅读、创作与分享可交互的知识讲解",url:"/knowledge/"},
  {k:"jw",n:"教务",d:"成绩、选课与考试",url:"http://210.34.74.77/sso.jsp"},
  {k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位；官方入口卡"}];
 
@@ -4335,7 +4343,7 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
   writeCache:function(sel,row){try{localStorage.setItem(POWER.key(),JSON.stringify({sel:sel,row:row||null,ts:Date.now()}));}catch(e){}},
   norm:function(r){
     if(!r)return null;
-    var q=Number(r.quantity),ok=isFinite(q);
+    var q=Number(r.quantity),ok=r.quantity!=null && String(r.quantity).trim()!=="" && isFinite(q);
     return {id:String(r.id||""),label:String(r.label||""),building:String(r.building||""),room:String(r.room||""),
       q:ok?q:null,unit:String(r.unit||"度"),low:!!r.low||(ok&&q<PW_LOW),upd:String(r.updated_at||"")};
   },
@@ -4352,7 +4360,8 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
       return base+ms30*60*1000-8*3600*1000;
     }
     (list||[]).forEach(function(r){
-      var q=Number(r&&r.quantity),t=Date.parse(r&&r.ts);
+      if(!r||r.quantity==null||String(r.quantity).trim()==="")return;
+      var q=Number(r.quantity),t=Date.parse(r.ts);
       if(!isFinite(q)||!isFinite(t))return;
       var slot=slotOf(t),dist=Math.abs(t-slot),old=slotMap[slot];
       /* 同一半小时多个来源：保留离刻度最近的真实采样（例如 12:00 优先于 12:01）。
@@ -5032,14 +5041,7 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
     }
     var pts=sel?POWER.ptsFor(rng):null;
     var d=pts?POWER.deriveRange(pts):null;
-    if(chip){
-      chip.hidden=!(d&&d.recharge);
-      if(d&&d.recharge){
-        chip.textContent="期间有充值";
-        chip.setAttribute("title","充值跳变已从趋势中扣除，曲线按实际用电趋势显示");
-      }else{chip.removeAttribute("title");}
-    }
-    if(title)title.textContent=meta.title+((d&&d.recharge)?" · 已折算充值":"");
+    if(chip)chip.hidden=true;
     var dedEl=$("#pwDeduct");
     if(dedEl){
       var dn=(d&&d.deductN)||0;
@@ -5069,22 +5071,28 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
     if(canvas)canvas.style.width=W+"px";
     if(scroll)scroll.style.overflowX="hidden";
     var H=Math.max(90,box.clientHeight||120),padX=8,padY=10;
-    /* v2026-11-12：大额充值会让剩余电量整体抬高、把日常下降压成平线。
-       若区间内出现充值跳变，绘图值改为「扣除充值累计后的折算剩余」（保持连续下降），
-       真实剩余仍在图例/详情中显示；同时标出充值位置。 */
-    var vals=[],cumRech=0,rechIdx=[],i;
-    for(i=0;i<n;i++){
+    /* 从最新实测余额向前折算。每次充值只抬高之前的绘图值，原始余额留给游标。 */
+    var vals=new Array(n),cumRech=0,rechIdx=[],i;
+    for(i=n-1;i>=0;i--){
+      vals[i]=Number(pts[i].q)+cumRech;
       if(i>0){
         var dq=Number(pts[i].q)-Number(pts[i-1].q);
-        if(dq>0.5){cumRech+=dq;rechIdx.push(i);}      /* 充值/修正：加回累计，折算值连续 */
+        if(dq>0.5){cumRech+=dq;rechIdx.push(i);}
       }
-      vals.push(Number(pts[i].q)-cumRech);
+    }
+    if(cumRech>0){
+      if(title)title.textContent=meta.title+" · 已折算充值";
+      if(chip){
+        chip.hidden=false;chip.textContent="期间有充值";
+        chip.setAttribute("title","历史刻度已折算至最新余额，点击采样点可查看当时余额");
+      }
     }
     var lo=vals[0],hi=vals[0];
     for(i=1;i<n;i++){if(vals[i]<lo)lo=vals[i];if(vals[i]>hi)hi=vals[i];}
     /* 全房通用平态（§3）：数值几乎不变时线段垂直居中，避免贴边 */
     var flat=(hi-lo)<PW_CH;
-    if(hi-lo<0.05)hi=lo+0.05;
+    if(flat){lo=vals[n-1]-0.05;hi=vals[n-1]+0.05;}
+    else if(hi-lo<0.05)hi=lo+0.05;
     var coords=[],t0=(pts[0].slot!=null?pts[0].slot:pts[0].t),
         t1=(pts[n-1].slot!=null?pts[n-1].slot:pts[n-1].t),span=Math.max(1,t1-t0);
     for(i=0;i<n;i++){
@@ -5120,21 +5128,23 @@ var POWER={sel:"",selAt:0,row:null,range:"24h",low:30,hcache:{},loading:false,hi
     }
     box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="'+meta.title+'">'+
       '<path class="pw-trend-area" d="'+area+'"/>'+
-      '<line class="pw-trend-grid" x1="0" y1="'+(H*0.32).toFixed(1)+'" x2="'+W+'" y2="'+(H*0.32).toFixed(1)+'"/>'+
-      '<line class="pw-trend-grid" x1="0" y1="'+(H*0.72).toFixed(1)+'" x2="'+W+'" y2="'+(H*0.72).toFixed(1)+'"/>'+
+      (flat?[H/2]:[padY,H/2,H-padY]).map(function(y){
+        return '<line class="pw-trend-grid" x1="0" y1="'+y+'" x2="'+W+'" y2="'+y+'"/>';
+      }).join("")+
       rlines+
       '<path class="pw-trend-line" d="'+line+'" vector-effect="non-scaling-stroke"/>'+
       '</svg>'+dots+
       '<span class="pw-tdot" style="left:'+(last[0]/W*100).toFixed(3)+'%;top:'+(last[1]/H*100).toFixed(3)+'%"></span>';
     var mid=(hi+lo)/2;
+    var precision=hi-lo<0.2?2:1;
     if(yax){
-      yax.setAttribute("title",cumRech>0?"已扣除充值跳变的折算剩余（度）":"剩余电量（度）");
+      yax.setAttribute("title",cumRech>0?"按最新采样余额折算的剩余电量（度）":"剩余电量（度）");
       /* 平线：只标中心值一个刻度，避免三个相同数字看起来像渲染异常 */
       yax.innerHTML=flat
-        ?('<span class="pw-ylab" style="top:50%">'+mid.toFixed(1)+'</span>')
-        :('<span class="pw-ylab" style="top:'+(padY/H*100).toFixed(1)+'%">'+hi.toFixed(1)+'</span>'+
-          '<span class="pw-ylab" style="top:50%">'+mid.toFixed(1)+'</span>'+
-          '<span class="pw-ylab" style="top:'+((H-padY)/H*100).toFixed(1)+'%">'+lo.toFixed(1)+'</span>');
+        ?('<span class="pw-ylab" style="top:50%">'+mid.toFixed(precision)+'</span>')
+        :('<span class="pw-ylab" style="top:'+(padY/H*100).toFixed(1)+'%">'+hi.toFixed(precision)+'</span>'+
+          '<span class="pw-ylab" style="top:50%">'+mid.toFixed(precision)+'</span>'+
+          '<span class="pw-ylab" style="top:'+((H-padY)/H*100).toFixed(1)+'%">'+lo.toFixed(precision)+'</span>');
     }
     POWER._chart={pts:pts,coords:coords,W:W,H:H,rng:rng};
     POWER.xRender();
@@ -11022,6 +11032,7 @@ function enterClass(r){
   if(r.sid!==AUTH.sid){CM_LEAGUE=null;CM_LEAGUE_ERR="";CM_LEAGUE_P=null;CM_EDIT=false;rosterChoiceVersion++;resetRosterSearch("cmSearch");}
   AUTH.acc=r.sid; AUTH.sid=r.sid; AUTH.name=r.name||""; AUTH.role=r.role||""; AUTH.badge=r.badge||""; AUTH.is_admin=!!r.is_admin; AUTH.token=r.token; AUTH.ready=true;
   identityStore({token:r.token,sid:r.sid,name:r.name,role:r.role||"",badge:r.badge||"",is_admin:!!r.is_admin,ts:Date.now()});
+  if(!nativeTool && location.hash==="#tab=knowledge"){openKnowledgeStudio();return;}
   if(!nativeTool)try{localStorage.setItem("zq_last_identity",JSON.stringify({sid:r.sid,name:r.name}));}catch(e){}
   document.body.classList.remove("id-locked");
   var g=$("#idgate"); if(g)g.style.display="none";
@@ -19281,6 +19292,19 @@ var UG=(function(){
    回退：链接型工具没有页面，不写 CURTAB / history / POS；恢复路径（POS / popstate / renderTabs）
         也不会落到链接型工具，避免无手势自动打开外站。 */
 var JW_URL="http://210.34.74.77/sso.jsp";
+function openKnowledgeStudio(){
+  if(!AUTH.ready)return;
+  var path="/knowledge/";
+  try{
+    var pending=sessionStorage.getItem("knowledge.return");
+    sessionStorage.removeItem("knowledge.return");
+    var target=new URL(pending||path,location.origin);
+    if(target.origin===location.origin&&target.pathname===path)path=target.pathname+target.search+target.hash;
+  }catch(e){}
+  if(location.protocol==="file:"){location.assign("https://tool.furina.fun"+path);return;}
+  if(location.hash==="#tab=knowledge")history.replaceState(null,"",location.pathname+location.search+"#tab=workbench");
+  location.assign(path);
+}
 /* 链接型工具判定：目前只有 jw；今后任何带 url 的 TOOLS 条目都按同一规则处理 */
 function isLinkTool(k){
   if(k==null||k==="")return false;
@@ -19318,6 +19342,7 @@ function firstPageTab(home){
 (function(){
   var _gotoTab=gotoTab;
   gotoTab=function(k,noScroll){
+    if(k==="knowledge"){openKnowledgeStudio();return;}
     if(isLinkTool(k)){try{openJwDirect();}catch(e){}return;}
     /* 大屏是覆盖层而不是 #s- 页面：卡片/工具栏入口统一在这里打开，不切 CURTAB/history */
     if(k==="stage"){try{if(window.__openStage)window.__openStage();}catch(e){}return;}

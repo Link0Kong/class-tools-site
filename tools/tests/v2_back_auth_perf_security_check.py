@@ -158,7 +158,7 @@ def build_variants():
   var _f=window.fetch;
   window.fetch=function(u,o){
     var s=String((u&&u.url!==undefined)?u.url:u),m=String((o&&o.method)||"GET").toUpperCase();
-    if(s.indexOf("tcloudbasegateway")<0){
+    if(s.indexOf("v1/rdb/rest")<0){
       if(s.indexOf("tt.json")>=0)return resp({c:[],t:"",meta:{}});
       return _f.apply(this,arguments);
     }

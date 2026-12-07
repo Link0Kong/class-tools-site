@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 
 import ecs_site
+import service_limits  # cloud-17：unit 资源上限（deploy/service_limits.py）
 
 
 APP = Path(__file__).with_name("task_ai_app.py")
@@ -48,6 +49,7 @@ LoadCredential=cloudbase-publish-key:/opt/class-tools/drop/publish_key
 ExecStart=/usr/bin/python3 -B /opt/class-tools/task-ai/app.py
 Restart=on-failure
 RestartSec=3
+__SERVICE_LIMITS__
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
@@ -147,10 +149,11 @@ PY
 """
 
 
-def install_script():
+def install_script(limits=None):
     app = APP.read_bytes()
     packed = base64.b64encode(gzip.compress(app, mtime=0)).decode("ascii")
-    return INSTALL.replace("__APP_B64__", packed).replace("__APP_SHA__", hashlib.sha256(app).hexdigest())
+    return INSTALL.replace("__APP_B64__", packed).replace("__APP_SHA__", hashlib.sha256(app).hexdigest()) \
+        .replace("__SERVICE_LIMITS__", service_limits.render_block("task-ai", **(limits or {})))
 
 
 def route_script():
@@ -161,11 +164,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["deploy", "route", "probe"])
     parser.add_argument("--dry-run", action="store_true")
+    service_limits.add_unit_limit_args(parser)  # cloud-17：可选 --memory-max/--cpu-quota/...
     args = parser.parse_args()
     if args.action in ("deploy", "route") and not args.dry_run:
         from release_gate import deny
         deny("ecs_task_ai")
-    script = {"deploy": install_script, "route": route_script, "probe": lambda: PROBE}[args.action]()
+    limits = service_limits.overrides_from_args(args)
+    if args.action == "deploy":
+        resolved = service_limits.resolve_limits("task-ai", **limits)
+        print("[deploy] systemd 资源上限：MemoryMax=%s CPUQuota=%s TimeoutStopSec=%ds%s"
+              % (resolved["memory_max"], resolved["cpu_quota"],
+                 resolved["timeout_stop_sec"],
+                 "" if resolved["tasks_max"] is None else " TasksMax=%s" % resolved["tasks_max"]))
+        script = install_script(limits)
+    elif args.action == "route":
+        script = route_script()
+    else:
+        script = PROBE
     if args.dry_run:
         print(script.replace("\r\n", "\n"))
         return 0

@@ -13,9 +13,13 @@
     * 行不存在 → POST `site_assets`；已存在 → PATCH `site_assets?id=eq.tt`。
 
 鉴权（密钥零泄漏）：
-    * CB/CBK 从 web/tools/index.html 的 var CB / var CBK 解析（publishable key，设计上公开）；
-    * 管理员班级 token 只从 G:\\ClassTools\\briefdesk\\secrets\\class-token.json 读取；过期/被拒时用
-      rpc/class_verify 自动刷新（管理员身份常量与 sync_power_cloud.py 同源）。
+    * CB/CBK 依次取环境变量、briefdesk\\secrets\\cloud.env、web/tools/index.html 的 var CB / var CBK
+      （publishable key，设计上公开）。切流后 cloud.env 必须指向自建 PostgREST，否则会拿旧
+      CloudBase 的 token 覆盖共享缓存（2026-11-30 事故）。
+    * 管理员班级 token 只从 G:\\ClassTools\\briefdesk\\secrets\\class-token.json 读取；过期/被拒时
+      先重读缓存（其他管线可能刚刷新），仍不可用才用 rpc/class_verify 刷新。管理员身份取
+      env，其次 briefdesk\\secrets\\cloudbaserc.local.json 的 functions[].envVariables，
+      与 web/ppt/agent.py 同源；仓库里不留真实学号/姓名。
     * 绝不打印/写日志 token 或 key；错误信息只保留状态码/字节数/文案。
 
 CLI（cwd 任意）：
@@ -49,9 +53,10 @@ DEFAULT_TT = os.path.join(WEB_ROOT, "tools", "tt.json")
 
 TOKEN_FILE = os.environ.get("CLASS_TOKEN_FILE") or r"G:\ClassTools\briefdesk\secrets\class-token.json"
 
-# class_verify 用的管理员身份（环境变量读取，真实学号/姓名不入库；仅在进程内存使用，绝不打印）
-ADMIN_SID = (os.environ.get("CLASS_ADMIN_SID") or "2024000001").strip()
-ADMIN_NAME = (os.environ.get("CLASS_ADMIN_NAME") or "管理员").strip()
+# class_verify 用的管理员身份：env > cloudbaserc.local.json（本机密钥文件，真实学号/姓名不入库，
+# 只在进程内存里使用，绝不打印）。与 web/ppt/agent.py 的 _read_admin_identity() 同一来源。
+CLOUDBASE_RC = (os.environ.get("CLASS_CLOUDBASE_RC")
+                or r"G:\ClassTools\briefdesk\secrets\cloudbaserc.local.json")
 
 CB_RE = re.compile(r'var CB="([^"]+)"')
 CBK_RE = re.compile(r'var CBK="([^"]+)"')
@@ -79,26 +84,54 @@ def _read_text(path: str) -> str:
         return fh.read()
 
 
-def cb_config():
-    """返回 (base, key)。
+_CLOUD_ENV = os.path.join(WEB_ROOT, "..", "briefdesk", "secrets", "cloud.env")
 
-    2026-11-18 迁移：优先读环境变量 CLASS_CB_BASE / CLASS_CB_KEY（由
-    G:\\ClassTools\\briefdesk\\scripts\\cloud_backend.py 同一套约定注入），未设置时回退到
-    web/tools/index.html 的 var CB / var CBK（默认仍是 CloudBase，行为不变）。
-    """
+
+def _cloud_env_values():
+    """CLASS_CB_BASE / CLASS_CB_KEY：env 优先，其次 briefdesk\\secrets\\cloud.env（切流约定）。"""
     base = os.environ.get("CLASS_CB_BASE", "").strip()
     key = os.environ.get("CLASS_CB_KEY", "").strip()
     if base and key:
-        return base.rstrip("/") + "/", key
+        return base, key
     try:
-        text = _read_text(INDEX_PATH)
-    except OSError as exc:
-        raise PublishError("无法读取 %s：%s" % (INDEX_PATH, exc))
-    base_m = CB_RE.search(text)
-    key_m = CBK_RE.search(text)
-    if not base_m or not key_m:
+        for raw in _read_text(_CLOUD_ENV).splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, value = line.split("=", 1)
+            name = name.strip()
+            value = value.strip().strip('"').strip("'")
+            if name == "CLASS_CB_BASE" and not base:
+                base = value
+            elif name == "CLASS_CB_KEY" and not key:
+                key = value
+    except OSError:
+        pass
+    return base, key
+
+
+def cb_config():
+    """返回 (base, key)。
+
+    2026-11-30：CloudBase 回滚档已移除，未设置覆盖时 app.js 的 var CB 已是正式域名；
+    仍按 env > briefdesk\secrets\cloud.env > app.js 解析，保持旧脚本兼容。
+    """
+    base, key = _cloud_env_values()
+    if not (base and key):
+        for path in (INDEX_PATH, os.path.join(WEB_ROOT, "tools", "src", "app.js")):
+            try:
+                text = _read_text(path)
+            except OSError:
+                continue
+            base_m = CB_RE.search(text)
+            key_m = CBK_RE.search(text)
+            if base_m and key_m:
+                base = base or base_m.group(1)
+                key = key or key_m.group(1)
+                break
+    if not (base and key):
         raise PublishError("无法从 %s 解析 var CB / var CBK" % INDEX_PATH)
-    return base_m.group(1), key_m.group(1)
+    return base.rstrip("/") + "/", key
 
 
 def _cb_request(base, key, path, body=None, method="GET", token=None, timeout=HTTP_TIMEOUT):
@@ -140,11 +173,40 @@ def _cb_request(base, key, path, body=None, method="GET", token=None, timeout=HT
         return 0, (str(exc).strip() or exc.__class__.__name__)[:200], ms
 
 
-def _verify_admin(base, key, token):
+def _admin_identity():
+    """管理员 sid/name：env 优先，其次 cloudbaserc.local.json（本机密钥文件）。
+
+    与 web/ppt/agent.py 的 _read_admin_identity() 同一来源。真实身份不写进仓库，
+    返回值只在进程内存里用于 rpc/class_verify，绝不打印。
+    """
+    sid = (os.environ.get("CLASS_ADMIN_SID") or "").strip()
+    name = (os.environ.get("CLASS_ADMIN_NAME") or "").strip()
+    if sid and name:
+        return sid, name
+    try:
+        with open(CLOUDBASE_RC, "r", encoding="utf-8") as fh:
+            doc = json.load(fh)
+        for fn in doc.get("functions") or []:
+            env = (fn or {}).get("envVariables") or {}
+            s = str(env.get("CLASS_ADMIN_SID") or "").strip()
+            n = str(env.get("CLASS_ADMIN_NAME") or "").strip()
+            if s and n:
+                return s, n
+    except (OSError, ValueError, TypeError):
+        pass
+    return sid, name
+
+
+def _verify_admin(base, key):
     """rpc/class_verify 换管理员 token，写回本机缓存（内容不打印）。"""
+    sid, name = _admin_identity()
+    if not (sid and name):
+        raise PublishError(
+            "未配置管理员身份（CLASS_ADMIN_SID/CLASS_ADMIN_NAME 或 %s），无法刷新 %s"
+            % (CLOUDBASE_RC, TOKEN_FILE))
     status, out, _ms = _cb_request(
         base, key, "rpc/class_verify",
-        {"p_sid": ADMIN_SID, "p_name": ADMIN_NAME}, "POST")
+        {"p_sid": sid, "p_name": name}, "POST")
     if status != 200 or not isinstance(out, dict) or not out.get("token"):
         raise PublishError("class_verify failed: HTTP %s" % status)
     token = out["token"]
@@ -161,18 +223,31 @@ def _verify_admin(base, key, token):
     return token
 
 
-def get_token(base, key, force=False):
-    """返回管理员班级 token：优先本机缓存，过期（<2h 余量）/force 时 class_verify 刷新。"""
-    if not force:
-        try:
-            with open(TOKEN_FILE, "r", encoding="utf-8") as fh:
-                obj = json.load(fh)
-            token = (obj.get("token") or "").strip()
-            exp = float(obj.get("exp") or 0)
-            if token and exp > time.time() + 3600:
-                return token
-        except (OSError, ValueError, TypeError):
-            pass
+def _read_cached_token(min_ttl=3600.0):
+    """读本机 token 缓存；剩余有效期不足 min_ttl 秒时返回 None（不打印 token）。"""
+    try:
+        with open(TOKEN_FILE, "r", encoding="utf-8") as fh:
+            obj = json.load(fh)
+        token = (obj.get("token") or "").strip()
+        exp = float(obj.get("exp") or 0)
+        if token and exp > time.time() + min_ttl:
+            return token
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def get_token(base, key, force=False, stale_token=None):
+    """返回管理员班级 token。
+
+    * 平时（force=False）：缓存剩余 >1h 就用，否则 class_verify；
+    * force=True（远端 401/403 后）：先重读缓存——其他管线（health_beat、power、
+      ppt agent）可能刚刷新过同一个文件；只有缓存仍未变（等于 stale_token）时才
+      自己 class_verify，避免无谓刷新和覆盖别人的新 token。
+    """
+    token = _read_cached_token(0 if force else 3600)
+    if token and (stale_token is None or token != stale_token):
+        return token
     return _verify_admin(base, key)
 
 
@@ -231,10 +306,13 @@ def _fetch_meta(base, key, token):
 
 
 def _upsert(base, key, token, row):
-    """存在则 PATCH，不存在则 POST；返回 (method, status, ms)。401/403 会刷新 token 重试一次。"""
+    """存在则 PATCH，不存在则 POST；返回 (method, status, ms, 实际用的 token)。
+
+    401/403 会先重读/刷新 token 再重试一次（token 只在本函数内存里使用）。
+    """
     status, rows, ms = _fetch_meta(base, key, token)
     if status in (401, 403):
-        token = get_token(base, key, force=True)
+        token = get_token(base, key, force=True, stale_token=token)
         status, rows, ms = _fetch_meta(base, key, token)
     if status != 200:
         raise PublishError("读取 site_assets 失败：HTTP %s（%sms）" % (status, ms))
@@ -244,17 +322,17 @@ def _upsert(base, key, token, row):
         st, _out, ms2 = _cb_request(
             base, key, "site_assets?id=eq." + ROW_ID, row, "PATCH", token)
         if st in (200, 204):
-            return "PATCH", st, ms2
+            return "PATCH", st, ms2, token
         LOGGER.warning("PATCH site_assets 返回 HTTP %s，改试 POST", st)
         exists = False
     st, _out, ms2 = _cb_request(base, key, "site_assets", [row], "POST", token)
     if st in (200, 201, 204):
-        return "POST", st, ms2
+        return "POST", st, ms2, token
     if st in (401, 403):
-        token = get_token(base, key, force=True)
+        token = get_token(base, key, force=True, stale_token=token)
         st, _out, ms2 = _cb_request(base, key, "site_assets", [row], "POST", token)
         if st in (200, 201, 204):
-            return "POST", st, ms2
+            return "POST", st, ms2, token
     raise PublishError("写入 site_assets 失败：HTTP %s" % st)
 
 
@@ -279,7 +357,7 @@ def publish(tt_path: str = DEFAULT_TT, dry_run: bool = False) -> dict:
     t0 = time.perf_counter()
     base, key = cb_config()
     token = get_token(base, key)
-    method, status, write_ms = _upsert(base, key, token, row)
+    method, status, write_ms, token = _upsert(base, key, token, row)
 
     # 回读校验（只记 meta 里的非敏感信息，body 不落日志）
     st2, rows, read_ms = _fetch_meta(base, key, token)

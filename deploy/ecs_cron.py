@@ -143,12 +143,17 @@ def _sha256(path):
 
 
 def read_publishable_key():
-    """从 tools/index.html 的 var CBK 读 publishable key（设计上公开；不打印值）。"""
-    text = _read_text(TOOLS_INDEX)
-    key_m = re.search(r'var CBK="([^"]+)"', text)
-    if not key_m:
-        raise SystemExit("cannot parse var CBK from %s" % TOOLS_INDEX)
-    return key_m.group(1)
+    """从 tools/index.html 或 src/app.js 的 var CBK 读 publishable key（公开；不打印值）。"""
+    candidates = (TOOLS_INDEX, os.path.join(os.path.dirname(TOOLS_INDEX), "src", "app.js"))
+    for path in candidates:
+        try:
+            text = _read_text(path)
+        except OSError:
+            continue
+        key_m = re.search(r'var CBK="([^"]+)"', text)
+        if key_m:
+            return key_m.group(1)
+    raise SystemExit("cannot parse var CBK from %s" % " / ".join(candidates))
 
 
 def read_admin_identity():

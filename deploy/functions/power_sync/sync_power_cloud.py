@@ -16,7 +16,7 @@ r"""同步班级 17 间宿舍的剩余电量到 CloudBase public.power。
 
 隐私：任何输出/日志都不含姓名、学号、手机号；本表只有楼栋/房间号/电量/时间。
 
-每次成功写 power 后追加一条 power_history 采样（页面趋势/指标用）；历史保留 30 天。
+每次成功写 power 后追加一条 power_history 采样（页面趋势/指标用）；历史保留 75 天（30 天档「较上月同期」需要上月 1 日至今约 31–61 天前的数据）。
 日志：G:\ClassTools\briefdesk\logs\power-sync.log（超过 1MB 轮转为 .1）
 用法：
   python  sync_power_cloud.py               # 正常同步一次（写 power + power_history）
@@ -88,7 +88,7 @@ ADMIN_NAME = (os.environ.get("CLASS_ADMIN_NAME") or "管理员").strip()
 
 # ---------------- 历史采样（public.power_history）----------------
 HISTORY_TABLE = "power_history"
-HISTORY_KEEP_DAYS = 30   # 只保留最近 30 天，避免表无限增长
+HISTORY_KEEP_DAYS = 75   # 保留 75 天：30 天档同期比较最多需要 61 天前；30 天会永远取不到“上月”
 HISTORY_BATCH = 50       # PostgREST 批量插入大小
 LOG_OK_NEW_RE = re.compile(
     r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+OK\s+(.+?)\s+\[([^\]]+)\]\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*(度?)")
@@ -212,15 +212,21 @@ def fetch_with_retry(label, roomverify, log, timeout):
     raise GatewayError(str(last)[:160])
 
 
-# ---------------- CloudBase PostgREST ----------------
+# ---------------- 班级后端 PostgREST ----------------
 def cb_config():
-    """PostgREST 基址/匿名 key（默认 index.html → CloudBase；CLASS_CB_BASE/KEY 可覆盖）。"""
+    """PostgREST 基址/匿名 key（默认 app.js 正式域名；CLASS_CB_BASE/KEY 可覆盖）。"""
     if cloud_backend is not None:
         return cloud_backend.resolve(INDEX)
-    s = INDEX.read_text(encoding="utf-8")
-    base = re.search(r'var CB="([^"]+)"', s).group(1)
-    key = re.search(r'var CBK="([^"]+)"', s).group(1)
-    return base, key
+    for path in (INDEX, INDEX.parent / "src" / "app.js"):
+        try:
+            s = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        base_m = re.search(r'var CB="([^"]+)"', s)
+        key_m = re.search(r'var CBK="([^"]+)"', s)
+        if base_m and key_m:
+            return base_m.group(1), key_m.group(1)
+    raise RuntimeError("cannot parse var CB/CBK from %s or src/app.js" % INDEX)
 
 
 def cb_request(base, key, path, body=None, method="GET", token=None):

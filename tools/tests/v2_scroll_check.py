@@ -106,7 +106,7 @@ window.fetch=function(u,o){
   o=o||{};var method=String(o.method||"GET").toUpperCase();
   var s=String((u&&u.url!==undefined)?u.url:u);
   var kind="external";
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("rpc/class_members")>=0)kind="members";
     else if(s.indexOf("rpc/class_verify")>=0)kind="verify";
     else if(s.indexOf("/notices")>=0){kind=(method==="GET")?"notices":"write";if(method!=="GET")window.__net.writes.push({t:"notices",m:method,u:s,b:o.body||""});}

@@ -33,7 +33,7 @@
   - 趋势 24h/7天/30天，右侧固定竖坐标轴 + 横向滑动（不触发站点横滑切工具）
   - 上次充值（历史跳变检测：时间 + 重置度数）、区间用电、低电提醒条
 - **空间**：桌面两栏撑满视口；平板横排；手机纵向三段；空态/加载/错误态高度稳定。
-- **数据**：`public.power`（当前值）+ `public.power_history`（每小时采样，保留 30 天）；本机计划任务 `ClassPowerSync`。
+- **数据**：`public.power`（当前值）+ `public.power_history`（每小时采样，2026-11-29 起保留 75 天）；本机计划任务 `ClassPowerSync`。
 - **线上版本**：**532,533 B · sha256 `e38bddcf…f09a`**（本地=线上；真实登录冒烟 22/22）。
   测试：power_check 155/155、sync_check 124/124、overlap/overflow 正常、export OK。
 - **回滚**：`tools/_backup/index_online_20261106-0755_prePowerV5.html`（527,152 B / `2cf7ed06…`）。

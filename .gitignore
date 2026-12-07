@@ -5,6 +5,7 @@ tools/cert/
 *.pem
 creds.env
 deploy/creds.env
+deploy/.api-mode
 *.env
 
 # ==== 大体积产物 / 过程文件 ====

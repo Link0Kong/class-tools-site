@@ -3,25 +3,25 @@
 
 背景（P3 CloudBase→ECS 迁移，2026-11-18）：
     本机管线有十几个脚本各自从 `web/tools/index.html` 解析
-    `var CB="..."` / `var CBK="..."`。切自建 PostgREST 时不能改网页常量
-    （网页仍要能在切流前连 CloudBase），所以统一收敛到本模块：
+    `var CB="..."` / `var CBK="..."`。2026-11-30 起 app.js 的 `var CB` 已是正式域名，
+    但历史脚本仍可能有覆盖/迁移场景，所以统一收敛到本模块：
 
-    **默认不设任何覆盖 = 行为与改造前完全一致**（仍解析 index.html → CloudBase）；
-    只有显式设置了覆盖（环境变量或 secrets\\cloud.env 文件）才切到自建后端，
-    删除/注释覆盖即回滚。
+    **默认不设任何覆盖 = 解析 app.js（正式域名）**；
+    显式设置了覆盖（环境变量或 secrets\\cloud.env 文件）则优先使用，
+    删除/注释覆盖不会回到 CloudBase（回滚档已移除）。
 
 优先级（高 → 低）：
     1. 进程环境变量 `CLASS_CB_BASE` / `CLASS_CB_KEY`（非空才生效）；
     2. `G:\\ClassTools\\briefdesk\\secrets\\cloud.env` 里的同名键（KEY=VALUE；可选路径用
        `CLASS_CB_CONFIG` 覆盖，测试用）；
-    3. `web/tools/index.html` 的 `var CB` / `var CBK` 字面量（CloudBase，默认）。
+    3. `web/tools/index.html` / `src/app.js` 的 `var CB` / `var CBK` 字面量（默认正式域名）。
 
     第 2 条是给「长期运行的父进程」准备的：watchdog / detect_docs watcher 是
     常驻 pythonw，改用户环境变量它们看不到；但每次拉起的子进程都会重新读
     cloud.env，所以把切换写进该文件最稳（runbook 见 deploy/migration/PIPELINE.md）。
 
 后端归类 `backend_kind()`：
-    cloudbase   *.tcloudbasegateway.com   → 腾讯云 CloudBase 网关（默认）
+    cloudbase   *.tcloudbasegateway.com   → 腾讯云 CloudBase 网关（历史/迁移脚本识别用）
     staging     路径含 /rest-next/        → ECS 自建 PostgREST 的影子/staging 库
     selfhosted  其它 http(s) 绝对地址      → ECS 自建 PostgREST（切流后 /v1/rdb/rest/）
 
@@ -287,7 +287,7 @@ def _env_example() -> str:
         "# 备案 + HTTPS 恢复后（等价写法）：\n"
         "#CLASS_CB_BASE=https://tool.furina.fun/v1/rdb/rest/\n"
         "# CLASS_CB_KEY 可选：自建路由 Caddy 会剥掉 Authorization，一般不需要覆盖。\n"
-        "# 回滚：删除/注释以上 CLASS_CB_* 行即可回到 CloudBase（index.html 的 var CB）。\n"
+        "# 回滚：CloudBase 回滚档已移除；删除/注释以上 CLASS_CB_* 行会回到 app.js 的正式域名。\n"
     )
 
 

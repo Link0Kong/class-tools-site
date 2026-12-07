@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import ecs_site
+import service_limits  # cloud-17：home-context api unit 的资源上限（deploy/service_limits.py）
 from home_context_app import ENGLISH_TYPOGRAPHY, json_bytes, validate_card_policy
 
 
@@ -31,7 +32,7 @@ def remote(script, label, timeout, compress=False):
     return output
 
 
-def payload(regions):
+def payload(regions, limits=None):
     paths = {
         "home_context_app.py": DEPLOY / "home_context_app.py",
         "home_context_editorial.py": DEPLOY / "home_context_editorial.py",
@@ -43,13 +44,20 @@ def payload(regions):
     for name in ("api.service", "daily.service", "daily.timer"):
         unit = "class-tools-home-context-" + name
         paths[unit] = APP / unit
-    content = {name: base64.b64encode(path.read_bytes()).decode("ascii") for name, path in paths.items()}
+    blobs = {name: path.read_bytes() for name, path in paths.items()}
+    # cloud-17：api unit 注入 MemoryMax/CPUQuota/TimeoutStopSec（默认值与静态文件一致，
+    # 可用 --memory-max/--cpu-quota/--timeout-stop-sec 或 CLASS_LIMIT_* 覆盖）。
+    unit_name = "class-tools-home-context-api.service"
+    blobs[unit_name] = service_limits.inject_limits(
+        blobs[unit_name].decode("utf-8"), "home-context", **(limits or {})).encode("utf-8")
+    content = {name: base64.b64encode(raw).decode("ascii") for name, raw in blobs.items()}
     return gzip.compress(json.dumps(content, separators=(",", ":")).encode("ascii"), mtime=0)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--regions", type=Path, default=REGIONS)
+    service_limits.add_unit_limit_args(parser)  # cloud-17：完整安装时覆盖 api unit 上限
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-bundle", action="store_true")
     mode.add_argument("--english-typography", choices=ENGLISH_TYPOGRAPHY)
@@ -82,7 +90,7 @@ def main():
         archive = gzip.compress(json.dumps({name: base64.b64encode(raw).decode("ascii")
                                            for name, raw in blobs.items()}).encode("ascii"), mtime=0)
     else:
-        archive = payload(args.regions)
+        archive = payload(args.regions, limits=service_limits.overrides_from_args(args))
     digest = hashlib.sha256(archive).hexdigest()
     encoded = base64.b64encode(archive).decode("ascii")
     parts = [encoded[i:i + PART_SIZE] for i in range(0, len(encoded), PART_SIZE)]

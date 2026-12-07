@@ -217,7 +217,7 @@ SHIM = r"""
     function S(){try{sessionStorage.setItem('__gwremote',JSON.stringify(window.__gw.remote));}catch(e){}}
     window.fetch=function(u,o){
       var url=String((u&&u.url)||u),m=String((o&&o.method)||'GET').toUpperCase();
-      if(url.indexOf('tcloudbasegateway.com')<0&&url.indexOf('/v1/rdb/rest/')<0)return _f.apply(this,arguments);
+      if(url.indexOf('/v1/rdb/rest/')<0)return _f.apply(this,arguments);
       if(m==='OPTIONS')return J('',204);
       if(url.indexOf('/userdata')>=0){
         if(m==='GET')return J([{id:'__SID__',blob:JSON.stringify(window.__gw.remote),ts:Date.now()}]);

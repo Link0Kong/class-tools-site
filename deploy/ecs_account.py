@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import ecs_site  # noqa: E402
+import service_limits  # noqa: E402  （cloud-17：unit 资源上限，见 deploy/service_limits.py）
 
 APP_LOCAL = os.path.join(HERE, "account_app.py")
 PUBLISH_LOCAL = os.path.join(HERE, "cloudbase", "publish_key.txt")
@@ -34,7 +35,7 @@ APP_DIR = "/opt/class-tools/account"
 BASE_URL = "http://%s/account" % ecs_site.ECS_IP
 CHUNK = 9000
 
-UNIT_TEXT = r"""[Unit]
+UNIT_TEXT_RAW = r"""[Unit]
 Description=Class tools OPPO account binding / quick-login verifier (Caddy /account)
 After=network-online.target
 Wants=network-online.target
@@ -44,7 +45,7 @@ Type=simple
 User=www-data
 Group=www-data
 Environment=ACCOUNT_PORT=8094
-Environment=ACCOUNT_GATEWAY=https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/
+Environment=ACCOUNT_GATEWAY=https://tool.furina.fun/v1/rdb/rest/
 Environment=ACCOUNT_PUBLISH_KEY_FILE=/opt/class-tools/account/publish_key
 Environment=ACCOUNT_ADMIN_TOKEN_FILE=/opt/class-tools/account/class-token
 Environment=ACCOUNT_OPPO_FILE=/opt/class-tools/account/oppo-account.json
@@ -62,6 +63,14 @@ ReadWritePaths=/opt/class-tools/account
 [Install]
 WantedBy=multi-user.target
 """
+
+
+def unit_text(limits=None):
+    """生成 systemd unit；cloud-17 注入 MemoryMax/CPUQuota/TimeoutStopSec 托管块。"""
+    return service_limits.inject_limits(UNIT_TEXT_RAW, "account", **(limits or {}))
+
+
+UNIT_TEXT = unit_text()  # 兼容旧引用（默认值；env 覆盖时以 unit_text() 为准）
 
 
 def _b64(data):
@@ -152,29 +161,10 @@ def _upload(name, data, label):
     return st == "Success"
 
 
-def install_service():
-    st, rc, out = ecs_site.run_script("#!/bin/bash\nset -e\nmkdir -p %s\necho ok\n" % APP_DIR,
-                                      label="account-prep", timeout=120, wait=180)
-    print("[prep] %s %s" % (st, _smart_text(out, 120)))
-    if st != "Success":
-        return 1
-    if not _upload("app.py", open(APP_LOCAL, "rb").read(), "account-app"):
-        return 1
-    files = [
-        ("class-token", _admin_token_bytes()),
-        ("oppo-account.json", _oppo_account_bytes()),
-        ("honor-account.json", _honor_account_bytes()),
-    ]
-    pub = _publish_key_bytes()
-    if pub:
-        files.insert(0, ("publish_key", pub))
-    else:
-        print("[publish_key] 本地缺失：保留 ECS 现有 /opt/class-tools/account/publish_key")
-    for name, data in files:
-        if not _upload(name, data, "account-" + name.replace(".", "-")):
-            return 1
-    b64_unit = _b64(UNIT_TEXT.encode("utf-8"))
-    final = r"""#!/bin/bash
+def build_final_script(limits=None):
+    """生成安装 unit + 重启 + 健康检查的远端 bash 脚本（不执行；cloud-17 注入资源上限）。"""
+    b64_unit = _b64(unit_text(limits).encode("utf-8"))
+    return r"""#!/bin/bash
 set -e
 APP_DIR="__APP_DIR__"
 SERVICE="__SERVICE__"
@@ -204,6 +194,30 @@ echo "active=$(systemctl is-active "$SERVICE") enabled=$(systemctl is-enabled "$
 cat /tmp/account_health.json; echo ""
 echo "done: $(date -Is)"
 """.replace("__APP_DIR__", APP_DIR).replace("__SERVICE__", SERVICE).replace("__UNIT_B64__", b64_unit)
+
+
+def install_service(limits=None):
+    st, rc, out = ecs_site.run_script("#!/bin/bash\nset -e\nmkdir -p %s\necho ok\n" % APP_DIR,
+                                      label="account-prep", timeout=120, wait=180)
+    print("[prep] %s %s" % (st, _smart_text(out, 120)))
+    if st != "Success":
+        return 1
+    if not _upload("app.py", open(APP_LOCAL, "rb").read(), "account-app"):
+        return 1
+    files = [
+        ("class-token", _admin_token_bytes()),
+        ("oppo-account.json", _oppo_account_bytes()),
+        ("honor-account.json", _honor_account_bytes()),
+    ]
+    pub = _publish_key_bytes()
+    if pub:
+        files.insert(0, ("publish_key", pub))
+    else:
+        print("[publish_key] 本地缺失：保留 ECS 现有 /opt/class-tools/account/publish_key")
+    for name, data in files:
+        if not _upload(name, data, "account-" + name.replace(".", "-")):
+            return 1
+    final = build_final_script(limits)
     st, rc, out = ecs_site.run_script(final, label="account-final", timeout=240, wait=360)
     print(out or "")
     print("[结果] status=%s exit=%s" % (st, rc))
@@ -242,14 +256,21 @@ def verify():
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="OPPO/荣耀账号服务部署（云助手）")
     ap.add_argument("action", choices=["deploy", "probe", "verify"])
+    service_limits.add_unit_limit_args(ap)  # cloud-17：可选 --memory-max/--cpu-quota/...
     args = ap.parse_args()
     if args.action == "deploy":
         from release_gate import deny
         deny("ecs_account")
     if args.action == "deploy":
-        return install_service()
+        limits = service_limits.overrides_from_args(args)
+        resolved = service_limits.resolve_limits("account", **limits)
+        print("[deploy] systemd 资源上限：MemoryMax=%s CPUQuota=%s TimeoutStopSec=%ds%s"
+              % (resolved["memory_max"], resolved["cpu_quota"],
+                 resolved["timeout_stop_sec"],
+                 "" if resolved["tasks_max"] is None else " TasksMax=%s" % resolved["tasks_max"]))
+        return install_service(limits=limits)
     if args.action == "probe":
         return probe()
     return verify()

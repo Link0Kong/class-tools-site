@@ -39,6 +39,7 @@ def main():
     # 1. 云端字面量必须保留（部署脚本靠它解析网关）
     T("var CB 网关字面量保留（https://…/v1/rdb/rest/）",
       bool(re.search(r'var CB="https://[^"]+/v1/rdb/rest/"', text)))
+    T("var CB 不指向 CloudBase（回滚档已移除）", "tcloudbasegateway" not in text)
     T("var CBK 可发布密钥保留（anon JWT）",
       bool(re.search(r'var CBK="eyJ[A-Za-z0-9_\-\.]+"', text)))
 
@@ -77,11 +78,12 @@ def main():
     T("扫码登录 apiBase：保留裸 IP 兜底 http://121.196.47.2/account",
       '"http://121.196.47.2/account"' in text)
 
-    # 7. 反向守卫：任何「写死访问域名」的网络基址都只允许出现在品牌/分享链接/OSS 直连页兜底
-    #    （死域名 + 混合内容/跨源会再次造成联网异常；注释与 <span> 品牌文案不算）
+    # 7. 反向守卫：写死访问域名只允许出现在品牌/分享链接/正式 API 基址/OSS 直连页兜底
+    #    （2026-11-30 起正式域名就是 canonical REST 基址；PPT/drop 的 IP 分支仍由上面单独断言）
     allowed = [
         "<title>", "brand:", "wm:", "var head=", "var base=", "/account",
         "app:", "a.download=", 'o.app!==', '"tool.furina.fun"',
+        "var CB=", "task-ai/suggest", "taskShareBase",
     ]
     leftovers = []
     for ln in text.splitlines():
@@ -92,7 +94,7 @@ def main():
             continue
         if not any(a in s for a in allowed):
             leftovers.append(s[:120])
-    T("无「域名顶替 IP」的残留网络基址", not leftovers, leftovers[:4])
+    T("无未加白名单的写死域名网络基址", not leftovers, leftovers[:4])
 
     n_pass = sum(1 for ok, _, _ in R if ok)
     for ok, name, note in R:

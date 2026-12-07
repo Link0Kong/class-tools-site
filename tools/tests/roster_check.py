@@ -4,7 +4,7 @@
 
 做法：
 - 复制 index.html 到临时预览页，注入「假身份 + 合成 70 人班级名单 + 旧自定义名单数据」，
-  并拦截 tcloudbasegateway / tt.json 请求（不碰真实云端，不出现真实班级名单）；
+  并拦截 v1/rdb/rest / tt.json 请求（不碰真实云端，不出现真实班级名单）；
 - 用 headless Edge + 同源 iframe 固定宽度驱动（headless 视口恒为 ~492px，不能靠 --window-size）；
 - 断言：旧数据迁移、弹层 70 气泡 / 全选 / 清空 / 计数 / 确定写回、页面摘要气泡、
   抽签池语义（选名单后只从名单抽）、分组选择名单、点名状态按姓名保留、
@@ -60,7 +60,7 @@ window.__errs=[];window.__cerrs=[];
 window.addEventListener("error",function(e){window.__errs.push(String((e&&e.message)||(e&&e.error)||"error"));});
 window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;window.__errs.push("rejection:"+String((r&&r.message)||r));});
 var _ce=console.error;console.error=function(){window.__cerrs.push(Array.prototype.map.call(arguments,function(x){try{return String(x);}catch(e){return "?";}}).join(" "));_ce.apply(console,arguments);};
-var _f=window.fetch;window.fetch=function(u,o){var s=String(u||"");if(s.indexOf("tcloudbasegateway")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};
+var _f=window.fetch;window.fetch=function(u,o){var s=String(u||"");if(s.indexOf("v1/rdb/rest")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};
 __LOCAL__
 })();
 </script>"""

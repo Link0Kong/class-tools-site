@@ -15,7 +15,7 @@
 安全模型：
     - 监听 127.0.0.1，公网只能经 Caddy；文件下载用 HMAC 签名 URL（30 分钟），
       其余 API 必须 `X-Device-Id: <班级 token>`；
-    - token → CloudBase RPC `class_whoami`（Authorization: Bearer <publish_key>）换 sid/name；
+    - token → 班级后端 RPC `class_whoami`（Authorization: Bearer <publish_key>）换 sid/name；
       token 缓存 120s；网关不可用一律 503（fail closed）；
     - 访问日志只打印「方法 路径 状态 耗时」，**不打印 token / query / 请求头**；
     - 文件落盘名恒为 `<fileId>.bin`，上传原始名只做展示（sanitize 后用于下载头）。
@@ -23,7 +23,7 @@
 配置（环境变量，systemd unit 里设置；默认值见下）：
     DROP_ROOT             数据根，默认 /opt/class-tools/drop
     DROP_PORT             监听端口，默认 8093
-    DROP_GATEWAY          CloudBase PostgREST 基址（含 /v1/rdb/rest/）
+    DROP_GATEWAY          班级后端 PostgREST 基址（含 /v1/rdb/rest/）
     DROP_PUBLISH_KEY_FILE publish_key 文件（默认 <ROOT>/publish_key，0640）
     DROP_TTL_SEC          文件 TTL / 会话空闲 TTL 秒，默认 259200（72h；文件自上传完成起算，
                           逐文件过期；会话空闲滑动回收）
@@ -68,8 +68,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 VERSION = "2.6"
 ROOT = os.path.abspath(os.environ.get("DROP_ROOT", "/opt/class-tools/drop"))
 PORT = int(os.environ.get("DROP_PORT", "8093"))
-DEFAULT_GATEWAY = ("https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com"
-                   "/v1/rdb/rest/")
+DEFAULT_GATEWAY = "https://tool.furina.fun/v1/rdb/rest/"
 GATEWAY = os.environ.get("DROP_GATEWAY") or DEFAULT_GATEWAY
 if not GATEWAY.endswith("/"):
     GATEWAY += "/"
@@ -789,7 +788,7 @@ def _session_bytes_locked(sess):
 
 
 # ---------------------------------------------------------------------------
-# 鉴权：CloudBase rpc/class_whoami（fail closed）
+# 鉴权：班级后端 rpc/class_whoami（fail closed）
 # ---------------------------------------------------------------------------
 def _gateway_whoami(token):
     """RPC class_whoami → {sid,name,seat}；失败抛 AuthError（kind=token 表示网关明确拒绝，

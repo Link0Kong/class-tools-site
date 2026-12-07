@@ -2,6 +2,31 @@
 
 > 每次上线记一条：时间 / 内容 / 回滚点。部署命令：`python deploy/sync_tools.py`。
 
+## 2026-11-30 · 移除 CloudBase 回滚档（源码；待发布）
+
+- `tools/src/app.js` 默认 REST 基址改为 `https://tool.furina.fun/v1/rdb/rest/`，官方域名下仍覆盖为同源；
+  `deploy/local_channel.py` 改为代理正式域名，并同时改写 `index.html` / `app.js` 中的基址。
+- `deploy/ecs_site.py` 只接受 `selfhosted`，删除 CloudBase 路由分支；`ecs_cutover.py` / `cutover_run.py`
+  的 CloudBase 回滚入口改为明确拒绝；`deploy/migration/selftest_cutover_config.py` 断言 CloudBase 被拒绝。
+- `deploy/account_app.py` / `deploy/drop_app.py` / `ppt/agent.py` 默认后端改为正式域名。
+- 测试中的 `tcloudbasegateway` 拦截标记统一改为 `/v1/rdb/rest/`；`build_static_assets.py --check`、
+  `v2_net_base_check.py`、`split_assets_probe.py`、PPT/JWXT/account 单测均通过。
+
+## 2026-11-30 · 生产 API 路由被普通发布误回退（已恢复）
+
+- 11:00:46 一次未带 `CLASS_API_MODE` 的 `ecs_site.py apply` 把已切流的 `/v1/rdb/rest/*`
+  重新写回 CloudBase 网关，四端与网页随即读到 11-28 切流前的旧库：最近通知、电费与
+  marks/userdata 等全部「消失」。数据未丢失，仍在 ECS `class_tools_cut`。
+- 13:17 用 `ecs_cutover.py switch --to selfhosted --confirm` 恢复生产路由（备份
+  `/var/www/tool_backup/20261130-131730/Caddyfile.old`），公网回读 200 OpenAPI；
+  分叉窗口只有 power_history 51 条采样落在 CloudBase，已补回自建库。
+- 防复发：切流/回滚成功后把模式写入 `deploy/.api-mode`（gitignore），`ecs_site.py apply`
+  默认沿用；`ecs_cutover.py switch` 改为 gzip+base64 云助手脚本（Caddyfile 已超单条上限）。
+- 同时修复 11:27 静态资源拆分后的本机管线：`var CB/CBK` 移到 `tools/src/app.js`，
+  `briefdesk/scripts/cloud_backend.py` 增加 `src/app.js` 回退并让管线直连自有域名
+  （系统 VPN 代理把 1.8 MB 通知列表拖到 48 s）；`ppt/agent.py`、`jwxt/tt_cloud.py`
+  改读 `briefdesk/secrets/cloud.env`，不再用 CloudBase 覆盖共享 `class-token.json`。
+
 ## 2026-11-29 · 顶部批次采集先去重
 
 - 采集英文与诗词时先按正文去重再截取配额。23:30 批次已在生效前准备齐 36 条，线上回滚备份为 `/var/www/tool_backup/home-context.source-dedup.KfzxMQG0`。
@@ -33,6 +58,16 @@
 
 - 卡片频道停用语气权重，提供简短中文新闻标题和原文链接。句库列出每句的内容批次及当前设备投放状态。
 - 正式接口回读核对频道与句库的投放版本和 98 条候选。ECS 回滚备份位于 `/var/www/tool_backup/home-context.u1_oqowb`。
+
+## 2026-11-29 · 电费同期比较修复（已上线 OSS+ECS；网页源码提交待并行任务定稿）
+
+- 比较徽标自带基准：`今日 2.98 度 · 较昨日同期 +7%`（7d=本周、30d=本月）。此前 tile 是滚动窗口（近 24h 用电）、徽标是自然周期，实测同一时刻 3.9 度 vs 昨日滚动 5.04 度应为 -22%，徽标却写 +7%，读起来像算错。
+- 有效性守卫替换旧的「窗口内首末点跨度 ≥35%」：最短窗口（24h≥2h / 7d≥12h / 30d≥48h）、首末点贴合窗口、断档容忍 `max(1h, 3×中位采样间隔)`、本期 ≥0.05 度 / 上期 ≥0.10 度；不可比时显示「同期数据不足」，不再整行静默消失（今天断采 12h 旧口径会硬比出 -61%）。
+- 30 天档：历史保留期 30 → 75 天（`sync_power_cloud.py`，30 天档的上月窗口最远需要 61 天前）；70 天比较窗口按 30 天分片取数（单请求 `limit=2000` 在 30 分钟采样下只回最早 2000 行，当月数据会整段丢失）。
+- 规格 `tools/tests/power_compare_spec.md`；测试：`v2_power_trend_compare_check` 51/51（新增 30 天档、断采、基准文案用例）、`v2_power_cadence_check` 84/84、`power_check` 155 项（除既有 userdata 5 项外全过）。
+- 五端同口径：小程序 / 安卓 / 鸿蒙 / Windows 同步修改（四端仓库已提交并推送双远端）。
+- **上线**：`index.html` **1,778,434 B · sha256 `b5d8ce34…ce96437`**（`sync_tools.py index.html` → `ecs_site.py sync-index`，ECS 回读 MATCH，gzip 541,775 B）；上线前备份 `tools/_backup/index_online_20261129-2114_prePowerCompare.html`（1,773,616 B / `f114ff71…`）。
+- **提交说明**：`tools/index.html` 同时含并行任务（App Links / 统一内容链接）的未提交改动，且那批改动已在线上；本次未单独提交网页源码，避免把其他任务的改动带进提交。四端仓库已各自提交。
 
 ## 2026-11-27 · 个人任务并发同步与共享水表
 

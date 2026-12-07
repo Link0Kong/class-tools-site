@@ -92,7 +92,7 @@ INIT = r"""
     window.fetch=function(u,o){
       o=o||{};
       var s=String((u&&u.url!==undefined)?u.url:u),m=String(o.method||"GET").toUpperCase();
-      if(s.indexOf("tcloudbasegateway")<0&&s.indexOf("/v1/rdb/rest/")<0){
+      if(s.indexOf("v1/rdb/rest")<0&&s.indexOf("/v1/rdb/rest/")<0){
         if(s.indexOf("tt.json")>=0)return J({c:[],t:"",meta:{fetchedAt:Date.now()}});
         return _f.apply(this,arguments);
       }

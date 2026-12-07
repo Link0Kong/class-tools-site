@@ -171,7 +171,7 @@ window.fetch=function(u,o){
   var s=String((u&&u.url!==undefined)?u.url:u);
   var m=String(o.method||"GET").toUpperCase();
   try{window.__fetchlog.push({method:m,url:s,headers:o.headers||{},body:String(o.body||"")});}catch(e){}
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("rpc/class_members")>=0)return resp(MEMBERS);
     if(s.indexOf("service_health?select=")>=0){
       if(MODE==="fail")return errResp(500);
@@ -765,7 +765,7 @@ def static_checks(html):
     section = html.split('var DIAG=(function(){', 1)[1].split('window.__diag', 1)[0]
     domains = set(re.findall(r'https?://([A-Za-z0-9.\-]+)', section))
     STATIC.append(("[静态] 诊断模块无新增外链域名",
-                   domains <= {"tool.furina.fun", "tool-d4gosudok46e0e081.api.tcloudbasegateway.com", "www.w3.org"}, sorted(domains)))
+                   domains <= {"tool.furina.fun", "www.w3.org"}, sorted(domains)))
 
 
 def add_many(results, prefix, data):

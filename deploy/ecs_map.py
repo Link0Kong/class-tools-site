@@ -13,6 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ecs_site  # noqa: E402
+import service_limits  # noqa: E402  （cloud-17：unit 资源上限，见 deploy/service_limits.py）
 
 APP = os.path.join(HERE, "map_app.py")
 OSS = ecs_site.OSS_BASE
@@ -65,6 +66,7 @@ Environment=MAP_PORT=8095
 ExecStart=/usr/bin/python3 /opt/class-tools/map/app.py
 Restart=always
 RestartSec=3
+__SERVICE_LIMITS__
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -105,9 +107,11 @@ echo DONE
 """
 
 
-def deploy():
+def deploy(limits=None):
+    limits = limits or {}
     app_b64 = base64.b64encode(open(APP, "rb").read()).decode("ascii")
-    script = REMOTE.replace("__OSS__", OSS).replace("__SERVICE__", SERVICE)
+    script = REMOTE.replace("__OSS__", OSS).replace("__SERVICE__", SERVICE) \
+        .replace("__SERVICE_LIMITS__", service_limits.render_block("map", **limits))
     # app.py 用 base64 分片写入远端临时文件
     head = "printf '%s' '" + app_b64[:8000] + "' > /tmp/map_app.b64\n"
     rest = "".join(["printf '%s' '" + app_b64[i:i + 8000] + "' >> /tmp/map_app.b64\n"
@@ -131,10 +135,19 @@ def probe():
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="校园地图共享状态服务部署（云助手）")
     ap.add_argument("cmd", choices=["probe", "deploy"])
+    service_limits.add_unit_limit_args(ap)  # cloud-17：可选 --memory-max/--cpu-quota/...
     a = ap.parse_args()
     if a.cmd == "deploy":
         from release_gate import deny
         deny("ecs_map")
-    sys.exit(probe() if a.cmd == "probe" else deploy())
+    if a.cmd == "deploy":
+        limits = service_limits.overrides_from_args(a)
+        resolved = service_limits.resolve_limits("map", **limits)
+        print("[deploy] systemd 资源上限：MemoryMax=%s CPUQuota=%s TimeoutStopSec=%ds%s"
+              % (resolved["memory_max"], resolved["cpu_quota"],
+                 resolved["timeout_stop_sec"],
+                 "" if resolved["tasks_max"] is None else " TasksMax=%s" % resolved["tasks_max"]))
+        sys.exit(deploy(limits=limits))
+    sys.exit(probe())

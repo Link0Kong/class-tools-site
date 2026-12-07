@@ -2,6 +2,7 @@
 
 > 前置：P0 导出、P1 ECS PG/PostgREST、P2 staging 验证、P3 客户端/管线就绪。
 > **本文件由 Lead 执行；任何一步失败按 §7 回滚。**
+> **2026-11-30 更新**：CloudBase 回滚档已移除；§4 的 `--to cloudbase` 回滚不再可用。生产恢复用 ECS PostgreSQL 备份 + Caddy 备份目录。
 > 关键约束：迁移窗口内 CloudBase 保持在线（回滚依赖它）；测试只用测试账号；数据文件走私有 OSS + 短签名 URL。
 
 > **执行记录（2026-11-28 11:39 CST，已完成）**：快照 `C:\briefdesk\data\cloudbase_migration\cutover-20261128`
@@ -103,8 +104,8 @@
   演练证据：`deploy/migration/e2e_attach_staging.py` 8/8 PASS（staging）。
 
 
-- CloudBase **不要立刻退订**：保留 ≥2 周只读回滚窗口（旧版小程序/安卓仍可能在用旧网关）。
-- 关闭 CloudBase 云函数定时器（`tcb fn trigger delete ...`），避免双写；保留 DB 备份。
+- CloudBase **不再作回滚窗口**：旧版客户端到期前仍可能直连；2026-12-10 后自动失效，生产恢复只用 ECS 备份。
+- 关闭 CloudBase 云函数定时器（`tcb fn trigger delete ...`），避免双写；保留 DB 备份作人工查验。
 - 关闭/回收 OSS 上不再需要的测试资产；确认私有 staging 桶已删。
 - 更新 `AGENTS.md`/`HANDOFF.md`/`CLOUDBASE.md`：新后端为真源，记录 runbook 与版本。
 - 备份/监控：每日 `pg_dump` 保留 14 天 + `ecs_pg.py offsite --keep 8` 私有 OSS 异地备份；`ecs_pg.py monitor` timer 每 10 分钟巡检（详见 `deploy/ECS_DEPLOY.md §9`）。
@@ -117,14 +118,16 @@
 - 冻结窗口内的少量提交风险：如果 T1 之后 CloudBase 仍有写，需在 T3 前再跑一次导出/导入（或接受丢失并补偿）；建议 T1 前明确通知。
 - `class_sessions` 会一起迁移 → 现有 token 继续有效（用户无需重新登录）；如会话表导出失败，则用户重新登录一次即可。
 
-## 4. 回滚（任一验证失败）
+## 4. 回滚（已退役）
 
-```
-python deploy\ecs_cutover.py rollback            # Caddy 路由回 CloudBase（自动备份恢复 + reload）
-python deploy\ecs_pg.py switch-db --db class_tools   # 如需把 PostgREST 切回 staging DB
-```
-- 回滚后 CloudBase 仍旧是生产真源（本步切流前未停用）；验证网页/小程序/安卓旧版恢复。
-- 若 CloudBase 已停用，则回滚需先恢复 CloudBase（未到期前都在）。
+2026-11-30 起 CloudBase 回滚档已移除；不再支持 `ecs_cutover.py rollback` 切回 CloudBase。
+
+生产恢复使用：
+- ECS PostgreSQL 备份：`class-tools-pg-backup.timer` 的 dump（`/opt/class-tools/backup/pg/`），按 `pg_restore` 流程恢复当前库；
+- Caddy：从 `/var/www/tool_backup/<TS>/Caddyfile.old` 恢复并 `systemctl reload caddy`；
+- 未升级旧版客户端仍直连 CloudBase 的，2026-12-10 到期后失效，只能升级。
+
+- 回滚后 CloudBase 不再是生产真源；本步切流前未停用的 CloudBase 只作人工查验。
 
 ## 5. 验收清单（切流完成判定）
 

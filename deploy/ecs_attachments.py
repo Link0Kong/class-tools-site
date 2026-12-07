@@ -11,6 +11,7 @@
   python deploy\\ecs_attachments.py deploy
   python deploy\\ecs_attachments.py probe
 """
+import argparse
 import base64
 import json
 import os
@@ -22,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import ecs_site  # noqa: E402
+import service_limits  # noqa: E402  （cloud-17：unit 资源上限，见 deploy/service_limits.py）
 
 LOCAL = os.path.join(os.path.dirname(HERE), "attachments")
 
@@ -42,7 +44,9 @@ def _b64_file(path):
         return base64.b64encode(f.read()).decode("ascii")
 
 
-def build_deploy_script():
+def build_deploy_script(limits=None):
+    """生成远端部署脚本；limits 为 service_limits 覆盖（cloud-17，None/{} 用默认值）。"""
+    limits = limits or {}
     common_b64 = _b64_file(os.path.join(LOCAL, "common.py"))
     server_b64 = _b64_file(os.path.join(LOCAL, "server.py"))
     selftest = r'''
@@ -127,6 +131,7 @@ Environment=ATT_PORT=8091
 ExecStart=/usr/bin/python3 /opt/class-tools/att-code/server.py
 Restart=always
 RestartSec=3
+__SERVICE_LIMITS__
 NoNewPrivileges=true
 
 [Install]
@@ -147,6 +152,7 @@ PY_SELFTEST
 echo "done: $(date -Is)"
 """.replace("__COMMON_B64__", common_b64) \
    .replace("__SERVER_B64__", server_b64) \
+   .replace("__SERVICE_LIMITS__", service_limits.render_block("att", **limits)) \
    .replace("__SELFTEST__", selftest)
 
 
@@ -187,16 +193,22 @@ def local_verify(sig_line):
 
 
 def main(argv=None):
-    argv = argv or sys.argv[1:]
-    cmd = argv[0] if argv else "deploy"
-    if cmd == "probe":
+    parser = argparse.ArgumentParser(description="通知附件服务部署/探测（云助手）")
+    parser.add_argument("action", nargs="?", default="deploy", choices=["deploy", "probe"],
+                        help="deploy（默认）/ probe")
+    service_limits.add_unit_limit_args(parser)  # cloud-17：可选 --memory-max/-cpu-quota/...
+    args = parser.parse_args(argv)
+    if args.action == "deploy":
+        from release_gate import deny
+        deny("ecs_attachments")
+    if args.action == "probe":
         st, rc, out = ecs_site.run_script(PROBE, label="att-probe", timeout=60, wait=120)
         print(out)
         return 0 if st == "Success" else 1
-    if cmd == "deploy":
-        from release_gate import deny
-        deny("ecs_attachments")
-        st, rc, out = ecs_site.run_script(build_deploy_script(), label="att-deploy", timeout=300, wait=480)
+    if args.action == "deploy":
+        st, rc, out = ecs_site.run_script(
+            build_deploy_script(limits=service_limits.overrides_from_args(args)),
+            label="att-deploy", timeout=300, wait=480)
         print(out)
         if st != "Success" or rc not in (0, "0", None):
             print("[deploy] 失败 status=%s exit=%s" % (st, rc))

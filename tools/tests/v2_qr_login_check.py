@@ -119,7 +119,7 @@ window.fetch=function(u,o){
     }
     if(path==="/qr/deny"){M.denies++;return resp(200,{ok:true});}
   }
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("rpc/class_verify")>=0)return resp(200,{ok:true,token:"qa-new-token",sid:"9999000001",name:"测试同学",role:"班长",badge:"班委",is_admin:false});
     if(s.indexOf("rpc/class_whoami")>=0)return resp(200,{ok:true,sid:"9999000001",name:"测试同学"});
     if(s.indexOf("rpc/class_members")>=0)return resp(200,MEMBERS);

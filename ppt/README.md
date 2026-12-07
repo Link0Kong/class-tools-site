@@ -3,7 +3,7 @@
 > 唯一契约真源：`web/ppt/CONTRACT.md`（v1/v1.2 + **§12 v2.0 重定义**，2026-11-10）。
 > 本目录实现契约 §3/§4/§6/§7/§11.2/§12：Windows + Microsoft PowerPoint COM 把班级上传的
 > `.ppt/.pptx` 转换成 **v2.0 兼容性处理包**（默认）或**旧版分步图片+原样播放视频**（`--legacy`），
-> 上传阿里云 OSS，并更新 CloudBase 队列状态。
+> 上传阿里云 OSS，并更新班级后端队列状态。
 >
 > **v2.0（2026-11-10 22:05，用户重定义）**：本工具 = **PPT 兼容性处理与多端下载中心**。
 > 上传 PPT → 转换机自动做**不降质**的兼容性处理 → 网页/小程序/安卓都能**下载处理后的文件**
@@ -19,7 +19,7 @@
 > 修复记录写入 `manifest.compat.repairs`，媒体字节绝不改动（详见 §6.3）。
 
 ```
-[web/mp/android] --分片上传--> CloudBase ppt_decks(status=queued)
+[web/mp/android] --分片上传--> 班级后端 ppt_decks(status=queued)
                                        │
         web/ppt/agent.py --once 每分钟轮询 ┤
         ├ 心跳 site_assets(id=ppt_agent)

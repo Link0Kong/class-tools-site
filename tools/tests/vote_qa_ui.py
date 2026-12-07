@@ -226,7 +226,7 @@ window.fetch=function(u,o){
   o=o||{};var method=String(o.method||"GET").toUpperCase();
   var s=String((u&&u.url!==undefined)?u.url:u);
   try{
-    var isCloud=s.indexOf("tcloudbasegateway")>=0||s.indexOf("/__cb/")>=0;
+    var isCloud=s.indexOf("v1/rdb/rest")>=0||s.indexOf("/__cb/")>=0;
     if(!isCloud){
       if(s.indexOf("tt.json")>=0)return resp({c:[],t:"",meta:{}});
       rec().external.push(String(s).slice(0,200));

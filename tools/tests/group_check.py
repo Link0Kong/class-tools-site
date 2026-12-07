@@ -68,13 +68,13 @@ try{localStorage.setItem("zq_class_identity",JSON.stringify({token:"__TOKEN__",s
 window.confirm=function(){return true;};
 try{navigator.clipboard.writeText=function(t){window.__CLIP.push(String(t));return Promise.resolve();};}catch(e){}
 try{var _ac=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download){window.__DL.push(String(this.download));return;}return _ac.apply(this,arguments);};}catch(e){}
-var CBRE=/^https:\/\/tool-d4gosudok46e0e081\.api\.tcloudbasegateway\.com\/v1\/rdb\/rest\//;
+var CBRE=/^https:\/\/tool\.furina\.fun\/v1\/rdb\/rest\//;
 var _f=window.fetch;
 function mk(obj){return Promise.resolve(new Response(JSON.stringify(obj),{status:200,headers:{"Content-Type":"application/json"}}));}
 window.fetch=function(u,o){
   o=o||{};
   var s=String((u&&u.url!==undefined)?u.url:u);
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     var rest=s.replace(CBRE,"");
     var name=rest.replace(/^.*rpc\//,"").split("?")[0];
     if(name==="class_members")return mk(__MEMBERS__);

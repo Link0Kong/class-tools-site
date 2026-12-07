@@ -120,14 +120,14 @@ INJECT = r"""<script>
 MOCK_BLOCK = r"""
   var _f=window.fetch;
   window.fetch=function(u,o){var s=String(u||"");
-    if(s.indexOf("tcloudbasegateway")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));
+    if(s.indexOf("v1/rdb/rest")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));
     return _f.apply(this,arguments);};
 """
 
 MOCK_COLD = r"""
   window.fetch=function(u,o){var s=String(u||"");
     if(s.indexOf("rpc/class_members")>=0)return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(window.__MEMBERS);}});
-    if(s.indexOf("tcloudbasegateway")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));
+    if(s.indexOf("v1/rdb/rest")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));
     return Promise.reject(new Error("test-block"));};
 """
 

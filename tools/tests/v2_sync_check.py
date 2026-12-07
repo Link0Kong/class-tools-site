@@ -102,7 +102,7 @@ var _f=window.fetch;
 window.fetch=function(u,o){
   o=o||{};var method=String(o.method||"GET").toUpperCase();
   var s=String((u&&u.url!==undefined)?u.url:u);
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("rpc/class_members")>=0){window.__mk.bump("members");return mkOk(DATA.members);}
     if(s.indexOf("rpc/class_verify")>=0)return mkOk({ok:true,token:"t",sid:"__SID__",name:"__NAME__",is_admin:false});
     if(s.indexOf("/notices")>=0){

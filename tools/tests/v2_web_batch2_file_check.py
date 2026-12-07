@@ -196,7 +196,7 @@ INIT = r"""
           toBytes(function(txt){res(handleDrop(rel,m,o,txt));});
         });
       }
-      if(s.indexOf("tcloudbasegateway")<0){
+      if(s.indexOf("v1/rdb/rest")<0){
         if(s.indexOf("tt.json")>=0)return J({c:[],t:"",meta:{fetchedAt:Date.now()}});
         return _f.apply(this,arguments);
       }

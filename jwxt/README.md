@@ -43,9 +43,11 @@
 |------|------|
 | `jwxt.py` | 核心模块：统一认证 AES 登录、门户→教务 SSO（headless Edge CDP）、cookie 缓存、课表抓取、qz-weeklyTable/kbcontent 解析、DPAPI 凭据、发布链接、人工辅助模式 |
 | `sync.py` | 命令行入口：`--save-creds` / `--check` / 日常同步 / `--publish-link` / `--copy` / `--deploy` / `--manual` / `--refresh-sso` |
+| `tt_cloud.py` | 把 `tools/tt.json` 发布到云端 `site_assets.id='tt'`（写盘后由 `sync.py` 自动调用；401 时重读/刷新管理员 token；`--dry-run` 可离线检查） |
 | `bookmarklet.html` | 本地打开的说明页，内含 `javascript:` 书签（新旧两种课表表格都支持，纯前端） |
 | `install_task.ps1` | 注册/卸载 Windows 计划任务（`pythonw.exe`，无控制台窗口，免提权） |
 | `tests/test_parse.py` | 解析器单元测试 + 「有课表课程」列表交叉校验（不联网）：`python tests/test_parse.py` |
+| `tests/test_tt_cloud.py` | 云端发布/token 刷新单测（全 mock，不联网、不碰真实凭据）：`python tests/test_tt_cloud.py` |
 | `tests/fixtures/qz_weekly_real.html` | **真实新版课表页裁剪**（去 tooltip，保留 qz-weeklyTable 结构） |
 | `tests/fixtures/list_view_rows.json` | 真实「有课表课程」列表（viweType=1，显式「周X第a-b节」），用于交叉校验 day 映射 |
 | `tests/fixtures/fixture_*.html` | 旧版表格样本（单双周 / 同格多课 / 教室含括号 / rowspan / 朴素表格） |
@@ -302,10 +304,14 @@ python tests/test_parse.py      # 期望 13/13 passed
 
 ## 12. 课表快照云端发布（2026-11-07，DNS 暂停改造）
 
-- `sync.py` 写盘成功后自动调用 `tt_cloud.publish(out)`，把 `tools/tt.json` 原对象 upsert 到 CloudBase
+- `sync.py` 写盘成功后自动调用 `tt_cloud.publish(out)`，把 `tools/tt.json` 原对象 upsert 到
   `public.site_assets` 行 `id='tt'`（供小程序/网页在 `tool.furina.fun` 域名暂停后读取）。
+- 后端地址按 env `CLASS_CB_BASE/KEY` → `briefdesk\secrets\cloud.env` → `tools/index.html` / `src/app.js` 的顺序解析。
+  2026-11-30 起 `app.js` 默认已是正式域名，CloudBase 回滚档已移除；回退解析也不会再连旧 CloudBase。
+- 2026-11-30 事故记录：回退到 CloudBase 的旧版本会用 CloudBase 签发 token 覆盖共享缓存，自建 PostgREST 随后 401；修复后默认不再回退。
 - **失败只记 `jwxt.log` WARNING，不影响 `sync.py` 退出码与 `--deploy` 的 OSS 上传**；管理员 token 从
-  `C:\briefdesk\secrets\class-token.json` 读取（过期自动 `rpc/class_verify` 刷新，不打印）。
+  `G:\ClassTools\briefdesk\secrets\class-token.json` 读取（过期/被拒时先重读缓存，仍不可用才
+  `rpc/class_verify` 刷新）。刷新用的管理员身份取 env，其次 `secrets\cloudbaserc.local.json`，不打印。
 - 手动回填/验证：`python tt_cloud.py --tt ..\tools\tt.json`（`--dry-run` 只打印 meta 不联网）。
 - 云端读取方：小程序 `utils/cloud.js → ttFetch`（`s`优先 `site_assets`，失败回退旧 `ttUrl`）；网页 `ttSyncPull` 同源优先、失败回退 `site_assets`。
   契约见 `web/tools/tests/dns_pause_tt_health_spec.md`；`sync.py --help` 的 `--deploy` 说明不变。

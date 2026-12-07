@@ -16,7 +16,7 @@ from threading import BoundedSemaphore, Lock
 
 SUGGEST_PATH = "/task-ai/suggest"
 SITE_ORIGIN = "https://tool.furina.fun"
-WHOAMI_URL = ("https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com"
+WHOAMI_URL = ("https://tool.furina.fun"
               "/v1/rdb/rest/rpc/class_whoami")
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 MAX_TEXT = 6000

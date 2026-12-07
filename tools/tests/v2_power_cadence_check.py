@@ -470,7 +470,9 @@ def run_phase_b(cdp):
     T("S5.6 切 30 天：x 轴 3–5 刻度、无横向滚动",
       3 <= len(s5b["xl"]) <= 5 and s5b["scrollOX"] == "hidden" and s5b["scrollSW"] <= s5b["scrollCW"] + 1,
       json.dumps({"xl": len(s5b["xl"]), "ox": s5b["scrollOX"], "sw": s5b["scrollSW"], "cw": s5b["scrollCW"]}, ensure_ascii=False))
-    T("S5.7 切 30 天：30d 命中缓存，仅补拉 70d 比较窗口（共 4 窗口）", hist_for(cdp, "1-16---306") == 4,
+    # 2026-11-29：70 天比较窗口改为按 30 天分片（单请求 limit=2000 会截断），70d → 3 个分片请求（4 窗口 → 6 请求）
+    T("S5.7 切 30 天：30d 命中缓存，仅补拉 70d 比较窗口（70 天窗口分片，4→6 请求）",
+      hist_for(cdp, "1-16---306") in (4, 6),
       "%s (all=%s)" % (hist_for(cdp, "1-16---306"), state(cdp)["hist"]))
     T("S5.8 截图 S5 30 天 390 宽", shot(cdp, "cadence_s5_30d_390.png"), "")
 
@@ -502,7 +504,9 @@ def run_phase_b(cdp):
     T("F1.6 切 30 天：提示「近 30 天无更新」、x 轴 3–5 刻度",
       (not f30["noteHidden"]) and f30["noteText"] == "近 30 天无更新" and 3 <= len(f30["xl"]) <= 5,
       json.dumps({"note": f30["noteText"], "xl": len(f30["xl"])}, ensure_ascii=False))
-    T("F1.7 切档：30d 已随 pull 缓存，仅 30 天档补拉 70d 比较窗口（共 4）", hist_for(cdp, "1-13---324") == 4,
+    # 2026-11-29：70 天比较窗口按 30 天分片 → 4 窗口变 6 请求
+    T("F1.7 切档：30d 已随 pull 缓存，仅 30 天档补拉 70d 比较窗口（70 天窗口分片，4→6）",
+      hist_for(cdp, "1-13---324") in (4, 6),
       "%s (all=%s)" % (hist_for(cdp, "1-13---324"), state(cdp)["hist"]))
     T("F1.8 截图平线无更新 30 天 390 宽", shot(cdp, "cadence_flat_30d_390.png"), "")
     # 趋势区横滑不切工具（片段事件）

@@ -252,14 +252,7 @@ def execute(artifact, skip_snapshot, confirm):
 def rollback(confirm):
     if not confirm:
         raise SystemExit("[x] rollback 必须显式 --confirm")
-    log("\n########## P4 ROLLBACK ##########")
-    ecs_cutover("switch", "--to", "cloudbase", "--confirm", timeout=600)
-    ecs_pg("switch-db", "--db", BASE_DB, timeout=600, allow_fail=True)
-    st, body = _http_status(PROD)
-    s2, _ = _http_status(STAGING)
-    log("[rollback] 生产 /v1/rdb/rest/ HTTP %s（期望 401 CloudBase）" % st)
-    log("[rollback] staging HTTP %s（期望 200）" % s2)
-    return 0 if (st == 401 and s2 == 200) else 1
+    raise SystemExit("[x] CloudBase 回滚档已于 2026-11-30 移除；请用 ECS PostgreSQL 备份恢复（见 deploy/ECS_DEPLOY.md）")
 
 
 def main(argv=None):
@@ -296,7 +289,7 @@ def main(argv=None):
             log("dry-run 步骤：快照 → import/verify/apply-sql ×%d → switch-db %s → smoke → ecs_cutover switch --to selfhosted --confirm → 生产 smoke"
                 % (len(SQL_FILES), CUT_DB))
         else:
-            log("dry-run 步骤：ecs_cutover switch --to cloudbase --confirm → switch-db %s → 复核" % BASE_DB)
+            log("dry-run：CloudBase 回滚档已移除；rollback 只给出提示，生产恢复用 ECS PostgreSQL 备份")
         return 0
     if ns.mode == "rehearsal":
         rc = rehearsal(ns.artifact, ns.skip_snapshot, with_e2e=ns.with_e2e)

@@ -65,7 +65,7 @@ SEED_JS = (
     'window.addEventListener("unhandledrejection",function(e){'
     'window.__err+="[rej:"+(e.reason&&e.reason.message||e.reason)+"]";});'
     'var _f=window.fetch;window.fetch=function(u,o){var s=String(u);'
-    'if(s.indexOf("tcloudbasegateway")>=0||s.indexOf("tt.json")>=0)'
+    'if(s.indexOf("v1/rdb/rest")>=0||s.indexOf("tt.json")>=0)'
     'return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};'
     % json.dumps(SEED, ensure_ascii=False))
 

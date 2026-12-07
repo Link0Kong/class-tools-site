@@ -148,7 +148,7 @@ INIT_TMPL = r"""
       if(url.indexOf("/mine")>=0)return J({ok:true,session:ds});
       return J({ok:true});
     }
-    if(url.indexOf("tcloudbasegateway")<0){
+    if(url.indexOf("v1/rdb/rest")<0){
       return _f.apply(this,arguments);
     }
     if(url.indexOf("rpc/class_members")>=0)return J(DATA.members);

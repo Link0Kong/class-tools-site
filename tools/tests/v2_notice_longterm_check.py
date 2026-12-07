@@ -113,7 +113,7 @@ function ok(obj){return Promise.resolve({ok:true,status:200,json:function(){retu
 var _f=window.fetch;
 window.fetch=function(u,o){
   var s=String((u&&u.url!==undefined)?u.url:u);
-  if(s.indexOf('tcloudbasegateway')>=0){
+  if(s.indexOf('v1/rdb/rest')>=0){
     if(s.indexOf('rpc/class_members')>=0)return ok(DATA.members);
     if(s.indexOf('rpc/class_notices_meta')>=0)return ok(DATA.notices);
     if(s.indexOf('/notices')>=0)return ok(DATA.notices);

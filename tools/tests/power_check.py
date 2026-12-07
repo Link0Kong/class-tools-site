@@ -170,7 +170,7 @@ var _f=window.fetch;
 window.fetch=function(u,o){
   o=o||{};
   var s=String((u&&u.url!==undefined)?u.url:u), m=String(o.method||"GET").toUpperCase(), h=o.headers||{};
-  if(s.indexOf("tcloudbasegateway")<0){ return _f.apply(this,arguments); }
+  if(s.indexOf("v1/rdb/rest")<0){ return _f.apply(this,arguments); }
   var hdr={};for(var k in h){try{hdr[k.toLowerCase()]=String(h[k]);}catch(e){}}
   window.__reqs.push({url:s,method:m,headers:hdr,body:o.body?String(o.body):""});
   if(s.indexOf("/userdata")>=0){

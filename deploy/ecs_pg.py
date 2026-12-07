@@ -24,6 +24,22 @@
   python deploy\\ecs_pg.py verify --expect <manifest.json> [--db class_tools]
   python deploy\\ecs_pg.py switch-db --db class_tools_cut   # P4 切流：只改 PostgREST 指向的库
 
+数据保留 / 清理（2026-11-30 perf-audit cloud-10/22/25/26；全部默认 dry-run，`--apply` 才删除）：
+  python deploy\\ecs_pg.py retention --days 7            # 会话表过期行（private.class_sessions + public.login_jobs）
+  python deploy\\ecs_pg.py retention --days 7 --list     # 只读预览将删除的行数/表大小
+  python deploy\\ecs_pg.py retention --days 7 --apply    # 执行删除（删除前自动 pg_dump 备份 + 回滚说明）
+  python deploy\\ecs_pg.py ppt-chunks --days 7           # PPT 上传分片 TTL 清理（public.ppt_upload_chunks，ts 毫秒）
+  python deploy\\ecs_pg.py backups --days 14 --keep-prod 7 --keep-old 2  # 旧 dump / 旧库 dump 轮转
+  python deploy\\ecs_pg.py tool-backup --keep 12         # /var/www/tool_backup 发布备份轮转
+  python deploy\\ecs_pg.py monitor                       # 只读监控（PG + 8 服务 + 磁盘归因）
+  python deploy\\ecs_pg.py pgrest-plan                   # 打印 PostgREST 池/超时/行数上限调参计划（不执行）
+
+PG 可观测性（2026-11-30 perf-audit cloud-09；默认 dry-run，`--apply` 才经云助手执行）：
+  python deploy\\ecs_pg.py pg-stats plan                 # 打印 pg_stat_statements 建议配置/步骤/回滚（纯离线）
+  python deploy\\ecs_pg.py pg-stats enable               # 打印可重复执行的启用脚本（不连 ECS）
+  python deploy\\ecs_pg.py pg-stats enable --apply       # 低峰执行：备份 → 写 conf.d → 重启 PG → CREATE EXTENSION → 校验
+  python deploy\\ecs_pg.py pg-stats check --apply        # 只读校验当前配置/扩展/top5 查询（不修改任何东西）
+
 导入 runbook 见 `deploy/migration/IMPORT.md`；总计划 `deploy/migration/PLAN.md`。
 """
 import argparse
@@ -41,6 +57,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import ecs_site  # noqa: E402  (同目录；复用云助手 run_script / ECS 常量)
+import ecs_health  # noqa: E402  (共享 8 服务健康端点 / 磁盘归因目录清单)
 
 # ------------------------------------------------------------------ 常量
 PG_MAJOR = "18"
@@ -74,6 +91,88 @@ TEST_NAME = "测试账号"
 STAGING_BASE = "http://%s%s/" % (ecs_site.ECS_IP, STAGING_PREFIX)
 PROD_BASE = "http://%s%s/" % (ecs_site.ECS_IP, PROD_PREFIX)
 CLOUDBASE_GW = "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/"
+
+
+# PostgREST 调参（perf-audit cloud-07，2026-11-30 参数化）：
+# 默认值与当前生产现状一致（db-pool=10、max-rows 不限），因此不影响既有行为；
+# 需要调优时在 provision 前用环境变量覆盖（新装/重装生效），或按 `pgrest-plan` 的
+# 建议手动改 /etc/class-tools/pgrest.conf（生产变更需低峰 + 备份 + 回归，见 ECS_DEPLOY.md）。
+def _env_int(name, default):
+    raw = os.environ.get(name)
+    if raw is None or str(raw).strip() == "":
+        return int(default)
+    try:
+        return int(str(raw).strip())
+    except ValueError:
+        raise SystemExit("%s 需要整数，收到：%r" % (name, raw))
+
+
+PGREST_DB_POOL = _env_int("CLASS_PGREST_DB_POOL", 10)
+# 获取连接排队超时（秒）：PostgREST 13 配置键 db-pool-acquisition-timeout。
+PGREST_POOL_ACQUISITION_TIMEOUT = _env_int("CLASS_PGREST_POOL_ACQUISITION_TIMEOUT", 10)
+# 单响应最大行数：0 = 不限制（PostgREST 默认）；建议值 1000（cloud-07），确认四端分页用法后启用。
+PGREST_MAX_ROWS = _env_int("CLASS_PGREST_MAX_ROWS", 0)
+# server-timing 需 PostgREST 13 实测支持后再启用；默认不写配置，仅保留注释位。
+PGREST_LOG_LEVEL = (os.environ.get("CLASS_PGREST_LOG_LEVEL") or "info").strip().lower()
+
+# 清理任务（perf-audit cloud-10/22/25/26）：全部默认 dry-run，只有 --apply 才真正删除。
+CLEANUP_BACKUP_DIR = "/opt/class-tools/backup/cleanup"
+TOOL_BACKUP_ROOT = "/var/www/tool_backup"
+DEFAULT_SESSION_GRACE_DAYS = 7
+DEFAULT_PPT_CHUNK_TTL_DAYS = 7
+DEFAULT_BACKUP_KEEP_DAYS = 14
+DEFAULT_TOOL_BACKUP_KEEP = 12
+
+
+# ------------------------------------------------------------------ PG 可观测性（cloud-09，2026-11-30）
+# pg_stat_statements 需要 shared_preload_libraries + 重启 PG + CREATE EXTENSION；
+# 本脚本只生成「可重复执行」的启用脚本与计划，默认 dry-run；--apply 才经云助手执行。
+# 参数可用环境变量覆盖：CLASS_PG_STATS_MAX / CLASS_PG_STATS_TRACK /
+#   CLASS_PG_STATS_TRACK_IO_TIMING / CLASS_PG_STATS_LOG_MIN_MS；
+# 新装/重装时 CLASS_PG_STATS_PROVISION=1 让 provision 直接写入（默认 0，保持原行为）。
+PG_STATS_EXT = "pg_stat_statements"
+PG_STATS_MAX = _env_int("CLASS_PG_STATS_MAX", 5000)
+PG_STATS_TRACK = (os.environ.get("CLASS_PG_STATS_TRACK") or "all").strip().lower()
+PG_STATS_TRACK_IO_TIMING = (os.environ.get("CLASS_PG_STATS_TRACK_IO_TIMING") or "on").strip().lower()
+PG_STATS_LOG_MIN_MS = _env_int("CLASS_PG_STATS_LOG_MIN_MS", 200)
+PG_STATS_PROVISION_ENABLED = (os.environ.get("CLASS_PG_STATS_PROVISION") or "0").strip().lower() in (
+    "1", "true", "yes", "on")
+PG_STATS_CONF_NAME = "20-classtools-pg-stats.conf"
+PG_STATS_CONF = "/etc/postgresql/%s/main/conf.d/%s" % (PG_MAJOR, PG_STATS_CONF_NAME)
+PG_STATS_STATE_DIR = "/var/lib/class-tools"
+
+
+def pg_stats_config(track=None, max_entries=None, track_io_timing=None, log_min_duration_ms=None):
+    """归一化/校验 pg_stat_statements 配置；非法值直接报错（不生成一半脚本）。"""
+    track_value = (track if track is not None else PG_STATS_TRACK).strip().lower()
+    if track_value not in ("top", "all", "none"):
+        raise ValueError("pg_stat_statements.track 只能是 top/all/none，收到：%r" % track)
+    io_value = (track_io_timing if track_io_timing is not None
+                else PG_STATS_TRACK_IO_TIMING).strip().lower()
+    if io_value not in ("on", "off"):
+        raise ValueError("track_io_timing 只能是 on/off，收到：%r" % track_io_timing)
+    max_value = int(max_entries if max_entries is not None else PG_STATS_MAX)
+    if not 100 <= max_value <= 100000:
+        raise ValueError("pg_stat_statements.max 应在 100–100000，收到：%r" % max_value)
+    log_min = int(log_min_duration_ms if log_min_duration_ms is not None else PG_STATS_LOG_MIN_MS)
+    if not 0 <= log_min <= 60000:
+        raise ValueError("log_min_duration_statement 应在 0–60000 ms，收到：%r" % log_min)
+    return {"track": track_value, "max": max_value,
+            "track_io_timing": io_value, "log_min_duration_ms": log_min}
+
+
+def _pg_stats_conf_text(cfg, preload):
+    """生成 conf.d 片段（幂等：同内容重写；回滚=恢复备份/删文件+重启）。"""
+    return ("# perf-audit cloud-09（2026-11-30）：pg_stat_statements 可观测性\n"
+            "# 由 deploy/ecs_pg.py pg-stats enable 生成；手工修改会被下次运行覆盖。\n"
+            "# 回滚：删除本文件（或恢复同目录备份）后重启 PostgreSQL。\n"
+            "shared_preload_libraries = '%s'\n"
+            "pg_stat_statements.max = %d\n"
+            "pg_stat_statements.track = '%s'\n"
+            "track_io_timing = %s\n"
+            "log_min_duration_statement = %d\n"
+            % (preload, cfg["max"], cfg["track"], cfg["track_io_timing"], cfg["log_min_duration_ms"]))
+
 
 
 # ------------------------------------------------------------------ 本机工具
@@ -141,6 +240,23 @@ def _pct(values, q):
 
 # ------------------------------------------------------------------ 远端脚本：provision
 def build_provision_script():
+    # cloud-09：CLASS_PG_STATS_PROVISION=1 时，新装直接把 pg_stat_statements 写进调参文件
+    # 并在建库后 CREATE EXTENSION；默认关闭，保持 provision 既有行为不变。
+    stats = pg_stats_config() if PG_STATS_PROVISION_ENABLED else None
+    stats_tune = ""
+    stats_ext = ""
+    if stats:
+        stats_tune = ("shared_preload_libraries = 'pg_stat_statements'\n"
+                      "pg_stat_statements.max = %d\n"
+                      "pg_stat_statements.track = '%s'\n"
+                      "track_io_timing = %s\n"
+                      % (stats["max"], stats["track"], stats["track_io_timing"]))
+        stats_ext = (
+            'echo "=== 4b. pg_stat_statements 扩展（cloud-09） ==="\n'
+            'runuser -u postgres -- psql -q -d "$DB" -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"\n'
+            'runuser -u postgres -- psql -tAc "SELECT \'pg_stat_statements=\'||extversion '
+            'FROM pg_extension WHERE extname=\'pg_stat_statements\'" -d "$DB"\n')
+    log_min_ms = str(stats["log_min_duration_ms"]) if stats else "1000"
     return r"""#!/bin/bash
 set -euo pipefail
 export LC_ALL=C
@@ -180,7 +296,8 @@ effective_cache_size = 2GB
 work_mem = 8MB
 maintenance_work_mem = 128MB
 max_connections = 80
-log_min_duration_statement = 1000
+log_min_duration_statement = __PG_LOG_MIN_MS__
+__PG_STATS_TUNE__
 PGCONF
 )
 if grep -q "include_dir = 'conf.d'" "/etc/postgresql/${PG_MAJOR}/main/postgresql.conf"; then
@@ -233,6 +350,7 @@ else
   echo "已创建（C locale / UTF8）：$(runuser -u postgres -- psql -tAc "SELECT datname||' collate='||datcollate||' ctype='||datctype||' enc='||pg_encoding_to_char(encoding) FROM pg_database WHERE datname='$DB'")"
 fi
 runuser -u postgres -- psql -q -d "$DB" -c "GRANT CONNECT ON DATABASE \"$DB\" TO authenticator"
+__PG_STATS_EXT__
 
 echo "=== 5. PostgREST 运行时用户 + 配置（密码 0600，不回显） ==="
 if ! id -u pgrest >/dev/null 2>&1; then
@@ -249,11 +367,15 @@ db-uri = "postgres://authenticator:${PASS_AT}127.0.0.1:5432/${DB}"
 db-schemas = "public"
 db-anon-role = "anon"
 db-extra-search-path = "public"
-db-pool = "10"
+db-pool = "__PGREST_DB_POOL__"
+db-pool-acquisition-timeout = __PGREST_POOL_ACQ_TIMEOUT__
+db-max-rows = __PGREST_MAX_ROWS__
 server-host = "127.0.0.1"
 server-port = 3000
 db-channel-enabled = true
-log-level = "info"
+log-level = "__PGREST_LOG_LEVEL__"
+# server-timing（cloud-07，可选）：需 PostgREST 13 实测支持后再取消下一行注释
+# server-timing = true
 PGCONF
 chown pgrest:pgrest "$CONF"
 chmod 600 "$CONF"
@@ -393,6 +515,13 @@ echo "PROVISION_OK $(date -Is)"
    .replace("__PGREST_CONF__", PGREST_CONF).replace("__PGREST_SERVICE__", PGREST_SERVICE) \
    .replace("__PGREST_BIN_DIR__", PGREST_DIR) \
    .replace("__BACKUP_DIR__", BACKUP_DIR).replace("__BACKUP_SCRIPT__", BACKUP_SCRIPT) \
+   .replace("__PGREST_DB_POOL__", str(PGREST_DB_POOL)) \
+   .replace("__PGREST_POOL_ACQ_TIMEOUT__", str(PGREST_POOL_ACQUISITION_TIMEOUT)) \
+   .replace("__PGREST_MAX_ROWS__", str(PGREST_MAX_ROWS)) \
+   .replace("__PGREST_LOG_LEVEL__", PGREST_LOG_LEVEL) \
+   .replace("__PG_LOG_MIN_MS__", log_min_ms) \
+   .replace("__PG_STATS_TUNE__", stats_tune.rstrip("\n")) \
+   .replace("__PG_STATS_EXT__", stats_ext.rstrip("\n")) \
    .replace("__MIRRORS__", " ".join('"%s"' % m for m in PGREST_MIRRORS))
 
 
@@ -1582,11 +1711,602 @@ echo "SWITCH_OK $(date -Is)"
     return 1
 
 
+# ------------------------------------------------------------------ 数据保留/清理（cloud-10/22/25/26）
+# 统一原则（2026-11-30）：
+#   * 默认 dry-run：只打印远端脚本/清单，不连接 ECS；`--list` 只读预览，`--apply` 才删除；
+#   * 所有删除脚本在执行前打印目标库/行数/文件与大小，apply 时先落备份或清单；
+#   * 会话/口令类数据删除不可恢复，回滚只能依赖删除前 dump（脚本会打印回滚命令）。
+
+CLEANUP_PRELUDE = r"""#!/bin/bash
+set -uo pipefail
+export LC_ALL=C
+APPLY="__APPLY__"
+CONF="/etc/class-tools/pgrest.conf"
+DB="$(sed -n 's|^db-uri = "postgres://[^/]*/\([A-Za-z0-9_]*\)".*|\1|p' "$CONF" 2>/dev/null | head -1)"
+[ -n "$DB" ] || DB="class_tools_cut"
+PSQL="runuser -u postgres -- psql -q -X -d $DB"
+BK_ROOT="__CLEANUP_BACKUP_DIR__"
+echo "db=$DB apply=$APPLY"
+"""
+
+RETENTION_SCRIPT = CLEANUP_PRELUDE + r"""
+DAYS="__DAYS__"
+SESS_WHERE="expires_at < now() - interval '${DAYS} days'"
+JOBS_MS=$(( DAYS * 86400 * 1000 ))
+JOBS_WHERE="expires_at < (extract(epoch from now()) * 1000)::bigint - ${JOBS_MS}"
+echo "=== 会话表保留策略（cloud-10：宽限 ${DAYS} 天） ==="
+echo "sessions_total=$($PSQL -tAc 'SELECT count(*) FROM private.class_sessions' 2>/dev/null | tr -d ' ')"
+echo "sessions_expired=$($PSQL -tAc "SELECT count(*) FROM private.class_sessions WHERE ${SESS_WHERE}" 2>/dev/null | tr -d ' ')"
+echo "sessions_oldest=$($PSQL -tAc 'SELECT min(expires_at) FROM private.class_sessions' 2>/dev/null | tr -d ' ')"
+echo "sessions_size=$($PSQL -tAc "SELECT pg_size_pretty(pg_total_relation_size('private.class_sessions'))" 2>/dev/null | tr -d ' ')"
+echo "login_jobs_total=$($PSQL -tAc 'SELECT count(*) FROM public.login_jobs' 2>/dev/null | tr -d ' ')"
+echo "login_jobs_expired=$($PSQL -tAc "SELECT count(*) FROM public.login_jobs WHERE ${JOBS_WHERE}" 2>/dev/null | tr -d ' ')"
+echo "login_jobs_size=$($PSQL -tAc "SELECT pg_size_pretty(pg_total_relation_size('public.login_jobs'))" 2>/dev/null | tr -d ' ')"
+if [ "$APPLY" != "1" ]; then
+  echo "RETENTION_DRY_RUN（只读预览；确认后加 --apply 执行删除）"
+  exit 0
+fi
+TS=$(date +%Y%m%d-%H%M%S)
+BK="$BK_ROOT/$TS-retention"
+mkdir -p "$BK"; chmod 700 "$BK"
+echo "=== 删除前备份（含 token/口令字段，0700 root，勿外传） ==="
+runuser -u postgres -- pg_dump -Fc -d "$DB" -t private.class_sessions -t public.login_jobs > "$BK/retention-before.dump" \
+  || { echo "FATAL 删除前备份失败，中止"; exit 3; }
+chmod 600 "$BK/retention-before.dump"
+echo "backup=$BK/retention-before.dump $(stat -c%s "$BK/retention-before.dump") B"
+DEL_S=$($PSQL -tAc "WITH d AS (DELETE FROM private.class_sessions WHERE ${SESS_WHERE} RETURNING 1) SELECT count(*) FROM d" | tr -d ' ')
+DEL_J=$($PSQL -tAc "WITH d AS (DELETE FROM public.login_jobs WHERE ${JOBS_WHERE} RETURNING 1) SELECT count(*) FROM d" | tr -d ' ')
+echo "deleted_sessions=$DEL_S deleted_login_jobs=$DEL_J"
+$PSQL -c "VACUUM (ANALYZE) private.class_sessions" >/dev/null 2>&1 || true
+$PSQL -c "VACUUM (ANALYZE) public.login_jobs" >/dev/null 2>&1 || true
+echo "sessions_after=$($PSQL -tAc 'SELECT count(*) FROM private.class_sessions' 2>/dev/null | tr -d ' ')"
+echo "RETENTION_APPLIED"
+echo "回滚：过期会话/口令行已失效，删除不可恢复；审计介质 $BK/retention-before.dump"
+echo "      （pg_restore -l 查看；四端登录回归：ecs_pg.py smoke --show-token-len）"
+"""
+
+PPT_CHUNKS_SCRIPT = CLEANUP_PRELUDE + r"""
+DAYS="__DAYS__"
+NOW_MS=$(( $(date +%s) * 1000 - DAYS * 86400 * 1000 ))
+echo "=== PPT 上传分片 TTL 清理（cloud-22：保留 ${DAYS} 天给慢转换/重试） ==="
+echo "chunks_total=$($PSQL -tAc 'SELECT count(*) FROM public.ppt_upload_chunks' 2>/dev/null | tr -d ' ')"
+echo "chunks_expired=$($PSQL -tAc "SELECT count(*) FROM public.ppt_upload_chunks WHERE ts < ${NOW_MS}" 2>/dev/null | tr -d ' ')"
+echo "chunks_live=$($PSQL -tAc "SELECT count(*) FROM public.ppt_upload_chunks WHERE ts >= ${NOW_MS}" 2>/dev/null | tr -d ' ')"
+echo "chunks_oldest_ts=$($PSQL -tAc 'SELECT min(ts) FROM public.ppt_upload_chunks' 2>/dev/null | tr -d ' ')"
+echo "chunks_size=$($PSQL -tAc "SELECT pg_size_pretty(pg_total_relation_size('public.ppt_upload_chunks'))" 2>/dev/null | tr -d ' ')"
+if [ "$APPLY" != "1" ]; then
+  echo "PPT_CHUNKS_DRY_RUN（只读预览；确认后加 --apply 执行删除）"
+  exit 0
+fi
+TS=$(date +%Y%m%d-%H%M%S)
+BK="$BK_ROOT/$TS-ppt-chunks"
+mkdir -p "$BK"; chmod 700 "$BK"
+echo "=== 删除前备份分片表 ==="
+runuser -u postgres -- pg_dump -Fc -d "$DB" -t public.ppt_upload_chunks > "$BK/ppt-chunks-before.dump" \
+  || { echo "FATAL 删除前备份失败，中止"; exit 3; }
+chmod 600 "$BK/ppt-chunks-before.dump"
+echo "backup=$BK/ppt-chunks-before.dump $(stat -c%s "$BK/ppt-chunks-before.dump") B"
+DEL=$($PSQL -tAc "WITH d AS (DELETE FROM public.ppt_upload_chunks WHERE ts < ${NOW_MS} RETURNING 1) SELECT count(*) FROM d" | tr -d ' ')
+echo "deleted_chunks=$DEL"
+$PSQL -c "VACUUM (ANALYZE) public.ppt_upload_chunks" >/dev/null 2>&1 || true
+echo "chunks_after=$($PSQL -tAc 'SELECT count(*) FROM public.ppt_upload_chunks' 2>/dev/null | tr -d ' ')"
+echo "PPT_CHUNKS_APPLIED"
+echo "回滚：BACKUP $BK/ppt-chunks-before.dump（pg_restore --data-only -t public.ppt_upload_chunks）"
+echo "      回归：PPT 上传→转换→下载 E2E；确认没有正在转换的 deck 被删（保留 ${DAYS} 天宽限）"
+"""
+
+BACKUPS_ROTATE_SCRIPT = r"""#!/bin/bash
+set -uo pipefail
+export LC_ALL=C
+APPLY="__APPLY__"
+DIR="__BACKUP_DIR__"
+DAYS="__DAYS__"
+KEEP_PROD="__KEEP_PROD__"
+KEEP_OLD="__KEEP_OLD__"
+CONF="/etc/class-tools/pgrest.conf"
+CURRENT_DB="$(sed -n 's|^db-uri = "postgres://[^/]*/\([A-Za-z0-9_]*\)".*|\1|p' "$CONF" 2>/dev/null | head -1)"
+[ -n "$CURRENT_DB" ] || CURRENT_DB="class_tools_cut"
+echo "dir=$DIR current_db=$CURRENT_DB days=$DAYS keep_prod=$KEEP_PROD keep_old=$KEEP_OLD apply=$APPLY"
+python3 - "$DIR" "$DAYS" "$KEEP_PROD" "$KEEP_OLD" "$CURRENT_DB" "$APPLY" <<'PY'
+import glob
+import os
+import sys
+import time
+
+directory, days, keep_prod, keep_old, current_db, apply_flag = sys.argv[1:7]
+days, keep_prod, keep_old = int(days), max(1, int(keep_prod)), max(1, int(keep_old))
+files = [p for p in glob.glob(os.path.join(directory, "*.dump")) if os.path.isfile(p)]
+files.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+now = time.time()
+
+
+def age_days(path):
+    return (now - os.path.getmtime(path)) / 86400.0
+
+
+prod = [p for p in files if os.path.basename(p).startswith(current_db + "-")]
+old = [p for p in files if p not in prod]
+print("dump_total=%d prod=%d old_db=%d" % (len(files), len(prod), len(old)))
+delete = []
+for group, keep in ((prod, keep_prod), (old, keep_old)):
+    for path in group:
+        age = age_days(path)
+        name = os.path.basename(path)
+        size = os.path.getsize(path)
+        if path in group[:keep]:
+            print("KEEP_DUMP %s %d B age=%.1fd（保留最近 %d 份）" % (name, size, age, keep))
+        elif age > days:
+            print("DELETE_DUMP %s %d B age=%.1fd" % (name, size, age))
+            delete.append(path)
+        else:
+            print("KEEP_DUMP %s %d B age=%.1fd（未超过 %d 天）" % (name, size, age, days))
+if not apply_flag == "1":
+    print("BACKUPS_DRY_RUN（只读预览；确认后加 --apply 执行删除）")
+    sys.exit(0)
+freed = sum(os.path.getsize(p) for p in delete)
+for path in delete:
+    os.unlink(path)
+print("BACKUPS_APPLIED deleted=%d freed_bytes=%d" % (len(delete), freed))
+print("回滚：备份文件删除不可恢复；确认 OSS 异地备份（ecs_pg.py offsite）仍有最近版本")
+PY
+echo "=== 目录剩余 ==="
+du -sh "$DIR" 2>/dev/null || true
+ls -1t "$DIR"/*.dump 2>/dev/null | head -6 || true
+"""
+
+TOOL_BACKUP_ROTATE_SCRIPT = r"""#!/bin/bash
+set -uo pipefail
+export LC_ALL=C
+APPLY="__APPLY__"
+ROOT="__ROOT__"
+KEEP="__KEEP__"
+echo "root=$ROOT keep=$KEEP apply=$APPLY"
+python3 - "$ROOT" "$KEEP" "$APPLY" <<'PY'
+import os
+import shutil
+import sys
+
+root, keep, apply_flag = sys.argv[1], max(1, int(sys.argv[2])), sys.argv[3]
+entries = []
+for name in os.listdir(root):
+    path = os.path.join(root, name)
+    if os.path.dirname(path) != root:
+        continue
+    if os.path.islink(path) or not os.path.isdir(path):
+        continue
+    size = 0
+    for dirpath, _dirnames, filenames in os.walk(path):
+        for filename in filenames:
+            fp = os.path.join(dirpath, filename)
+            try:
+                if os.path.isfile(fp) and not os.path.islink(fp):
+                    size += os.path.getsize(fp)
+            except OSError:
+                pass
+    entries.append((os.path.getmtime(path), path, size))
+entries.sort(reverse=True)
+print("dirs_total=%d keep=%d" % (len(entries), keep))
+delete = []
+for index, (_mtime, path, size) in enumerate(entries):
+    if index < keep:
+        print("KEEP_DIR %s %d B" % (os.path.basename(path), size))
+    else:
+        print("DELETE_DIR %s %d B" % (os.path.basename(path), size))
+        delete.append(path)
+if apply_flag != "1":
+    print("TOOL_BACKUP_DRY_RUN（只读预览；确认后加 --apply 执行删除）")
+    sys.exit(0)
+freed = 0
+for path in delete:
+    size = 0
+    for dirpath, _dirnames, filenames in os.walk(path):
+        for filename in filenames:
+            try:
+                size += os.path.getsize(os.path.join(dirpath, filename))
+            except OSError:
+                pass
+    shutil.rmtree(path, ignore_errors=True)
+    freed += size
+print("TOOL_BACKUP_APPLIED deleted_dirs=%d freed_bytes=%d" % (len(delete), freed))
+print("回滚：/var/www/tool_backup 是 apply 前的回滚点（旧 index.html/Caddyfile）；删除不可恢复，")
+print("      保留最新 %d 份即可覆盖最近发布回滚；更早历史可从 git/OSS 重新生成。" % keep)
+PY
+echo "=== 剩余目录 ==="
+ls -1t "$ROOT" 2>/dev/null | head -12 || true
+"""
+
+
+def _cleanup_script(template, **values):
+    script = template
+    for key, value in values.items():
+        script = script.replace("__%s__" % key, str(value))
+    return script
+
+
+def _cleanup_dispatch(ns, script, label):
+    """dry-run 只打印；--list 只读预览；--apply 执行（需要显式 flag）。"""
+    if not (ns.list or ns.apply):
+        print(script)
+        print("[dry-run] 未连接 ECS。预览只读清单加 --list；执行删除加 --apply。")
+        return 0
+    ok, out = _remote(script, label, timeout=240, wait=480)
+    if ns.apply:
+        marker = "APPLIED"
+        if not ok or marker not in out:
+            print("\n[%s] FAIL（见上方输出；未 APPLIED 不会误报成功）" % label)
+            return 1
+        print("\n[%s] 已执行删除；回滚说明见上方输出。" % label)
+        return 0
+    if not ok:
+        print("\n[%s] FAIL（见上方输出）" % label)
+        return 1
+    return 0
+
+
+# 统一入口：--list/--apply 走远端；两个都缺省时打印脚本（纯离线 dry-run）
+def cleanup_command(ns):
+    if ns.kind == "sessions":
+        script = _cleanup_script(RETENTION_SCRIPT, APPLY="1" if ns.apply else "0",
+                                 DAYS=int(ns.days), CLEANUP_BACKUP_DIR=CLEANUP_BACKUP_DIR)
+        label = "pg-retention"
+    elif ns.kind == "ppt-chunks":
+        script = _cleanup_script(PPT_CHUNKS_SCRIPT, APPLY="1" if ns.apply else "0",
+                                 DAYS=int(ns.days), CLEANUP_BACKUP_DIR=CLEANUP_BACKUP_DIR)
+        label = "pg-ppt-chunks"
+    elif ns.kind == "backups":
+        script = _cleanup_script(BACKUPS_ROTATE_SCRIPT, APPLY="1" if ns.apply else "0",
+                                 BACKUP_DIR=BACKUP_DIR, DAYS=int(ns.days),
+                                 KEEP_PROD=int(ns.keep_prod), KEEP_OLD=int(ns.keep_old))
+        label = "pg-backups"
+    else:
+        script = _cleanup_script(TOOL_BACKUP_ROTATE_SCRIPT, APPLY="1" if ns.apply else "0",
+                                 ROOT=TOOL_BACKUP_ROOT, KEEP=int(ns.keep))
+        label = "tool-backup"
+    return _cleanup_dispatch(ns, script, label)
+
+
+# ------------------------------------------------------------------ PostgREST 参数计划（cloud-07）
+PGREST_PLAN_RECOMMENDED = {
+    "db-pool": 15,
+    "db-pool-acquisition-timeout": 10,
+    "db-max-rows": 1000,
+    "log-level": "warn",
+}
+
+
+def pgrest_plan(pool=None, acquisition_timeout=None, max_rows=None, log_level=None):
+    """打印 PostgREST 调参计划（只打印，不连接 ECS、不改配置）。"""
+    proposed = dict(PGREST_PLAN_RECOMMENDED)
+    if pool is not None:
+        proposed["db-pool"] = int(pool)
+    if acquisition_timeout is not None:
+        proposed["db-pool-acquisition-timeout"] = int(acquisition_timeout)
+    if max_rows is not None:
+        proposed["db-max-rows"] = int(max_rows)
+    if log_level:
+        proposed["log-level"] = str(log_level).strip().lower()
+    print("== PostgREST 参数计划（perf-audit cloud-07，只打印不执行）==")
+    print("当前生产（2026-11-28 报告）：db-pool=10、db-pool-acquisition-timeout 未显式设置、")
+    print("  db-max-rows 未设置（不限制）、log-level=info；max_connections=80，连接约 18/80。")
+    print("\n建议目标（改配置生成 + 文档，不直接应用）：")
+    for key in ("db-pool", "db-pool-acquisition-timeout", "db-max-rows", "log-level"):
+        print("  %-28s %s" % (key, proposed[key]))
+    print("\n注意：")
+    print("  * db-pool 10→15 占用 5 条 PG 连接（当前余量 62，安全），但需压测 20 并发确认；")
+    print("  * db-max-rows=1000 需先确认四端列表分页用法（当前列表均有 limit），否则可能截断；")
+    print("  * log-level=warn 会减少请求级排障信息，访问日志由 Caddy access log 承担（cloud-18）；")
+    print("  * server-timing 是否受 PostgREST 13 支持需 staging 实测，默认不写入配置。")
+    print("\n应用步骤（生产变更，低峰执行，先备份；不要在终端打印 pgrest.conf 内容）：")
+    print("  1) cp -a /etc/class-tools/pgrest.conf /etc/class-tools/pgrest.conf.bak-$(date +%Y%m%d-%H%M%S)")
+    print("  2) 用 python 精确改键值（若键不存在则追加）：")
+    print("       python3 - <<'PY'")
+    print("       import re")
+    print("       path = '/etc/class-tools/pgrest.conf'")
+    print("       text = open(path, encoding='utf-8').read()")
+    print("       updates = %r" % proposed)
+    print("       for key, value in updates.items():")
+    print("           text, n = re.subn(r'(?m)^' + re.escape(key) + r'\\s*=.*$', key + ' = ' + str(value), text)")
+    print("           if n != 1:")
+    print("               text += '\\n' + key + ' = ' + str(value) + '\\n'")
+    print("       open(path, 'w', encoding='utf-8').write(text)")
+    print("       PY")
+    print("  3) chown pgrest:pgrest /etc/class-tools/pgrest.conf; chmod 600 /etc/class-tools/pgrest.conf")
+    print("  4) systemctl restart class-tools-pgrest")
+    print("     curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:3000/   # 期望 200")
+    print("  5) 压测 20 并发 REST；runuser -u postgres -- psql -tAc 'select count(*) from pg_stat_activity'")
+    print("  回滚：cp -a 备份文件回 /etc/class-tools/pgrest.conf && systemctl restart class-tools-pgrest")
+    print("\n新装/重装可直接用环境变量生成：")
+    print("  CLASS_PGREST_DB_POOL=15 CLASS_PGREST_POOL_ACQUISITION_TIMEOUT=10 \\")
+    print("  CLASS_PGREST_MAX_ROWS=1000 CLASS_PGREST_LOG_LEVEL=warn python deploy\\ecs_pg.py provision --dry-run")
+    return 0
+
+
+# ------------------------------------------------------------------ PG 可观测性（cloud-09）
+# 目标：pg_stat_statements 按 SQL 统计耗时/调用次数，补齐日志/监控看不到的慢查询；
+# 生成/校验配置建议（shared_preload_libraries、pg_stat_statements.track），默认 dry-run。
+# 本节的脚本均为「可重复执行」：已达标时不重启 PG，只补 CREATE EXTENSION / 校验。
+PG_STATS_ENABLE_SCRIPT = r"""#!/bin/bash
+set -uo pipefail
+export LC_ALL=C
+PG_MAJOR="__PG_MAJOR__"
+STAT_MAX="__STAT_MAX__"
+STAT_TRACK="__STAT_TRACK__"
+STAT_IO="__STAT_IO__"
+LOG_MIN_MS="__LOG_MIN_MS__"
+CONF_FILE="__CONF_FILE__"
+CONF_NAME="__CONF_NAME__"
+STATE_DIR="__STATE_DIR__"
+BK_ROOT="/opt/class-tools/backup/pg"
+AUTO="/etc/postgresql/${PG_MAJOR}/main/postgresql.auto.conf"
+PSQL="runuser -u postgres -- psql -q -X -d postgres"
+TS=$(date +%Y%m%d-%H%M%S)
+
+echo "== pg_stat_statements 启用（cloud-09，可重复执行；默认不打印任何凭据）=="
+[ -f "/usr/lib/postgresql/${PG_MAJOR}/lib/pg_stat_statements.so" ] \
+  || { echo "FATAL 缺少 pg_stat_statements.so（先 apt-get install -y postgresql-contrib）"; exit 3; }
+if [ -f "$AUTO" ] && grep -q '^shared_preload_libraries' "$AUTO"; then
+  echo "FATAL postgresql.auto.conf 已有 shared_preload_libraries（ALTER SYSTEM 设置会覆盖 conf.d）；"
+  echo "      请先人工确认并清理该行后再运行，避免两处配置打架。"
+  exit 4
+fi
+if [ -f "$CONF_FILE" ]; then cp -a "$CONF_FILE" "/tmp/pg-stats-conf.$$.old"; fi
+CONF_DIR="$(dirname "$CONF_FILE")"
+[ -d "$CONF_DIR" ] || { echo "FATAL conf.d 目录不存在：$CONF_DIR"; exit 4; }
+# 目标库：与 PostgREST 当前 db-uri 对齐（切流后为 class_tools_cut）
+CONF="/etc/class-tools/pgrest.conf"
+DB="$(sed -n 's|^db-uri = "postgres://[^/]*/\([A-Za-z0-9_]*\)".*|\1|p' "$CONF" 2>/dev/null | head -1)"
+[ -n "$DB" ] || DB="class_tools_cut"
+
+BEFORE_PRELOAD=$($PSQL -tAc "show shared_preload_libraries" 2>/dev/null | tr -d ' ' || true)
+BEFORE_MAX=$($PSQL -tAc "show pg_stat_statements.max" 2>/dev/null | tr -d ' ' || true)
+BEFORE_TRACK=$($PSQL -tAc "show pg_stat_statements.track" 2>/dev/null | tr -d ' ' || true)
+BEFORE_IO=$($PSQL -tAc "show track_io_timing" 2>/dev/null | tr -d ' ' || true)
+BEFORE_LOG=$($PSQL -tAc "show log_min_duration_statement" 2>/dev/null | tr -d ' ' || true)
+echo "before: preload=${BEFORE_PRELOAD:-<empty>} max=${BEFORE_MAX:-<unavailable>} track=${BEFORE_TRACK:-<unavailable>} io=${BEFORE_IO:-<unavailable>} log_min=${BEFORE_LOG:-<unavailable>}"
+mkdir -p "$STATE_DIR" "$BK_ROOT"
+umask 077
+printf 'shared_preload_libraries=%s\npg_stat_statements.max=%s\npg_stat_statements.track=%s\ntrack_io_timing=%s\nlog_min_duration_statement=%s\n' \
+  "${BEFORE_PRELOAD:-}" "${BEFORE_MAX:-}" "${BEFORE_TRACK:-}" "${BEFORE_IO:-}" "${BEFORE_LOG:-}" \
+  > "$STATE_DIR/pg-stats-before.txt"
+chmod 600 "$STATE_DIR/pg-stats-before.txt"
+
+# 保留已有 preload 库，只追加 pg_stat_statements（已在列表则不变）
+if [ -z "${BEFORE_PRELOAD:-}" ]; then
+  NEW_PRELOAD="pg_stat_statements"
+elif printf '%s' "$BEFORE_PRELOAD" | tr ',' '\n' | grep -qx 'pg_stat_statements'; then
+  NEW_PRELOAD="$BEFORE_PRELOAD"
+else
+  NEW_PRELOAD="${BEFORE_PRELOAD},pg_stat_statements"
+fi
+case "$NEW_PRELOAD" in *"'"*) echo "FATAL shared_preload_libraries 含引号，中止"; exit 5;; esac
+
+BK="$BK_ROOT/pg-stats-$TS"
+mkdir -p "$BK"; chmod 700 "$BK"
+TMP=$(mktemp)
+cat > "$TMP" <<CONF
+# perf-audit cloud-09（2026-11-30）：pg_stat_statements 可观测性
+# 由 deploy/ecs_pg.py pg-stats enable 生成；手工修改会被下次运行覆盖。
+# 回滚：删除本文件（或恢复 $BK 下备份）后执行 pg_ctlcluster ${PG_MAJOR} main restart。
+shared_preload_libraries = '${NEW_PRELOAD}'
+pg_stat_statements.max = ${STAT_MAX}
+pg_stat_statements.track = '${STAT_TRACK}'
+track_io_timing = ${STAT_IO}
+log_min_duration_statement = ${LOG_MIN_MS}
+CONF
+FILE_CHANGED=0
+if [ -f "$CONF_FILE" ] && cmp -s "$TMP" "$CONF_FILE"; then
+  echo "配置文件未变化：$CONF_FILE"
+  rm -f "$TMP"
+else
+  FILE_CHANGED=1
+  if [ -f "$CONF_FILE" ]; then cp -a "$CONF_FILE" "$BK/$CONF_NAME.old"; fi
+  if [ -f "$AUTO" ]; then cp -a "$AUTO" "$BK/postgresql.auto.conf.old"; fi
+  install -m 0644 "$TMP" "$CONF_FILE"
+  rm -f "$TMP"
+  echo "已写入配置：$CONF_FILE（备份 $BK）"
+fi
+
+NEED_RESTART=0
+case ",${BEFORE_PRELOAD}," in *,pg_stat_statements,*) : ;; *) NEED_RESTART=1 ;; esac
+[ "${BEFORE_MAX:-}" = "$STAT_MAX" ] || NEED_RESTART=1
+NEED_RELOAD=0
+[ "${BEFORE_TRACK:-}" = "$STAT_TRACK" ] || NEED_RELOAD=1
+[ "${BEFORE_IO:-}" = "$STAT_IO" ] || NEED_RELOAD=1
+[ "${BEFORE_LOG:-}" = "$LOG_MIN_MS" ] || NEED_RELOAD=1
+
+if [ "$NEED_RESTART" = "1" ]; then
+  echo "重启 PostgreSQL（shared_preload_libraries / pg_stat_statements.max 变更；低峰窗口，PostgREST 会自动重连）"
+  if ! pg_ctlcluster "$PG_MAJOR" main restart; then
+    echo "FATAL PostgreSQL 重启失败，正在回滚配置"
+    rm -f "$CONF_FILE"
+    if [ -f "$BK/$CONF_NAME.old" ]; then install -m 0644 "$BK/$CONF_NAME.old" "$CONF_FILE"; fi
+    pg_ctlcluster "$PG_MAJOR" main start || true
+    exit 6
+  fi
+  for i in $(seq 1 60); do pg_isready -q && break; sleep 1; done
+  pg_isready || { echo "FATAL PostgreSQL 重启后未就绪"; exit 7; }
+elif [ "$NEED_RELOAD" = "1" ] || [ "$FILE_CHANGED" = "1" ]; then
+  echo "reload PostgreSQL（track/io/log 参数可动态生效）"
+  pg_ctlcluster "$PG_MAJOR" main reload || systemctl reload postgresql || true
+else
+  echo "配置已是目标值（幂等无操作，不重启/不 reload）"
+fi
+
+NOW_PRELOAD=$($PSQL -tAc "show shared_preload_libraries" 2>/dev/null | tr -d ' ')
+case ",${NOW_PRELOAD}," in
+  *,pg_stat_statements,*) echo "preload_ok=$NOW_PRELOAD" ;;
+  *) echo "FATAL 重启后 shared_preload_libraries 未包含 pg_stat_statements（检查 conf.d include 顺序）；当前=$NOW_PRELOAD"; exit 8 ;;
+esac
+
+echo "== CREATE EXTENSION IF NOT EXISTS pg_stat_statements（db=$DB）=="
+runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 -d "$DB" \
+  -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" \
+  || { echo "FATAL 扩展创建失败（journalctl -u postgresql -n 40）"; exit 9; }
+EXT=$($PSQL -d "$DB" -tA -c "select extversion from pg_extension where extname='pg_stat_statements'" 2>/dev/null | tr -d ' ')
+echo "extension_version=${EXT:-MISSING}"
+
+echo "== 当前配置 =="
+$PSQL -tA -c "select name||' = '||setting from pg_settings where name in ('shared_preload_libraries','pg_stat_statements.max','pg_stat_statements.track','track_io_timing','log_min_duration_statement') order by name"
+STAT_ROWS=$($PSQL -d "$DB" -tA -c "select count(*) from pg_stat_statements" 2>/dev/null | tr -d ' ')
+echo "pg_stat_statements_rows=${STAT_ROWS:-0}"
+HTTP=$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:3000/ 2>/dev/null || echo 000)
+echo "postgrest_http=$HTTP"
+[ "$HTTP" = "200" ] || echo "WARN PostgREST 未返回 200（稍等重连；journalctl -u class-tools-pgrest）"
+echo "PG_STATS_OK changed=$FILE_CHANGED restart=$NEED_RESTART reload=$NEED_RELOAD"
+echo "回滚（配置）：rm -f $CONF_FILE && pg_ctlcluster $PG_MAJOR main restart"
+echo "回滚（扩展，可选）：runuser -u postgres -- psql -d $DB -c 'DROP EXTENSION IF EXISTS pg_stat_statements'"
+echo "回滚参考：$STATE_DIR/pg-stats-before.txt（仅 GUC 值）；配置备份：$BK"
+"""
+
+PG_STATS_CHECK_SCRIPT = r"""#!/bin/bash
+set -uo pipefail
+export LC_ALL=C
+PSQL="runuser -u postgres -- psql -X"
+CONF="/etc/class-tools/pgrest.conf"
+DB="$(sed -n 's|^db-uri = "postgres://[^/]*/\([A-Za-z0-9_]*\)".*|\1|p' "$CONF" 2>/dev/null | head -1)"
+[ -n "$DB" ] || DB="class_tools_cut"
+echo "== pg_stat_statements 只读校验（cloud-09；不修改任何配置/数据）=="
+$PSQL -tA -d postgres -c "select name||' = '||setting from pg_settings where name in ('shared_preload_libraries','pg_stat_statements.max','pg_stat_statements.track','track_io_timing','log_min_duration_statement') order by name" 2>/dev/null
+EXT=$($PSQL -tA -d "$DB" -c "select coalesce(extversion,'') from pg_extension where extname='pg_stat_statements'" 2>/dev/null | tr -d ' ')
+if [ -z "$EXT" ]; then
+  echo "extension=MISSING（先运行：python deploy\\ecs_pg.py pg-stats enable --apply）"
+  echo "PG_STATS_CHECK_MISSING"
+  exit 4
+fi
+echo "extension_version=$EXT"
+ROWS=$($PSQL -tA -d "$DB" -c "select count(*) from pg_stat_statements" 2>/dev/null | tr -d ' ')
+echo "rows=${ROWS:-0}"
+echo "--- top5 by total_exec_time（query 截断 160 字；扩展协议字面量会归一为参数占位符）---"
+$PSQL -tA -F '|' -d "$DB" -c "select queryid, calls, round(total_exec_time::numeric, 2), round(mean_exec_time::numeric, 2), left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 160) from pg_stat_statements order by total_exec_time desc limit 5" 2>/dev/null
+echo "PG_STATS_CHECK_OK"
+"""
+
+
+def pg_stats_plan(track=None, max_entries=None, track_io_timing=None, log_min_duration_ms=None):
+    """打印 pg_stat_statements 配置建议/ECS 操作步骤/回滚（纯离线，不连接 ECS）。"""
+    try:
+        cfg = pg_stats_config(track, max_entries, track_io_timing, log_min_duration_ms)
+    except ValueError as exc:
+        print("[x] %s" % exc)
+        return 2
+    print("== PostgreSQL 可观测性计划（perf-audit cloud-09，只打印不执行）==")
+    print("当前生产（2026-11-28 报告）：无 shared_preload_libraries / 无 pg_stat_statements，")
+    print("  log_min_duration_statement=1000（只记录 >1s 的 SQL），monitor 只有存活/连接/磁盘指标；")
+    print("  所有延迟结论来自 smoke 的 P50≈60ms，不是 PG 内部统计。")
+    print("")
+    print("建议配置（写入 /etc/postgresql/18/main/conf.d/20-classtools-pg-stats.conf）：")
+    print("  shared_preload_libraries = 'pg_stat_statements'   # 保留已有库，追加本库")
+    print("  pg_stat_statements.max   = %d" % cfg["max"])
+    print("  pg_stat_statements.track = '%s'   # all 才能看到 RPC/函数内部的嵌套 SQL" % cfg["track"])
+    print("  track_io_timing          = %s" % cfg["track_io_timing"])
+    print("  log_min_duration_statement = %d   # 慢查询日志阈值（ms）" % cfg["log_min_duration_ms"])
+    print("")
+    print("收益：慢查询/索引缺失从「猜」变为「查」；monitor 每 10 分钟把 top5 total/mean 耗时写入")
+    print("  /var/lib/class-tools/pg-monitor.json（新字段 pg_stats / pg_top_queries，诊断页 18 行契约不变）。")
+    print("")
+    print("ECS 操作步骤（生产变更，低峰窗口，先 dry-run 评审）：")
+    print("  1) python deploy\\ecs_pg.py pg-stats enable            # 只打印脚本，不连 ECS")
+    print("  2) python deploy\\ecs_pg.py pg-stats enable --apply    # 备份→写 conf.d→重启 PG→CREATE EXTENSION→校验")
+    print("     （脚本自动：保留已有 preload 库；已是目标值时不重启；重启失败自动回滚配置文件）")
+    print("  3) python deploy\\ecs_pg.py pg-stats check --apply     # 只读校验 + 看 top5 慢查询")
+    print("  4) python deploy\\ecs_pg.py monitor --install-timer    # 让 10 分钟监控写入 top5（可选，需授权）")
+    print("")
+    print("验证 SQL（psql -d class_tools_cut）：")
+    print("  select round(mean_exec_time::numeric,2) mean_ms, calls, left(query,120)")
+    print("    from pg_stat_statements order by mean_exec_time desc limit 10;")
+    print("  select round(sum(total_exec_time)::numeric,1) total_ms, sum(calls) from pg_stat_statements;")
+    print("")
+    print("风险：")
+    print("  * 需重启 PostgreSQL（约 1–2s，PostgREST 会自动重连；低峰执行、有人值守）；")
+    print("  * track=all + track_io_timing=on 有少量固定开销（共享内存 + 每次执行计时），")
+    print("    2vCPU/数据量小可接受；若观察到延迟上升，可先关 track_io_timing 再评估;")
+    print("  * log_min_duration_statement 1000→%d 会增加 journal 慢日志量（受 journald 500M 上限保护）；" % cfg["log_min_duration_ms"])
+    print("  * pg_stat_statements.max 越大共享内存越多（5000 条约几百 KB）。")
+    print("")
+    print("回滚：")
+    print("  rm -f /etc/postgresql/18/main/conf.d/20-classtools-pg-stats.conf")
+    print("  pg_ctlcluster 18 main restart    # 或恢复 enable 打印的备份目录")
+    print("  # 可选：runuser -u postgres -- psql -d class_tools_cut -c 'DROP EXTENSION IF EXISTS pg_stat_statements'")
+    print("")
+    print("新装/重装（可选，默认关闭）：")
+    print("  CLASS_PG_STATS_PROVISION=1 python deploy\\ecs_pg.py provision --dry-run")
+    print("  其它参数：CLASS_PG_STATS_MAX / CLASS_PG_STATS_TRACK / CLASS_PG_STATS_TRACK_IO_TIMING /")
+    print("            CLASS_PG_STATS_LOG_MIN_MS")
+    return 0
+
+
+def pg_stats_enable(apply=False, track=None, max_entries=None,
+                    track_io_timing=None, log_min_duration_ms=None):
+    """生成/执行 pg_stat_statements 启用脚本；默认 dry-run 只打印。"""
+    try:
+        cfg = pg_stats_config(track, max_entries, track_io_timing, log_min_duration_ms)
+    except ValueError as exc:
+        print("[x] %s" % exc)
+        return 2
+    script = PG_STATS_ENABLE_SCRIPT \
+        .replace("__PG_MAJOR__", PG_MAJOR) \
+        .replace("__STAT_MAX__", str(cfg["max"])) \
+        .replace("__STAT_TRACK__", cfg["track"]) \
+        .replace("__STAT_IO__", cfg["track_io_timing"]) \
+        .replace("__LOG_MIN_MS__", str(cfg["log_min_duration_ms"])) \
+        .replace("__CONF_FILE__", PG_STATS_CONF) \
+        .replace("__CONF_NAME__", PG_STATS_CONF_NAME) \
+        .replace("__STATE_DIR__", PG_STATS_STATE_DIR)
+    if not apply:
+        print("== pg_stat_statements 启用脚本（默认 dry-run：只打印，不连接 ECS）==")
+        print("目标：shared_preload_libraries=pg_stat_statements、track=%s、max=%d、track_io_timing=%s、"
+              "log_min_duration_statement=%d" % (cfg["track"], cfg["max"], cfg["track_io_timing"],
+                                                cfg["log_min_duration_ms"]))
+        print("执行后：低峰时加 --apply；脚本幂等（已达标不重启），重启失败自动回滚配置文件。")
+        print("回滚：rm -f %s && pg_ctlcluster %s main restart" % (PG_STATS_CONF, PG_MAJOR))
+        print("\n----- 远端脚本（bash）-----")
+        print(script)
+        print("----- 脚本结束（--apply 才会经云助手执行）-----")
+        return 0
+    ok, out = _remote(script, "pg-stats-enable", timeout=240, wait=420)
+    print(out)
+    if ok and "PG_STATS_OK" in out:
+        print("\n[pg-stats] 成功：pg_stat_statements 已启用（配置/扩展/PostgREST 校验见上方输出）")
+        return 0
+    print("\n[pg-stats] 失败：按上方 FATAL/WARN 处理；配置可用脚本打印的备份目录回滚")
+    return 1
+
+
+def pg_stats_check(apply=False):
+    """只读校验 pg_stat_statements 状态；默认 dry-run 只打印脚本。"""
+    if not apply:
+        print("== pg_stat_statements 只读校验（默认 dry-run：只打印脚本，不连接 ECS）==")
+        print("执行：python deploy\\ecs_pg.py pg-stats check --apply（只读，不修改任何东西）")
+        print("\n----- 远端脚本（bash）-----")
+        print(PG_STATS_CHECK_SCRIPT)
+        print("----- 脚本结束 -----")
+        return 0
+    ok, out = _remote(PG_STATS_CHECK_SCRIPT, "pg-stats-check", timeout=120, wait=240)
+    print(out)
+    if ok and "PG_STATS_CHECK_OK" in out:
+        return 0
+    if "PG_STATS_CHECK_MISSING" in out:
+        print("\n[pg-stats] 扩展未启用：先 dry-run 评审 `pg-stats enable`，低峰再 `--apply`")
+        return 1
+    print("\n[pg-stats] 校验失败（见上方输出）")
+    return 1
+
+
 # ------------------------------------------------------------------ main
-MONITOR_SCRIPT = r"""#!/bin/bash
+# 监控脚本（cloud-16/18/19，2026-11-30 扩展）：
+#   * 原指标（PG/PostgREST/staging/备份年龄/连接数/磁盘/库大小）保持键名不变（health_probe 已读；
+#     18 行契约只通过 cloudbase 行 meta 展示，不新增行）；
+#   * 新增：8 个 ECS 服务回环健康探测（2xx=ok，503=warn，其余=fail）；
+#   * 新增：Caddy active、磁盘 75% 预警/85% 失败、/var/www 等目录 du 归因、journald 占用、
+#     与上一份 pg-monitor.json 对比的磁盘日增速与预计满盘天数；
+#   * 新增（cloud-09）：pg_stats=on/NA 与 pg_top_queries（top5 total/mean 耗时，查询截断
+#     160 字，仅写 ECS 本地 JSON；health_probe 只读白名单键，不改变 18 行页面契约）；
+#   * 仍为只读（除写 /var/lib/class-tools/pg-monitor.json 外不修改系统）。
+MONITOR_SCRIPT_TEMPLATE = r"""#!/bin/bash
 set -uo pipefail
 export LC_ALL=C
 FAIL=0
+SVC_WARN=0
 bad(){ echo "WARN $*"; FAIL=1; }
 PG=$(systemctl is-active postgresql 2>/dev/null || true)
 [ "$PG" = "active" ] || bad "postgresql=${PG:-unknown}"
@@ -1597,6 +2317,14 @@ HTTP=$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:3000/ 2>/dev
 [ "$HTTP" = "200" ] || bad "pgrest_http=$HTTP"
 STG=$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1/v1/rdb/rest-next/ 2>/dev/null || echo 000)
 [ "$STG" = "200" ] || bad "staging_http=$STG"
+
+echo "=== 8 个 ECS 服务健康（cloud-16） ==="
+SVCS=""
+__SERVICE_PROBES__
+
+CADDY=$(systemctl is-active caddy 2>/dev/null || true)
+[ "$CADDY" = "active" ] || bad "caddy=${CADDY:-unknown}"
+
 LATEST=$(ls -1t /opt/class-tools/backup/pg/*.dump 2>/dev/null | head -1 || true)
 AGE_H="NA"
 if [ -z "${LATEST:-}" ]; then
@@ -1605,33 +2333,156 @@ else
   AGE_H=$(( ( $(date +%s) - $(stat -c %Y "$LATEST") ) / 3600 ))
   [ "$AGE_H" -le 36 ] || bad "backup_age_h=$AGE_H"
 fi
-USE=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
+
+# ---- 磁盘（cloud-19）：75% 预警 / 85% 失败 + 目录归因 ----
+DFLINE=$(df -P -B1 / | awk 'NR==2{print $3" "$2" "$5}')
+USED_B=$(echo "$DFLINE" | awk '{print $1}')
+TOTAL_B=$(echo "$DFLINE" | awk '{print $2}')
+USE=$(echo "$DFLINE" | awk '{gsub("%","",$3); print $3}')
 [ "${USE:-100}" -le 85 ] || bad "disk_use_pct=$USE"
+if [ "${USE:-0}" -ge 75 ]; then echo "DISKWARN disk_use_pct=$USE（≥75% 预警）"; fi
+DUSD=""
+__DISK_DIRS__
+JOURNAL=$(journalctl --disk-usage 2>/dev/null | tr -d '\n' || true)
+
 CONN=$(runuser -u postgres -- psql -tAc "select count(*) from pg_stat_activity" 2>/dev/null | tr -d ' ')
 [ "${CONN:-999}" -lt 72 ] || bad "connections=$CONN"
 DBM="$(sed -n 's|^db-uri = "postgres://[^/]*/\([A-Za-z0-9_]*\)".*|\1|p' /etc/class-tools/pgrest.conf 2>/dev/null | head -1)"
 [ -n "$DBM" ] || DBM=class_tools_cut
 DBSIZE=$(runuser -u postgres -- psql -tAc "select pg_size_pretty(pg_database_size('$DBM'))" 2>/dev/null | tr -d ' ')
 BAKCNT=$(ls -1 /opt/class-tools/backup/pg/*.dump 2>/dev/null | wc -l)
-PROD_MODE=$(grep -q 'handle_path /v1/rdb/rest/\*' /etc/caddy/Caddyfile 2>/dev/null && echo selfhosted || echo cloudbase)
+PROD_MODE=$(grep -qE 'handle(_path)? /v1/rdb/rest/\*' /etc/caddy/Caddyfile 2>/dev/null && echo selfhosted || echo cloudbase)
+
+# ---- pg_stat_statements（cloud-09）：扩展未启用时 pg_stats=NA，字段照写 ----
+# 只写本地 /var/lib/class-tools/pg-monitor.json；health_probe 有白名单，只读原有键。
+PGSTATS="NA"
+PGSTATS_TOP=""
+if [ "$(runuser -u postgres -- psql -tAc "select count(*) from pg_extension where extname='pg_stat_statements'" -d "$DBM" 2>/dev/null | tr -d ' ')" = "1" ]; then
+  PGSTATS="on"
+  PGSTATS_TOP=$(runuser -u postgres -- psql -X -tA -F '|' -d "$DBM" \
+    -c "select queryid, calls, round(total_exec_time::numeric, 2), round(mean_exec_time::numeric, 2), left(regexp_replace(query, '[[:space:]]+', ' ', 'g'), 160) from pg_stat_statements order by total_exec_time desc limit 5" 2>/dev/null || true)
+fi
 mkdir -p /var/lib/class-tools
-python3 - "$PG" "$PR" "$HTTP" "$STG" "${LATEST:-NONE}" "$AGE_H" "$USE" "$CONN" "${DBSIZE:-NA}" "$BAKCNT" "$PROD_MODE" "$FAIL" <<'PY'
-import json, sys
+SVCS_B64=$(printf '%s' "$SVCS" | base64 -w0 2>/dev/null || printf '%s' "$SVCS" | base64 | tr -d '\n')
+DUSD_B64=$(printf '%s' "$DUSD" | base64 -w0 2>/dev/null || printf '%s' "$DUSD" | base64 | tr -d '\n')
+JOURNAL_B64=$(printf '%s' "$JOURNAL" | base64 -w0 2>/dev/null || printf '%s' "$JOURNAL" | base64 | tr -d '\n')
+PGSTATS_TOP_B64=$(printf '%s' "$PGSTATS_TOP" | base64 -w0 2>/dev/null || printf '%s' "$PGSTATS_TOP" | base64 | tr -d '\n')
+python3 - "$PG" "$PR" "$HTTP" "$STG" "${LATEST:-NONE}" "$AGE_H" "$USE" "$CONN" "${DBSIZE:-NA}" "$BAKCNT" "$PROD_MODE" "$CADDY" "$USED_B" "$TOTAL_B" "$SVCS_B64" "$DUSD_B64" "$JOURNAL_B64" "$SVC_WARN" "$FAIL" "$PGSTATS" "$PGSTATS_TOP_B64" <<'PY'
+import base64
+import json
+import sys
 from datetime import datetime, timezone
-keys = ["pg_active", "pgrest_active", "pgrest_http", "staging_http", "backup_file", "backup_age_h",
-        "disk_use_pct", "connections", "db_size", "backup_count", "prod_mode"]
-d = dict(zip(keys, sys.argv[1:]))
-d["ok"] = str(sys.argv[-1]) == "0"
+
+
+def b64text(value):
+    try:
+        return base64.b64decode((value or "").encode("ascii")).decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
+args = sys.argv[1:]
+keys = ["pg_active", "pgrest_active", "pgrest_http", "staging_http", "backup_file",
+        "backup_age_h", "disk_use_pct", "connections", "db_size", "backup_count", "prod_mode"]
+d = dict(zip(keys, args[:11]))
+d["caddy_active"] = args[11]
+try:
+    used_bytes, total_bytes = int(args[12] or 0), int(args[13] or 0)
+except ValueError:
+    used_bytes = total_bytes = 0
+d["disk_used_bytes"] = used_bytes
+d["disk_total_bytes"] = total_bytes
+d["disk_used_gb"] = round(used_bytes / 1073741824.0, 2)
+d["disk_free_gb"] = round(max(0, total_bytes - used_bytes) / 1073741824.0, 2)
+services = {}
+for item in b64text(args[14]).split():
+    if ":" in item:
+        name, code = item.split(":", 1)
+        services[name] = code
+d["services"] = services
+dirs = {}
+for item in b64text(args[15]).split():
+    if ":" in item:
+        name, mb = item.split(":", 1)
+        try:
+            dirs[name] = int(mb)
+        except ValueError:
+            pass
+d["disk_dirs_mb"] = dirs
+d["journal_disk"] = b64text(args[16]).strip()
+try:
+    d["service_warn"] = int(args[17] or 0)
+except ValueError:
+    d["service_warn"] = 0
+d["ok"] = args[18] == "0"
+# pg_stat_statements（cloud-09）：扩展未启用时 pg_stats="NA"、pg_top_queries=[]
+d["pg_stats"] = args[19] if len(args) > 19 else "NA"
+top_queries = []
+if len(args) > 20:
+    for line in b64text(args[20]).splitlines():
+        fields = line.split("|", 4)
+        if len(fields) != 5:
+            continue
+        try:
+            top_queries.append({"queryid": fields[0], "calls": int(fields[1]),
+                                "total_ms": float(fields[2]), "mean_ms": float(fields[3]),
+                                "query": fields[4][:160]})
+        except ValueError:
+            continue
+d["pg_top_queries"] = top_queries
 d["ts"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-open("/var/lib/class-tools/pg-monitor.json", "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False))
+path = "/var/lib/class-tools/pg-monitor.json"
+# 与上一份监控对比，估算磁盘日增速与预计满盘天数（cloud-19）
+growth = None
+days_to_full = None
+try:
+    with open(path, encoding="utf-8") as fh:
+        prev = json.load(fh)
+    prev_used = float(prev.get("disk_used_gb"))
+    prev_ts = datetime.fromisoformat(str(prev.get("ts")).replace("Z", "+00:00"))
+    hours = (datetime.now(timezone.utc) - prev_ts).total_seconds() / 3600.0
+    if hours >= 1:
+        growth = round((d["disk_used_gb"] - prev_used) / (hours / 24.0), 3)
+        if growth and growth > 0:
+            days_to_full = round(d["disk_free_gb"] / growth, 1)
+except Exception:
+    pass
+d["disk_growth_gb_per_day"] = growth
+d["days_to_full"] = days_to_full
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps(d, ensure_ascii=False))
 PY
 echo "state=/var/lib/class-tools/pg-monitor.json"
-echo "pg_active=$PG pgrest_active=$PR pgrest_http=$HTTP staging_http=$STG"
+echo "pg_active=$PG pgrest_active=$PR pgrest_http=$HTTP staging_http=$STG caddy_active=$CADDY"
 echo "backup_file=${LATEST:-NONE} backup_age_h=$AGE_H backup_count=$BAKCNT"
-echo "disk_use_pct=$USE connections=$CONN db_size=${DBSIZE:-NA} prod_mode=$PROD_MODE"
+echo "disk_use_pct=$USE used_bytes=$USED_B total_bytes=$TOTAL_B"
+echo "services=$SVCS service_warn=$SVC_WARN"
+echo "disk_dirs=$DUSD"
+echo "journal=$JOURNAL"
+echo "connections=$CONN db_size=${DBSIZE:-NA} prod_mode=$PROD_MODE"
+echo "pg_stats=$PGSTATS pg_top_queries=$(printf '%s' "$PGSTATS_TOP" | awk 'NF' | wc -l)"
 if [ "$FAIL" = "0" ]; then echo MONITOR_OK; else echo MONITOR_FAIL; fi
 exit "$FAIL"
 """
+
+
+def build_monitor_script():
+    """把 8 服务探测与磁盘归因目录展开进监控脚本（常量来自 ecs_health.py，避免两处漂移）。"""
+    probes = []
+    for sid, _unit, port, path in ecs_health.SERVICE_PROBES:
+        probes.append("  CODE=$(curl -s -o /dev/null -w '%%{http_code}' -m 3 "
+                      "'http://127.0.0.1:%d%s' 2>/dev/null || echo 000)" % (port, path))
+        probes.append('  SVCS="$SVCS %s:$CODE"' % sid)
+        probes.append('  case "$CODE" in 2*) : ;; 503) SVC_WARN=$((SVC_WARN+1)); '
+                      'echo "SVCWARN %s=503（服务在但降级）";; *) bad "svc_%s=$CODE";; esac'
+                      % (sid, sid))
+    dirs = ['  MB=$(du -sxm %s 2>/dev/null | cut -f1); [ -n "$MB" ] && DUSD="$DUSD %s:$MB"'
+            % (directory, directory) for directory in ecs_health.MONITOR_DISK_DIRS]
+    return MONITOR_SCRIPT_TEMPLATE.replace("__SERVICE_PROBES__", "\n".join(probes)) \
+                                 .replace("__DISK_DIRS__", "\n".join(dirs))
+
+
+MONITOR_SCRIPT = build_monitor_script()
 
 MONITOR_TIMER_SCRIPT = r"""#!/bin/bash
 set -euo pipefail
@@ -1644,7 +2495,7 @@ MON
 chmod 755 /usr/local/bin/class-tools-pg-monitor.sh
 cat > /etc/systemd/system/class-tools-pg-monitor.service <<'UNIT'
 [Unit]
-Description=Class tools PostgreSQL monitor (pg/pgrest/backup/disk/connections)
+Description=Class tools ECS monitor (pg/pgrest/8 services/backup/disk/journal)
 After=postgresql.service class-tools-pgrest.service
 
 [Service]
@@ -1655,9 +2506,21 @@ ExecStart=/usr/local/bin/class-tools-pg-monitor.sh
 StandardOutput=append:/var/log/class-tools-pg-monitor.log
 StandardError=append:/var/log/class-tools-pg-monitor.log
 UNIT
+# 监控日志轮转（cloud-18）：pg-monitor 每 10 分钟追加，原实现无轮转
+cat > /etc/logrotate.d/class-tools-pg-monitor <<'LOGROTATE'
+/var/log/class-tools-pg-monitor.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
+LOGROTATE
 cat > /etc/systemd/system/class-tools-pg-monitor.timer <<'UNIT'
 [Unit]
-Description=Run class-tools PG monitor every 10 minutes
+Description=Run class-tools ECS monitor every 10 minutes (services + pg + disk)
 
 [Timer]
 OnCalendar=*:0/10
@@ -1832,6 +2695,59 @@ def main(argv=None):
     pa.add_argument("--db", default=DB_NAME, help="目标库（默认 class_tools；切流用 class_tools_cut）")
     pa.add_argument("--dry-run", action="store_true", help="只打印远端脚本")
 
+    # ---- 数据保留 / 清理（2026-11-30 perf-audit cloud-10/22/25/26；默认 dry-run） ----
+    def add_cleanup_flags(parser):
+        parser.add_argument("--list", action="store_true", help="只读预览（执行远端 SELECT/ls，不删除）")
+        parser.add_argument("--apply", action="store_true", help="执行删除（需显式；删除前备份/打印清单）")
+        parser.add_argument("--dry-run", action="store_true", help="只打印远端脚本（默认行为，不连 ECS）")
+
+    pr = sub.add_parser("retention", help="会话表保留策略（默认 dry-run；--apply 删除过期行）")
+    pr.add_argument("--days", type=int, default=DEFAULT_SESSION_GRACE_DAYS,
+                    help="过期宽限天数（默认 %d）" % DEFAULT_SESSION_GRACE_DAYS)
+    add_cleanup_flags(pr)
+
+    pc = sub.add_parser("ppt-chunks", help="PPT 上传分片 TTL 清理（默认 dry-run）")
+    pc.add_argument("--days", type=int, default=DEFAULT_PPT_CHUNK_TTL_DAYS,
+                    help="分片保留天数（默认 %d）" % DEFAULT_PPT_CHUNK_TTL_DAYS)
+    add_cleanup_flags(pc)
+
+    pb = sub.add_parser("backups", help="旧 pg_dump / 旧库 dump 轮转（默认 dry-run）")
+    pb.add_argument("--days", type=int, default=DEFAULT_BACKUP_KEEP_DAYS,
+                    help="超过该天数的 dump 才删（默认 %d）" % DEFAULT_BACKUP_KEEP_DAYS)
+    pb.add_argument("--keep-prod", type=int, default=7, help="当前库 dump 至少保留份数（默认 7）")
+    pb.add_argument("--keep-old", type=int, default=2, help="旧库 dump 至少保留份数（默认 2）")
+    add_cleanup_flags(pb)
+
+    pt = sub.add_parser("tool-backup", help="/var/www/tool_backup 发布备份轮转（默认 dry-run）")
+    pt.add_argument("--keep", type=int, default=DEFAULT_TOOL_BACKUP_KEEP,
+                    help="保留最近目录数（默认 %d）" % DEFAULT_TOOL_BACKUP_KEEP)
+    add_cleanup_flags(pt)
+
+    pp = sub.add_parser("pgrest-plan", help="打印 PostgREST 池/超时/行数上限调参计划（不执行）")
+    pp.add_argument("--pool", type=int, default=None, help="db-pool（建议 15）")
+    pp.add_argument("--acquisition-timeout", type=int, default=None,
+                    help="db-pool-acquisition-timeout 秒（建议 10）")
+    pp.add_argument("--max-rows", type=int, default=None, help="db-max-rows（建议 1000；0=不限）")
+    pp.add_argument("--log-level", default=None, help="log-level（建议 warn；排障期可 info）")
+
+    # ---- PG 可观测性（cloud-09，2026-11-30；默认 dry-run，--apply 才执行） ----
+    pstat = sub.add_parser("pg-stats", help="pg_stat_statements 计划/启用/只读校验（默认 dry-run）")
+    pstat.add_argument("action", nargs="?", default="plan", choices=["plan", "enable", "check"],
+                       help="plan（默认，纯离线）/ enable（打印或执行启用脚本）/ check（只读校验）")
+    pstat.add_argument("--apply", action="store_true",
+                       help="真正经云助手执行：enable 会重启 PG，check 只读；缺省只打印脚本")
+    pstat.add_argument("--track", default=None, help="pg_stat_statements.track：top/all/none（默认 all）")
+    pstat.add_argument("--max", type=int, default=None, help="pg_stat_statements.max（默认 5000）")
+    pstat.add_argument("--track-io-timing", default=None, choices=["on", "off"],
+                       help="track_io_timing（默认 on）")
+    pstat.add_argument("--log-min-duration-ms", type=int, default=None,
+                       help="log_min_duration_statement 毫秒（默认 200；0=全部记录）")
+
+    # 清理子命令统一入口（--list/--apply 决定远端动作；两者都缺省 = 纯离线 dry-run）
+    for kind, parser in (("sessions", pr), ("ppt-chunks", pc), ("backups", pb),
+                         ("tool-backup", pt)):
+        parser.set_defaults(func=cleanup_command, kind=kind)
+
     ns = ap.parse_args(argv)
     if ns.cmd in ("provision", "switch-db", "apply-sql", "import") and not getattr(ns, "dry_run", False):
         from release_gate import deny
@@ -1860,6 +2776,20 @@ def main(argv=None):
         return monitor(install_timer=ns.install_timer, json_out=ns.json)
     if ns.cmd == "offsite":
         return offsite(keep=ns.keep, dry_run=ns.dry_run)
+    if ns.cmd in ("retention", "ppt-chunks", "backups", "tool-backup"):
+        return cleanup_command(ns)
+    if ns.cmd == "pgrest-plan":
+        return pgrest_plan(pool=ns.pool, acquisition_timeout=ns.acquisition_timeout,
+                           max_rows=ns.max_rows, log_level=ns.log_level)
+    if ns.cmd == "pg-stats":
+        options = dict(track=ns.track, max_entries=ns.__dict__.get("max"),
+                       track_io_timing=ns.track_io_timing,
+                       log_min_duration_ms=ns.log_min_duration_ms)
+        if ns.action == "plan":
+            return pg_stats_plan(**options)
+        if ns.action == "enable":
+            return pg_stats_enable(apply=ns.apply, **options)
+        return pg_stats_check(apply=ns.apply)
     return 2
 
 

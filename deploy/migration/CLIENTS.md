@@ -2,21 +2,23 @@
 
 > 阶段：P3 客户端就绪；**2026-11-28 P4 生产切流已完成**（`/v1/rdb/rest/*` → ECS 自建 PostgREST）。
 > 小程序 `5c5053e`（2.1.3 已发布）、安卓 `23888f4`、鸿蒙 `aa84f24`、Windows `cc21a4d` 均默认 `selfhosted`；
-> `cloudbase` 档仅作 2026-12-10 到期前的回滚路径。未升级旧版客户端仍直连 CloudBase，到期后失效。
+> 2026-11-30 起 `cloudbase` 档已移除；未升级旧版客户端仍直连 CloudBase，到期后失效。
 > 目标后端：ECS 自建 PostgreSQL 18 + PostgREST 13，API 路径与 CloudBase 相同。
 > 关联：`PLAN.md`（总计划）、`PIPELINE.md`（本机管线）、`IMPORT.md`（P1 导入）、`CUTOVER.md`（P4 切流/回滚）。
 > 红线：不读/不打印密钥（publishableKey 可引用不整段粘贴）；测试只用测试账号 `3260799999/测试账号`；
 > 测试/冒烟只连 **staging**；不提交 git（Lead 统一提交）。
+>
+> **2026-11-30 更新**：CloudBase 回滚档已从五端移除；本文的 `cloudbase` 档与回滚命令仅作历史记录，不再可用。
+> 当前只保留 `staging` / `selfhosted` 两档；未升级旧版客户端仍直连 CloudBase，2026-12-10 到期后失效。
 
-## 0. 三档地址
+## 0. 两档地址（CloudBase 已移除）
 
 | 档位 | REST base | 用途 | 允许明文 |
 |---|---|---|---|
-| `cloudbase` | `https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/` | **回滚档**（旧版客户端仍直连）；CloudBase 2026-12-10 到期 | 否（https） |
 | `staging` | `https://tool.furina.fun/v1/rdb/rest-next/` | ECS 影子验证（P2）；仅 devtools / debug 构建 | 是（仅 debug） |
 | `selfhosted` | `https://tool.furina.fun/v1/rdb/rest/` | **生产**（2026-11-28 起，Caddy → 127.0.0.1:3000） | 否（https） |
 
-- 三档使用同一份 publishableKey（公开 anon 令牌）；自建 Caddy 在 `/v1/rdb/rest*` 路由上 `header_up -Authorization` 剥掉该头，
+- 两档使用同一份 publishableKey（历史公开 anon 令牌）；自建 Caddy 在 `/v1/rdb/rest*` 路由上 `header_up -Authorization` 剥掉该头，
   客户端鉴权头逻辑无需改动（RLS 仍按 `X-Class-Token` 校验）。
 - staging 路径 `/v1/rdb/rest-next/*` 与正式 `/v1/rdb/rest/*` 语义相同，只有 Caddy 路由前缀不同。
 
@@ -28,18 +30,14 @@
 
 ```js
 const REST_PROFILES = {
-  cloudbase:  'https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/',
-  staging:    'https://tool.furina.fun/v1/rdb/rest-next/',
   selfhosted: 'https://tool.furina.fun/v1/rdb/rest/'
 };
-const ACTIVE_REST_PROFILE = 'selfhosted';   // ← 2026-11-28 生产；回滚改 'cloudbase'（CloudBase 2026-12-10 到期）
+const ACTIVE_REST_PROFILE = 'selfhosted';   // ← 2026-11-30 起唯一档位（CloudBase 回滚已移除）
 ```
 
 - `restBase` 由 `resolveRestBase(ACTIVE_REST_PROFILE)` 计算（`module.exports.restBase` 仍与旧版同名字段兼容）；
   另有只读探针 `restProfile/restProfiles/resolveRestBase`。
-- 切 staging（仅 devtools 冒烟）：`ACTIVE_REST_PROFILE = 'staging'`；
-- 生产（2026-11-28 已切）：`ACTIVE_REST_PROFILE = 'selfhosted'`；
-- 回滚：改回 `'cloudbase'` 重新上传发布。
+- 当前只保留 `selfhosted`；CloudBase 回滚档已删除，没有 `cloudbase` 可改。
 
 ### 1.2 开发期 http/IP 说明（devtools）
 
@@ -49,7 +47,7 @@ const ACTIVE_REST_PROFILE = 'selfhosted';   // ← 2026-11-28 生产；回滚改
   ```js
   require('./utils/cloud.js').configure({ restBase: 'https://tool.furina.fun/v1/rdb/rest-next/', restProfile: 'staging' });
   ```
-- 真机调试（staging）不可用 http IP；正式域名 HTTPS 已于 2026-11-23 启用，`selfhosted` 档可用（P4 切流前 REST 仍 cloudbase）。
+- 真机调试（staging）不可用 http IP；正式域名 HTTPS 已于 2026-11-23 启用，`selfhosted` 档可用（2026-11-30 起唯一生产档；CloudBase 回滚已移除）。
 
 ### 1.3 发布前微信后台配置（P4）
 
@@ -96,11 +94,11 @@ const ACTIVE_REST_PROFILE = 'selfhosted';   // ← 2026-11-28 生产；回滚改
 ### 2.1 配置位置与优先级
 
 - 公开 publishableKey：`gradle.properties`（不变）。
-- REST base 三档（`app/build.gradle.kts` 顶部有完整注释与默认值）：
-  - 优先级（高 → 低）：`ct.restBaseUrl`（显式覆盖，**默认值 = CloudBase 不变**；只有改成非默认值时才覆盖两种 buildType）
-    → `ct.restProfile`（`cloudbase|staging|selfhosted`，两种 buildType 同档）→ `ct.restBaseUrlDebug/ct.restBaseUrlRelease`
+- REST base 两档（`app/build.gradle.kts` 顶部有完整注释与默认值）：
+  - 优先级（高 → 低）：`ct.restBaseUrl`（显式覆盖；指向 CloudBase 直接构建失败）
+    → `ct.restProfile`（`staging|selfhosted`，两种 buildType 同档）→ `ct.restBaseUrlDebug/ct.restBaseUrlRelease`
     → buildType 默认档（debug→staging / release→selfhosted）。
-  - 三档地址可用 `ct.restBase.cloudbase / .staging / .selfhosted` 覆盖。
+  - 地址可用 `ct.restBase.staging / .selfhosted` 覆盖；`cloudbase` 档已删除。
 - ECS 其他服务（账号 `/account`、云空间 `/drop`、更新清单 `/android/latest.json`、地图 `/map/...`）同样按 buildType 注入：
   debug = `https://tool.furina.fun/...`；release = `https://tool.furina.fun/...`。
   显式覆盖：`ct.accountBaseUrl / ct.cloudspaceBaseUrl / ct.updateBaseUrl / ct.mapBaseUrl`。
@@ -117,8 +115,7 @@ cd %USERPROFILE%\.openclaw\workspace\android-class-tools
 
 # 强制某档（两种 buildType 同档）：
 .\gradlew.bat :app:assembleDebug   -Pct.restProfile=staging
-.\gradlew.bat :app:assembleDebug   -Pct.restProfile=cloudbase     # 回滚 CloudBase
-.\gradlew.bat :app:assembleRelease -Pct.restProfile=selfhosted    # 备案后正式切流
+.\gradlew.bat :app:assembleRelease -Pct.restProfile=selfhosted    # 生产
 
 # 单 buildType 显式 URL：
 .\gradlew.bat :app:assembleDebug   "-Pct.restBaseUrlDebug=https://tool.furina.fun/v1/rdb/rest-next/"
@@ -128,7 +125,7 @@ cd %USERPROFILE%\.openclaw\workspace\android-class-tools
 .\gradlew.bat :app:verifyReleaseEndpoints
 ```
 
-`verifyReleaseEndpoints` 断言 release 的 5 个地址全部 `https://` 且不含 `tool.furina.fun`；当前输出：
+`verifyReleaseEndpoints` 断言 release 的 5 个地址全部 `https://`、不含 `121.196.47.2`、不含 CloudBase；当前输出：
 `REST_BASE_URL=https://tool.furina.fun/v1/rdb/rest/`、`ACCOUNT_BASE_URL=.../account`、`CLOUDSPACE_BASE_URL=.../drop`、
 `UPDATE_BASE_URL=.../android/latest.json`、`MAP_BASE_URL=.../map/campus_final_25d.html`（REST_PROFILE=selfhosted）。
 
@@ -282,7 +279,7 @@ $cli = "C:\Program Files (x86)\Tencent\微信web开发者工具\cli.bat"
 cd %CLASS_TOOLS_ROOT%\mp-class-tools\tests
 node staging_smoke_mp.js
 
-# 3) 收尾：把 ACTIVE_REST_PROFILE 改回 'cloudbase'，并关闭 devtools
+# 3) 收尾：把 ACTIVE_REST_PROFILE 改回 'selfhosted'，并关闭 devtools
 & $cli quit
 ```
 
@@ -313,8 +310,8 @@ cd %USERPROFILE%\.openclaw\workspace\android-class-tools
 | 安卓 debug 构建（真实登录 + 读） | **PASS**：`CT_STAGING_SMOKE=1` 跑 `StagingSmokeTest`（debug BuildConfig = staging，真实网络）：`class_verify` 122ms、`class_members` 26ms（**70 人**）、notices 30ms、homework 23ms、site_assets 24ms；`STAGING_SMOKE_OK base=https://tool.furina.fun/v1/rdb/rest-next/ members=70` |
 | 小程序 devtools（PPT 在线媒体 + 封面 → /pptfiles，2026-11-18） | **PASS**：`ACTIVE_REST_PROFILE='staging'` + `pptEcs.base='https://tool.furina.fun/pptfiles'` → devtools 重开 → 测试账号登录 1132ms → 列表封面 `…/pptfiles/ppt/a/dmwalrdlgevz90l/c0e5834805/t1.webp`（`hasCover=true`）→ 打开 staging deck `dmwalrdlgevz90l` 播放器：`state=ready mode=video`，首帧 `vposter`/首图/缩略图/原样播放视频 URL 均为 `https://tool.furina.fun/pptfiles/ppt/a/…`；`imgErr=false`；**9/9 检查通过**。存档 `mp-class-tools-tests/staging_smoke_ppt_result.json`，脚本 `staging_smoke_ppt_mp.js` |
 | 安卓 debug 构建（PPT 媒体 + 封面 → /pptfiles，2026-11-18） | **PASS**：`PptStagingMediaSmokeTest`（CT_STAGING_SMOKE=1）真实读 staging deck manifest（16 页）→ 映射后对 ECS `/pptfiles` **封面/图片 HEAD 200（image/webp）**、**Range GET 206**（video/mp4）；输出 `PPT_STAGING_MEDIA_SMOKE_OK slides=16 img=…/pptfiles/ppt/… video=… cover=… range=206` |
-| 冒烟前置校验（脚本内） | 配置档位必须为 `staging` + staging `class_verify` 200，否则脚本拒绝运行（不可能误连 CloudBase/生产）；PPT 冒烟额外校验 `pptEcs.base` 为 ECS IP |
-| 清理 | 冒烟结束清空 devtools 本机 storage；`utils/cloud-config.js` 已改回 `'cloudbase'` + `pptEcs.base=''`；devtools 已退出 |
+| 冒烟前置校验（脚本内） | 配置档位必须为 `staging` + staging `class_verify` 200，否则脚本拒绝运行（不可能误连生产）；PPT 冒烟额外校验 `pptEcs.base` 为 ECS IP |
+| 清理 | 冒烟结束清空 devtools 本机 storage；`utils/cloud-config.js` 已改回 `'selfhosted'` + `pptEcs.base=''`；devtools 已退出 |
 
 复跑命令见 §4.1/§4.2；结果文件：`staging_smoke_result.json`（小程序）、安卓测试 XML 的 `<system-out>`（`STAGING_SMOKE_OK ...`）。
 
@@ -334,22 +331,24 @@ cd %USERPROFILE%\.openclaw\workspace\android-class-tools
 5. **安卓**：`.\gradlew.bat :app:verifyReleaseEndpoints` 必过 → `.\gradlew.bat :app:assembleRelease`（新增签名/版本号由 Lead 决定）
    → 分发 → 真机验证（登录/通知/更新检查/云空间/地图/PPT 下载）。
 6. **网页**：Lead 按 CUTOVER.md 部署（OSS + ECS 同步）。
-7. **观察 30–60 分钟**：三端错误率、PostgREST 5xx、PG 连接数；CloudBase 保留 ≥2 周回滚窗口。
+7. **观察 30–60 分钟**：三端错误率、PostgREST 5xx、PG 连接数；CloudBase 不再作回滚窗口，生产恢复用 ECS 备份。
 8. **双远端提交**：所有源码/文档改动由 Lead 统一 `sync-repos.cmd` 提交推送（本文件与 mp/android 源码改动一起）。
 
 ## 6. 回滚
 
-| 端 | 回滚动作 |
+CloudBase 回滚档已于 2026-11-30 移除；生产恢复走 ECS 备份，不再有客户端 `cloudbase` 档。
+
+| 端 | 恢复动作 |
 |---|---|
-| 小程序 | `ACTIVE_REST_PROFILE = 'cloudbase'` → 重新上传发布（旧线上版本本身仍连 CloudBase，不受影响） |
-| 安卓 | debug：`-Pct.restProfile=cloudbase` 或改回 `ct.restProfile=cloudbase`；release：上一版 APK 仍连 CloudBase（重装即可） |
-| P4 服务端 | `python deploy\ecs_cutover.py rollback`（Caddy 路由回 CloudBase）+ `python deploy\ecs_pg.py switch-db --db class_tools`（如需） |
-| 冒烟失败 | 不发布；记录错误，先修 staging/服务端；客户端源码无副作用（默认档不变或可一键回滚） |
+| 小程序 | 只能重新发布 selfhosted 版本；旧线上版本仍直连 CloudBase，到期后失效 |
+| 安卓 | 重装上一版 APK 仅能回到旧行为；源码不再支持 `cloudbase` 档，构建会直接失败 |
+| P4 服务端 | 用 `class-tools-pg-backup.timer` 的 dump 恢复 ECS PostgreSQL；Caddy 从 `/var/www/tool_backup/<TS>/Caddyfile.old` 恢复 |
+| 冒烟失败 | 不发布；记录错误，先修 staging/服务端；客户端源码无副作用 |
 
 ## 7. 已知边界 / 风险
 
 1. **staging 为 http + IP**：真机/体验版/正式版都不用它（只 devtools / debug 构建）。**正式域名 https 已于 2026-11-23 可用**。
-2. **安卓 release ECS 服务**：自 2026-11-23 起一律 https 正式域名（`ct.ecsProfile=selfhosted` 为唯一档）；REST 仍 cloudbase 直到 P4 切流。
+2. **安卓 release ECS 服务**：自 2026-11-23 起一律 https 正式域名（`ct.ecsProfile=selfhosted` 为唯一档）；REST 自 2026-11-30 起也只剩 staging/selfhosted，CloudBase 回滚档已移除。
 3. **网络优化边界**：重试只覆盖幂等只读请求，写请求不重试（防重复写入）；并发上限只影响异常突发，不改变正常首屏请求数（9→9）。
    安卓共享连接池只复用**同一主机**的连接（staging IP / 正式域名各自成池）。
 4. **通知附件/PPT 媒体**：三端已支持 http(s) URL 与旧 data URI 双形态；P4 切域名后由服务端改 URL 形态，客户端无需再改（小程序需

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""离线自检：ecs_site 生产 API 路由两种模式的生成结果（不联网、不改 ECS）。
+"""离线自检：ecs_site 生产 API 路由生成结果（不联网、不改 ECS）。
 
+2026-11-30 起只保留 selfhosted；cloudbase 回滚档必须被拒绝。
 运行：python deploy\\migration\\selftest_cutover_config.py
 """
 import os
@@ -30,16 +31,15 @@ def main():
     check("S1 selfhosted 生成 2 处 handle_path /v1/rdb/rest/*", sh.count("handle_path /v1/rdb/rest/*") == 2)
     check("S2 selfhosted 不再引用 CloudBase 网关", "tcloudbasegateway" not in sh)
     check("S3 selfhosted 剥 Authorization", sh.count("header_up -Authorization") >= 2)
-    check("S4 staging 路由两种模式都保留", sh.count("rest-next") == 2)
+    check("S4 staging 路由保留", sh.count("rest-next") == 2)
     check("S5 本地 PostgREST upstream 出现", "reverse_proxy 127.0.0.1:3000" in sh)
 
-    # cloudbase：默认模式保持原样（生产仍反代 CloudBase，:80 与域名块各 1 次）
-    cb = gen("cloudbase")
-    check("C1 cloudbase 生产 handle 2 处", cb.count("handle /v1/rdb/rest/*") == 2)
-    check("C2 cloudbase 引用网关", cb.count("tcloudbasegateway.com") >= 2)
-    check("C3 cloudbase 不出现本地生产路由", "handle_path /v1/rdb/rest/*" not in cb)
-    check("C4 cloudbase 仍保留 -Origin 修复", cb.count("header_up -Origin") == 2)
-    check("C5 staging 路由保留", cb.count("rest-next") == 2)
+    # cloudbase 回滚档已移除：必须拒绝
+    try:
+        gen("cloudbase")
+        check("C1 cloudbase 回滚档被拒绝", False)
+    except SystemExit:
+        check("C1 cloudbase 回滚档被拒绝", True)
 
     # 非法模式拒绝
     try:

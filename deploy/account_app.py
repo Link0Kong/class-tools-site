@@ -71,7 +71,7 @@ except Exception:  # noqa: BLE001
 VERSION = "1.2"
 PORT = int(os.environ.get("ACCOUNT_PORT") or "8094")
 GATEWAY = os.environ.get("ACCOUNT_GATEWAY") or (
-    "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/")
+    "https://tool.furina.fun/v1/rdb/rest/")
 PUBLISH_KEY_FILE = os.environ.get("ACCOUNT_PUBLISH_KEY_FILE") or "/opt/class-tools/account/publish_key"
 ADMIN_TOKEN_FILE = os.environ.get("ACCOUNT_ADMIN_TOKEN_FILE") or "/opt/class-tools/account/class-token"
 OPPO_FILE = os.environ.get("ACCOUNT_OPPO_FILE") or "/opt/class-tools/account/oppo-account.json"

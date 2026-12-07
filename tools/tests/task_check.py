@@ -132,7 +132,7 @@ window.fetch=function(u,o){
     if(window.__taskAiMode==="late")return new Promise(function(resolve){window.__taskAiRelease=function(){ok({drafts:[first]}).then(resolve);};});
     return ok({drafts:window.__taskAiMode==="single"?[first]:[first,{title:"阅读草稿",due:"2026-02-31",dueTime:"09:00"}]});
   }
-  if(s.indexOf("tcloudbasegateway")>=0||s.indexOf("/v1/rdb/rest")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0||s.indexOf("/v1/rdb/rest")>=0){
     if(s.indexOf("rpc/class_members")>=0)return ok(DATA.members);
     if(s.indexOf("class_notices_meta")>=0)return Promise.resolve({ok:false,status:404,json:function(){return Promise.resolve([]);},text:function(){return Promise.resolve("");}});
     if(s.indexOf("/notices")>=0){

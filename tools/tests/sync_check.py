@@ -657,7 +657,7 @@ window.fetch=function(u,o){
   o=o||{};var method=String(o.method||"GET").toUpperCase();
   var s=String((u&&u.url!==undefined)?u.url:u);
   var hh=hdrs(o.headers);
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("/userdata")>=0){
       if(method==="GET"){
         if(window.__mk.failUdGet){sink("userdata","GET",s,"",false,hh);return Promise.reject(new Error("ud-get-fail"));}

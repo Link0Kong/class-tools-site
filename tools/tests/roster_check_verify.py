@@ -164,7 +164,7 @@ window.fetch=function(u,o){
   if(s.indexOf("rpc/class_members")>=0){
     return Promise.resolve(new Response(JSON.stringify(MEMBERS),{status:200,headers:{"Content-Type":"application/json"}}));
   }
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     return Promise.resolve(new Response("[]",{status:200,headers:{"Content-Type":"application/json"}}));
   }
   if(s.indexOf("tt.json")>=0){ return Promise.reject(new Error("verify-block-tt")); }

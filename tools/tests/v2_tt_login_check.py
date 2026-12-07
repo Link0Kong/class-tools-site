@@ -120,7 +120,7 @@ window.fetch=function(u,o){
     if(extra)for(var k in extra)rec[k]=extra[k];
     window.__rpcLog.push(rec);
   }
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("rpc/tt_login_enqueue")>=0){
       log();
       var p={};try{p=JSON.parse(body);}catch(e){}

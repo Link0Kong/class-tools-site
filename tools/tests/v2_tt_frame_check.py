@@ -10,7 +10,7 @@
 做法（复用 `v2_swipe_perf.py` 的 CDP 合成 touch / Emulation 与 `reset_check.py` 的注入方式）：
 - 复制 `tools/index.html`（或 --src 指定副本）到临时 preview.html，在 <head> 注入：
   假身份（localStorage zq_class_identity）+ 合成 7 天课表（含周六/周日，14 门）+ fetch mock
-  （拦截 tcloudbasegateway / tt.json，绝不碰真实云端 API）+ 固定时间（保证截图逐像素可复现）；
+  （拦截 v1/rdb/rest / tt.json，绝不碰真实云端 API）+ 固定时间（保证截图逐像素可复现）；
 - headless Edge + CDP：Emulation 设 360/390/430/1280 视口，Input.dispatchTouchEvent 合成真实触摸；
 - 每档流程：静止截图 → 小拖回弹各帧 → 拖动按住不放（截图）→ 松手换周飞出/飞入各帧 → 回位静止；
   用 PIL 逐像素对比：
@@ -140,7 +140,7 @@ var _f=window.fetch;
 window.fetch=function(u,o){
   var s=String((u&&u.url!==undefined)?u.url:u);
   function ok(v){return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(v);},text:function(){return Promise.resolve("");}});}
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("class_members")>=0)return ok(__MEMBERS__);
     if(s.indexOf("/notices")>=0)return ok([]);
     if(s.indexOf("/homework")>=0)return ok([]);

@@ -63,10 +63,37 @@ import pptx_xml  # noqa: E402
 WEB_ROOT = os.path.abspath(os.path.join(HERE, ".."))
 WORKSPACE = os.path.abspath(os.path.join(WEB_ROOT, ".."))
 
-# 2026-11-18 迁移：CLASS_CB_BASE 可覆盖（默认仍是 CloudBase，行为不变）；
-# 与 G:\ClassTools\briefdesk\scripts\cloud_backend.py 同一套约定（env > index.html）。
-CFG_BASE = (os.environ.get("CLASS_CB_BASE", "").strip()
-            or "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest").rstrip("/") + "/"
+# 2026-11-30：CloudBase 回滚档已移除，默认即正式域名；
+# CLASS_CB_BASE 仍可覆盖（env > cloud.env），与 briefdesk/scripts/cloud_backend.py 同一套约定。
+# 本机管线靠 briefdesk\secrets\cloud.env 指向自建后端；这里必须读同一个文件，否则每 2 分钟一次的
+# agent 会刷新共享 class-token.json 到错误后端（自建路由 401/管理员写失败）。
+def _cloud_env_values():
+    base = os.environ.get("CLASS_CB_BASE", "").strip()
+    key = os.environ.get("CLASS_CB_KEY", "").strip()
+    if base and key:
+        return base, key
+    path = os.path.join(WORKSPACE, "briefdesk", "secrets", "cloud.env")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                name, value = line.split("=", 1)
+                name = name.strip()
+                value = value.strip().strip('"').strip("'")
+                if name == "CLASS_CB_BASE" and not base:
+                    base = value
+                elif name == "CLASS_CB_KEY" and not key:
+                    key = value
+    except OSError:
+        pass
+    return base, key
+
+
+_CFG_BASE_ENV, _CFG_KEY_ENV = _cloud_env_values()
+CFG_BASE = (_CFG_BASE_ENV
+            or "https://tool.furina.fun/v1/rdb/rest").rstrip("/") + "/"
 PUBLISH_KEY_FILE = os.path.join(WEB_ROOT, "deploy", "cloudbase", "publish_key.txt")
 TOKEN_FILE = r"G:\ClassTools\briefdesk\secrets\class-token.json"
 CLOUDBASE_RC = r"G:\ClassTools\briefdesk\secrets\cloudbaserc.local.json"
@@ -195,9 +222,9 @@ class CloudError(Exception):
 
 
 def _read_publish_key():
-    # 迁移期：CLASS_CB_KEY 优先（自建 PostgREST 不需要 CloudBase JWT；Caddy 会剥掉 Authorization，
-    # 但客户端仍按旧约定带一个 Bearer 值，传任意非空 key 即可）。
-    env_key = os.environ.get("CLASS_CB_KEY", "").strip()
+    # 迁移期：CLASS_CB_KEY / cloud.env 优先（自建 PostgREST 不需要 CloudBase JWT；Caddy 会剥掉
+    # Authorization，但客户端仍按旧约定带一个 Bearer 值，传任意非空 key 即可）。
+    env_key = _CFG_KEY_ENV or os.environ.get("CLASS_CB_KEY", "").strip()
     if env_key:
         return env_key
     try:

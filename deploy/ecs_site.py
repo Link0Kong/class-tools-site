@@ -64,38 +64,46 @@ OSS_BASE = "https://tool-furina-fun.oss-cn-hongkong.aliyuncs.com"
 SITE = os.environ.get("SITE_URL") or "https://tool.furina.fun"
 LE_EMAIL = "3299207275@qq.com"
 
-# 生产 API 上游模式（2026-11-18 迁移）：
-#   cloudbase   —— 默认：/v1/rdb/rest/* 仍反代腾讯云 CloudBase 网关（切流前）；
-#   selfhosted  —— P4 切流后：/v1/rdb/rest/* 指 ECS 本地 PostgREST（127.0.0.1:3000，剥 Authorization）。
-# 由 deploy/ecs_cutover.py 在切流/回滚时通过环境变量设置；直接跑 ecs_site.py apply 时默认不变。
-PROD_API_MODES = ("cloudbase", "selfhosted")
+# 生产 API 上游模式（2026-11-30 起只保留 selfhosted）：
+#   selfhosted —— /v1/rdb/rest/* 指 ECS 本地 PostgREST（127.0.0.1:3000，剥 Authorization）。
+# 2026-11-30 起 CloudBase 回滚档已移除；CLASS_API_MODE / deploy/.api-mode 只接受 selfhosted，
+# 避免一次漏传参数的发布把生产路由写回已到期的 CloudBase。
+PROD_API_MODES = ("selfhosted",)
+API_MODE_FILE = os.path.join(HERE, ".api-mode")
 
 
 def prod_api_mode():
-    mode = (os.environ.get("CLASS_API_MODE") or "cloudbase").strip().lower()
-    if mode not in PROD_API_MODES:
-        raise SystemExit("CLASS_API_MODE 只能是 %s，收到：%r" % (PROD_API_MODES, mode))
+    mode = (os.environ.get("CLASS_API_MODE") or "").strip().lower()
+    if not mode:
+        try:
+            with open(API_MODE_FILE, "r", encoding="utf-8") as fh:
+                mode = fh.read().strip().lower()
+        except OSError:
+            mode = ""
+    if not mode:
+        mode = "selfhosted"
+    if mode != "selfhosted":
+        raise SystemExit("CloudBase 回滚档已移除；CLASS_API_MODE 只接受 selfhosted，收到：%r" % mode)
     return mode
+
+
+def remember_api_mode(mode: str):
+    """切流/回滚成功后记录当前模式，供后续 apply 沿用（deploy/.api-mode，已 gitignore）。"""
+    mode = (mode or "").strip().lower()
+    if mode not in PROD_API_MODES:
+        raise SystemExit("cannot remember API mode %r" % (mode,))
+    with open(API_MODE_FILE, "w", encoding="utf-8") as fh:
+        fh.write(mode + "\n")
 
 
 def _prod_api_route():
     """生成生产 /v1/rdb/rest/* 路由块（含前导 tab 缩进）。"""
-    if prod_api_mode() == "selfhosted":
-        return """	# 自建后端（P4 已切流）：PostgreSQL 18 + PostgREST 13
-	# 客户端仍带 CloudBase publishable JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
+    prod_api_mode()  # 只接受 selfhosted；CloudBase 回滚档已移除
+    return """	# 自建后端（P4 已切流）：PostgreSQL 18 + PostgREST 13
+	# 客户端可能仍带旧匿名 JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
 	handle_path /v1/rdb/rest/* {
 		reverse_proxy 127.0.0.1:3000 {
 			header_up -Authorization
-		}
-	}"""
-    return """	# 同源 API 代理（迁移第 3 步就绪；网页切到同源基址后生效）
-	# CloudBase 网关只放行白名单 Origin（tool.furina.fun / 127.0.0.1）；浏览器向同源反代发 POST 会带
-	# 当前访问域名的 Origin（如 ECS IP 调试入口）→ 网关 403，页面报「网络错误」。
-	# 同源请求不需要 CORS，故反代侧去掉 Origin（2026-11-12 修复 IP/临时域名登录失败）。
-	handle /v1/rdb/rest/* {
-		reverse_proxy https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com {
-			header_up Host tool-d4gosudok46e0e081.api.tcloudbasegateway.com
-			header_up -Origin
 		}
 	}"""
 
@@ -318,23 +326,15 @@ def _access_log(name):
 			fields {
 				request>headers>X-Device-Id replace REDACTED
 				request>headers>X-Class-Token replace REDACTED
+				request>uri query {
+					delete share
+				}
 			}
 		}
 	}
 """ % name
 
 
-def _caddy_http(precompress=False):
-    return r""":80 {
-				request>uri query {
-					delete share
-				}
-	encode zstd gzip
-__SEC_HTTP__
-	handle /api/* {
-		reverse_proxy 127.0.0.1:8090
-	}
-	# 通知附件服务（签名 URL；见 attachments/CONTRACT.md）
 # Workshop assets are served by the same versioned installation as its API.
 KNOWLEDGE_ROUTE = """	@knowledge path /knowledge/* /knowledge-api/*
 	handle @knowledge {
@@ -349,6 +349,14 @@ KNOWLEDGE_HTTP = """	@knowledge path /knowledge /knowledge/* /knowledge-api/*
 """
 
 
+def _caddy_http(precompress=False):
+    return r""":80 {
+	encode zstd gzip
+__SEC_HTTP__
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8090
+	}
+	# 通知附件服务（签名 URL；见 attachments/CONTRACT.md）
 	handle /att/* {
 		reverse_proxy 127.0.0.1:8091
 	}
@@ -373,9 +381,9 @@ KNOWLEDGE_HTTP = """	@knowledge path /knowledge /knowledge/* /knowledge-api/*
 		uri strip_prefix /map/api
 		reverse_proxy 127.0.0.1:8095
 	}
-	# 迁移 staging：自建 PostgreSQL 18 + PostgREST 13（仅 staging，生产 /v1/rdb/rest/* 仍走 CloudBase）
+	# 迁移 staging：自建 PostgreSQL 18 + PostgREST 13（生产同源路由已切自建）
 	# 见 deploy/migration/PLAN.md §5 / deploy/ecs_pg.py；P4 切流时才把生产路由改指 127.0.0.1:3000。
-	# 客户端仍带 CloudBase publishable JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
+	# 客户端可能仍带旧匿名 JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
 	handle_path /v1/rdb/rest-next/* {
 		reverse_proxy 127.0.0.1:3000 {
 			header_up -Authorization
@@ -383,6 +391,7 @@ KNOWLEDGE_HTTP = """	@knowledge path /knowledge /knowledge/* /knowledge-api/*
 	}
 	__PROD_API_ROUTE__
 	__APP_LINK_ROUTES__
+__KNOWLEDGE_ROUTE__
 	handle /board* {
 		rewrite * /board.html
 		root * /opt/briefdesk/data
@@ -391,7 +400,6 @@ KNOWLEDGE_HTTP = """	@knowledge path /knowledge /knowledge/* /knowledge-api/*
 	__SITE_HANDLER__
 	header /board* Cache-Control "no-cache"
 __CACHE_HEADERS__
-__KNOWLEDGE_ROUTE__
 }
 """.replace("__PROD_API_ROUTE__", _prod_api_route()) \
    .replace("__KNOWLEDGE_ROUTE__", KNOWLEDGE_HTTP).replace("__APP_LINK_ROUTES__", APP_LINK_ROUTES) \
@@ -439,9 +447,9 @@ __HOME_CONTEXT_ROUTE__
 		uri strip_prefix /map/api
 		reverse_proxy 127.0.0.1:8095
 	}
-	# 迁移 staging：自建 PostgreSQL 18 + PostgREST 13（仅 staging，生产 /v1/rdb/rest/* 仍走 CloudBase）
+	# 迁移 staging：自建 PostgreSQL 18 + PostgREST 13（生产同源路由已切自建）
 	# 见 deploy/migration/PLAN.md §5 / deploy/ecs_pg.py；P4 切流时才把生产路由改指 127.0.0.1:3000。
-	# 客户端仍带 CloudBase publishable JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
+	# 客户端可能仍带旧匿名 JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
 	handle_path /v1/rdb/rest-next/* {
 		reverse_proxy 127.0.0.1:3000 {
 			header_up -Authorization
@@ -449,6 +457,7 @@ __HOME_CONTEXT_ROUTE__
 	}
 	__PROD_API_ROUTE__
 	__APP_LINK_ROUTES__
+__KNOWLEDGE_ROUTE__
 	handle /board* {
 		rewrite * /board.html
 		root * /opt/briefdesk/data
@@ -457,7 +466,6 @@ __HOME_CONTEXT_ROUTE__
 	__SITE_HANDLER__
 	header /board* Cache-Control "no-cache"
 __CACHE_HEADERS__
-__KNOWLEDGE_ROUTE__
 }
 
 # IP 直连 / 备案前调试入口（域名 HTTPS 启用后仍保留）
@@ -492,9 +500,9 @@ __SEC_HTTP__
 		uri strip_prefix /map/api
 		reverse_proxy 127.0.0.1:8095
 	}
-	# 迁移 staging：自建 PostgreSQL 18 + PostgREST 13（仅 staging，生产 /v1/rdb/rest/* 仍走 CloudBase）
+	# 迁移 staging：自建 PostgreSQL 18 + PostgREST 13（生产同源路由已切自建）
 	# 见 deploy/migration/PLAN.md §5 / deploy/ecs_pg.py；P4 切流时才把生产路由改指 127.0.0.1:3000。
-	# 客户端仍带 CloudBase publishable JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
+	# 客户端可能仍带旧匿名 JWT -> 自建侧剥掉 Authorization（RLS 靠 X-Device-Id/X-Class-Token）。
 	handle_path /v1/rdb/rest-next/* {
 		reverse_proxy 127.0.0.1:3000 {
 			header_up -Authorization
@@ -502,6 +510,7 @@ __SEC_HTTP__
 	}
 	__PROD_API_ROUTE__
 	__APP_LINK_ROUTES__
+__KNOWLEDGE_HTTP__
 	handle /board* {
 		rewrite * /board.html
 		root * /opt/briefdesk/data
@@ -510,7 +519,6 @@ __SEC_HTTP__
 	__SITE_HANDLER__
 	header /board* Cache-Control "no-cache"
 __CACHE_HEADERS__
-__KNOWLEDGE_HTTP__
 }
 """.replace("__LE_EMAIL__", LE_EMAIL) \
      .replace("__PROD_API_ROUTE__", _prod_api_route()) \

@@ -3,6 +3,11 @@ Description=ClassTools homepage weather and content API
 After=network-online.target
 
 [Service]
+# >>> cloud-17 resource limits (deploy/service_limits.py 生成，重新部署会覆盖)
+MemoryMax=512M
+CPUQuota=100%
+TimeoutStopSec=15s
+# <<< cloud-17 resource limits
 DynamicUser=yes
 User=class-tools-home-context
 StateDirectory=class-tools-home-context

@@ -71,7 +71,7 @@ function fake(status,body){return Promise.resolve({ok:status>=200&&status<300,st
 var _f=window.fetch;
 window.fetch=function(u,o){
   var s=String(u||""), m=(o&&o.method)||"GET", h=(o&&o.headers)||{};
-  if(s.indexOf("tcloudbasegateway")<0){ return _f.apply(this,arguments); }
+  if(s.indexOf("v1/rdb/rest")<0){ return _f.apply(this,arguments); }
   var hdr={}; for(var k in h)hdr[k.toLowerCase()]=h[k];
   var rec={url:s,method:m,headers:hdr,body:o&&o.body?String(o.body):""};
   window.__reqs.push(rec);

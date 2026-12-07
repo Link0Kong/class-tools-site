@@ -110,7 +110,7 @@ def init_script(rows, block_static_tt):
       return Promise.resolve(new Response(JSON.stringify(ROWS),{status:200,headers:{'Content-Type':'application/json'}}));
     }
     // 阻断云端写请求，避免污染班级数据
-    if(url.indexOf('tcloudbasegateway')>=0 && method!=='GET' && method!=='HEAD'){
+    if(url.indexOf('v1/rdb/rest')>=0 && method!=='GET' && method!=='HEAD'){
       return Promise.resolve(new Response('{"blocked":true}',{status:403,headers:{'Content-Type':'application/json'}}));
     }
     if(BLOCK && url.indexOf('tt.json?ts=')>=0){

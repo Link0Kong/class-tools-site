@@ -1,20 +1,19 @@
 # -*- coding: utf-8 -*-
-"""ecs_cutover.py — P4 生产 API 切流/回滚（Caddy 路由一次切换）。
+"""ecs_cutover.py — 生产 API 路由校验（CloudBase 回滚档已移除）。
 
 背景：自建 PostgreSQL 18 + PostgREST 13 的 staging 路由 `/v1/rdb/rest-next/*` 已上线（deploy/ecs_pg.py）。
-切流时只需把生产 `/v1/rdb/rest/*` 从腾讯云 CloudBase 网关改指 ECS 本地 `127.0.0.1:3000`：
-  * `ecs_site.py` 通过 `CLASS_API_MODE=selfhosted` 生成该路由（本地 PostgREST + 剥 Authorization）；
+2026-11-30 起生产 `/v1/rdb/rest/*` 固定指向 ECS 本地 `127.0.0.1:3000`：
+  * `ecs_site.py` 只生成 selfhosted 路由（本地 PostgREST + 剥 Authorization）；
   * 本脚本负责：预检 → 远端备份 Caddyfile → 写入新配置（含 HTTPS ready）→ validate → reload →
-    端到端验证；失败/需要时一条命令回滚到 cloudbase。
+    端到端验证。`switch --to cloudbase` 已不再支持，CloudBase 回滚档已删除。
 用法（在 web 仓库根目录；系统 python 带 aliyunsdkcore）::
 
     python deploy\\ecs_cutover.py status
-    python deploy\\ecs_cutover.py switch --to selfhosted --confirm
-    python deploy\\ecs_cutover.py switch --to cloudbase --confirm   # 回滚
+    python deploy\\ecs_cutover.py switch --to selfhosted --confirm   # 重新应用生产路由
     python deploy\\ecs_cutover.py switch --to selfhosted --dry-run   # 只打印远端脚本
 
 红线：默认不执行任何切换；必须显式 `--confirm`。切流前先跑 `deploy/migration/CUTOVER.md` 的
-最终快照/导入/switch-db 步骤，并确认 staging 影子验证全绿。
+最终快照/导入步骤，并确认 staging 影子验证全绿。
 """
 from __future__ import annotations
 
@@ -42,7 +41,7 @@ if [ -f /etc/caddy/Caddyfile ]; then
   echo "lines=$(wc -l < /etc/caddy/Caddyfile)"
   grep -c 'rest-next' /etc/caddy/Caddyfile | sed 's/^/staging_routes=/'
   grep -q 'tool\.furina\.fun {' /etc/caddy/Caddyfile && echo "active=https" || echo "active=http_only"
-  grep -n 'handle_path /v1/rdb/rest/\*' /etc/caddy/Caddyfile >/dev/null && echo "prod_mode=selfhosted" || echo "prod_mode=cloudbase"
+  grep -n 'handle_path /v1/rdb/rest/\*' /etc/caddy/Caddyfile >/dev/null && echo "prod_mode=selfhosted" || echo "prod_mode=unknown"
   grep -n 'reverse_proxy 127.0.0.1:3000' /etc/caddy/Caddyfile | head -4
 else
   echo "Caddyfile MISSING"
@@ -170,19 +169,19 @@ def switch(mode: str, confirm: bool, dry_run: bool, print_script: bool):
     if st != "Success" or rc not in (0, "0"):
         print("[x] 远端探测失败，拒绝切换")
         return 1
-    prod_mode = "selfhosted" if "prod_mode=selfhosted" in probe else "cloudbase"
+    prod_mode = "selfhosted" if "prod_mode=selfhosted" in probe else "unknown"
     print("[预检] 当前生产模式 = %s，目标模式 = %s" % (prod_mode, mode))
     if prod_mode == mode:
         print("[=] 已经是目标模式，无需切换")
         return 0
     if mode == "selfhosted":
         if "pgrest_active=active" not in probe:
-            print("[x] PostgREST 未 active，拒绝切自建后端")
+            print("[x] PostgREST 未 active，拒绝应用自建后端路由")
             return 1
         p_st, p_body = _http("http://%s/v1/rdb/rest-next/" % ecs_site.ECS_IP, timeout=20)
         print("[预检] staging 路由 HTTP %s（期望 200 OpenAPI）" % p_st)
         if p_st != 200:
-            print("[x] staging 路由不可用，拒绝切自建后端")
+            print("[x] staging 路由不可用，拒绝应用自建后端路由")
             return 1
     script = build_switch_script(mode)
     if print_script or dry_run:
@@ -194,12 +193,14 @@ def switch(mode: str, confirm: bool, dry_run: bool, print_script: bool):
         print("[x] 生产切换必须显式 --confirm（先 --dry-run 检查脚本）")
         return 3
     print("\n=== 执行远端切换（%s） ===" % mode)
-    st, rc, out = ecs_site.run_script(script, label="cutover-switch-%s" % mode, timeout=180, wait=300)
+    # Caddyfile 全量内联已超过云助手单条命令上限（2026-11-30 实测 CmdContent.ExceedLimit），
+    # 与 ecs_site.py apply 一样走 gzip+base64 引导脚本。
+    st, rc, out = ecs_site.run_script(script, label="cutover-switch-%s" % mode,
+                                      timeout=180, wait=300, compress=True)
     print(out)
     print("[执行] status=%s exit=%s" % (st, rc))
     if st != "Success" or rc not in (0, "0"):
-        print("[x] 远端切换命令失败；按上面备份路径回滚：python deploy\\ecs_cutover.py switch --to %s --confirm"
-              % ("cloudbase" if mode == "selfhosted" else "selfhosted"))
+        print("[x] 远端切换命令失败；检查上面的备份路径并重试（CloudBase 回滚档已移除）")
         return 1
     # 公网端到端复核
     ok = True
@@ -210,16 +211,20 @@ def switch(mode: str, confirm: bool, dry_run: bool, print_script: bool):
         p_st, detail = 0, type(exc).__name__
     s_st, _ = _http("http://%s/v1/rdb/rest-next/" % ecs_site.ECS_IP)
     print("\n=== 公网复核 ===")
-    print("生产 /v1/rdb/rest/ HTTP %s %s（selfhosted 期望 200 OpenAPI；cloudbase 期望 401）"
+    print("生产 /v1/rdb/rest/ HTTP %s %s（期望 200 OpenAPI）"
           % (p_st, detail))
     print("staging /v1/rdb/rest-next/ HTTP %s（期望 200）" % s_st)
-    if mode == "selfhosted" and p_st != 200:
-        ok = False
-    if mode == "cloudbase" and p_st == 200:
+    if p_st != 200:
         ok = False
     if s_st != 200:
         ok = False
     print("[结果]", "OK" if ok else "FAIL")
+    if ok:
+        try:
+            ecs_site.remember_api_mode(mode)
+            print("[记录] deploy\\.api-mode = %s（后续 apply 沿用，避免误回退）" % mode)
+        except OSError as exc:  # noqa: BLE001
+            print("[WARN] 记录 .api-mode 失败：%s" % exc.__class__.__name__)
     return 0 if ok else 1
 
 
@@ -242,15 +247,15 @@ def status():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="P4 生产 API 切流（Caddy 路由，云助手）")
+    ap = argparse.ArgumentParser(description="生产 API 路由校验（Caddy 路由，云助手）")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("status", help="只读查看当前路由/服务/探针")
-    sw = sub.add_parser("switch", help="切换生产 API 上游")
+    sw = sub.add_parser("switch", help="重新应用 selfhosted 生产路由")
     sw.add_argument("--to", required=True, choices=list(ecs_site.PROD_API_MODES))
     sw.add_argument("--confirm", action="store_true", help="生产切换必须显式确认")
     sw.add_argument("--dry-run", action="store_true", help="只打印远端脚本，不执行")
     sw.add_argument("--print-script", action="store_true", help="打印远端切换脚本")
-    va = sub.add_parser("validate", help="远端临时文件 caddy validate（P4 演练，不改 active）")
+    va = sub.add_parser("validate", help="远端临时文件 caddy validate，不改 active")
     va.add_argument("--to", required=True, choices=list(ecs_site.PROD_API_MODES))
     ns = ap.parse_args(argv)
     if ns.cmd == "switch" and not ns.dry_run:

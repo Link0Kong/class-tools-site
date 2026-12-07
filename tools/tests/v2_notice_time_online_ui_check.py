@@ -37,7 +37,7 @@ TOKEN_FILE = None   # 政策：不再读取真实管理员 token；改用下方�
 
 # 政策（2026-11-11 用户红线）：测试只用测试账号，不再读取真实管理员 token（class-token.json）。
 TEST_SID, TEST_NAME = "3260799999", "测试账号"
-REST_BASE = "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/"
+REST_BASE = "https://tool.furina.fun/v1/rdb/rest/"
 
 
 def test_identity_token():
@@ -70,6 +70,18 @@ def download(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.status, r.read()
+
+
+def page_js_text(idx):
+    """线上页面拆分后应用脚本在 <script src="assets/app-<sha8>.js">；旧单文件页原样返回。"""
+    m = re.search(r'<script src="(assets/app-[0-9a-f]{8}\.js)"></script>', idx)
+    if not m:
+        return idx
+    try:
+        status, body = download(URL.rstrip("/") + "/" + m.group(1))
+        return body.decode("utf-8", "replace") if status == 200 else idx
+    except Exception:  # noqa: BLE001
+        return idx
 
 
 # ---------------------------------------------------------------- 极简 CDP 客户端
@@ -249,8 +261,8 @@ def main():
     except Exception as e:  # noqa: BLE001
         S("U0.1 线上 index.html 可下载", False, type(e).__name__ + ": " + str(e)[:150])
         return finish()
-    # 解码线上模板（顺带核对模板长度）
-    m = re.search(r'var NOTICE_TPL_B64="([^"]*)"', idx)
+    # 解码线上模板（顺带核对模板长度；拆分后模板在 assets/app-*.js 里）
+    m = re.search(r'var NOTICE_TPL_B64="([^"]*)"', page_js_text(idx))
     tpl_len = 0
     if m:
         try:

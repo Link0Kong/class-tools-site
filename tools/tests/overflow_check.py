@@ -17,7 +17,7 @@ SEED = {"course": [{"name": "高等数学", "teacher": "王老师", "room": "A30
 
 html = open(SRC, encoding="utf-8").read()
 html = html.replace('<div id="toast"></div>',
-    '<div id="toast"></div>\n<script>var _f=window.fetch;window.fetch=function(u,o){if(String(u).indexOf("tcloudbasegateway")>=0||String(u).indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};try{localStorage.setItem("zq_tools_v2",JSON.stringify(%s));}catch(e){}</script>'
+    '<div id="toast"></div>\n<script>var _f=window.fetch;window.fetch=function(u,o){if(String(u).indexOf("v1/rdb/rest")>=0||String(u).indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};try{localStorage.setItem("zq_tools_v2",JSON.stringify(%s));}catch(e){}</script>'
     % json.dumps(SEED, ensure_ascii=False))
 html = html.replace("</body>", """<script>window.addEventListener("load",function(){setTimeout(function(){
   var log=[];

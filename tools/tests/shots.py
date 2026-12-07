@@ -66,7 +66,7 @@ base = base.replace("</head>",
     '<style>section.on{animation:none!important}.tabs button{transition:none!important}'
     'table.tt td.crs,table.tt .crs-multi .crs,table.tt td.cell.today{animation:none!important}</style></head>', 1)
 base = base.replace('<div id="toast"></div>',
-    '<div id="toast"></div>\n<script>var _f=window.fetch;window.fetch=function(u,o){if(String(u).indexOf("tcloudbasegateway")>=0||String(u).indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};try{localStorage.setItem("zq_tools_v2",JSON.stringify(%s));}catch(e){}</script>'
+    '<div id="toast"></div>\n<script>var _f=window.fetch;window.fetch=function(u,o){if(String(u).indexOf("v1/rdb/rest")>=0||String(u).indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};try{localStorage.setItem("zq_tools_v2",JSON.stringify(%s));}catch(e){}</script>'
     % json.dumps(SEED, ensure_ascii=False))
 open(os.path.join(ROOT, "_frame_app_%s.html" % time.strftime("%H%M%S")), "w", encoding="utf-8").write(base)
 RUNID = time.strftime("%H%M%S")

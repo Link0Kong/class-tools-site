@@ -14,7 +14,7 @@
   1. **上传端只上传源文件**，本机「转换机」（Windows + Microsoft PowerPoint COM）一次性把 PPT
      渲染成**分步图片**（每页 + 每个「点击动画步」一张图），并把**嵌入视频/音频抽出来转成 H.264 MP4 / AAC**；
   2. 三端播放器只做「加载图片 + 切图 + 播 MP4」→ 老电脑也秒开、不卡；视频不再依赖 PowerPoint 解码器；
-  3. 图片/视频放阿里云 OSS（公共读、内容哈希路径、长缓存），清单和状态走 CloudBase PostgreSQL（现有班级 token RLS）；
+  3. 图片/视频放阿里云 OSS（公共读、内容哈希路径、长缓存），清单和状态走班级后端 PostgreSQL（现有班级 token RLS）；
   4. 转换机离线时任务排队，页面显示状态；转换完成后全班可见。
 - **已知取舍（必须如实写进交付说明，不许掩饰）**：
   - 「分步图片」优先保证**内容完整 + 播放流畅**；同一文本框内**逐段文字出现**的动画会合并为整段出现；
@@ -26,7 +26,7 @@
 ## 2. 总体数据流
 
 ```
-[web/mp/android] --(1)POST ppt_decks 建行-->  CloudBase PG public.ppt_decks
+[web/mp/android] --(1)POST ppt_decks 建行-->  班级后端 PG public.ppt_decks
                 --(2)POST ppt_upload_chunks 分片（512KB/片，base64）--> public.ppt_upload_chunks
                 --(3)PATCH ppt_decks status=queued---------------------> (转换机轮询)
 [本机转换机 web/ppt/agent.py，管理员 token]
@@ -38,7 +38,7 @@
 ```
 
 - 云端写死的常量（三端 + 转换机一致）：
-  - REST 基址：`https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/`
+  - REST 基址：`https://tool.furina.fun/v1/rdb/rest/`（2026-11-30 起 CloudBase 回滚档已移除）
   - 发布键（PUBLISHABLE KEY，公开凭据，已在网页内）：见 `web/deploy/cloudbase/publish_key.txt`；
     网页已内嵌 `CBK`，小程序在 `utils/cloud-config.js`，安卓在 `data/network`，**不要新增任何服务端密钥**。
   - 身份头：网页 `X-Device-Id: <token>`；小程序 `X-Class-Token: <token>`；安卓 `X-Device-Id: <token>`。

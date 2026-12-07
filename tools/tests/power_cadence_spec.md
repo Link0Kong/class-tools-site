@@ -8,7 +8,7 @@
 
 ## 0. 真实数据依据（2026-11-07 22:01 探测，只读）
 
-数据源：CloudBase `public.power_history`（30 天保留），`tools/tests/_power_freq/probe.py` / `eval_current.py` 产出 `freq_probe.json` / `eval.json`。
+数据源：CloudBase `public.power_history`（2026-11-07 探测时为 30 天保留；2026-11-29 起保留期改为 75 天，见[同期比较规格](power_compare_spec.md)），`tools/tests/_power_freq/probe.py` / `eval_current.py` 产出 `freq_probe.json` / `eval.json`。
 
 | 楼栋 | 47h 内真实数值变化次数 | 变化间隔 | 结论 |
 |---|---|---|---|
@@ -86,7 +86,7 @@ SLOW_BLD    = ["13号楼","16号楼"]   // 楼栋级慢频配置（产品知识�
   - 实时房：现有 `["24h","7d"]` + 选中区间（去重）→ **2 个**（切 30d 时 3 个）。
 - `loadHist(range)`（切档位）：慢频房 = 选中区间 + `30d`（去重；24h 缓存 pull 已有则不重复）；实时房维持现有（非 24h 时补 24h）。
 - 30d 请求：`power_history?select=ts,quantity&roomverify=eq.<rv>&ts=gte.<30天前ISO>&order=ts.asc&limit=2000`；缓存 TTL 5 分钟（与现有各档一致）；**不插值、不改采样、不改表结构**。
-- 30 天保留量估算：当前双源采样 ~30–45min/条 → 960–1440 条 < 2000，安全；若未来采样加密需再评估。
+- 单请求条数：当前双源采样 ~30–45min/条 → 30 天 960–1440 条 < 2000，安全；70 天比较窗口 3360 条 > 2000，2026-11-29 起改为按 30 天分片取数（见同期比较规格 §2）。
 
 ---
 

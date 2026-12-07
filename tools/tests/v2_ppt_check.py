@@ -241,7 +241,7 @@ def mock_serve(method, url, body_text):
 
 
 def is_cloud_url(url):
-    return "tcloudbasegateway.com" in (url or "")
+    return "/v1/rdb/rest/" in (url or "")
 
 
 def is_mocked_path(url):
@@ -319,7 +319,7 @@ def install_cdp_mock(page):
         orig(msg)
 
     page._dispatch = patched
-    page.send("Fetch.enable", {"patterns": [{"urlPattern": "*tcloudbasegateway.com*",
+    page.send("Fetch.enable", {"patterns": [{"urlPattern": "*tool.furina.fun/v1/rdb/rest*",
                                              "requestStage": "Request"}]})
     return state
 

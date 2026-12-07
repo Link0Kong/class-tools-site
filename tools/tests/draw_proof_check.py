@@ -4,7 +4,7 @@
 
 方式：本地 HTTP + headless Edge + CDP（`tools/tests/_qa_v2/_cdp.py`）+ 注入官方测试身份
 （3260799999/测试账号，见 `_test_account.py`）+ **Python mock 服务端**：
-  * 页面里所有 `*.tcloudbasegateway.com/v1/rdb/rest/*` fetch 由 init script 改写为同源
+  * 页面里所有 `*.tool.furina.fun/v1/rdb/rest/*` fetch 由 init script 改写为同源
     `/__mock/cb/*`，请求落到本脚本的 ThreadedHTTPServer；
   * mock 的 `draw_record_create / draw_record_get / draw_record_list / draw_event_append`
     按契约 §1.2 用 `_draw_qa/draw_canon.py` **生成 canon + sha256**（已在真实 CloudBase
@@ -491,14 +491,14 @@ CanvasRenderingContext2D.prototype.fillText=function(t){try{window.__TEXTS.push(
 window.__DL=[];
 try{var _ac=HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click=function(){if(this.download){window.__DL.push(String(this.download));return;}return _ac.apply(this,arguments);};}catch(e){}
-var CBRE=/^https:\/\/tool-d4gosudok46e0e081\.api\.tcloudbasegateway\.com\/v1\/rdb\/rest\//;
+var CBRE=/^https:\/\/tool\.furina\.fun\/v1\/rdb\/rest\//;
 window.__MOCK={reqs:[],external:[]};
 var _f=window.fetch;
 window.fetch=function(u,o){
   o=o||{};
   var s=String((u&&u.url!==undefined)?u.url:u);
   var mt=String(o.method||(u&&u.method)||"GET").toUpperCase();
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     var rest=s.replace(CBRE,"");
     var local=location.origin+"/__mock/cb/"+rest;
     var body=null;try{body=o.body?JSON.parse(o.body):null;}catch(e){body=null;}
@@ -817,7 +817,7 @@ def run(pg, port):
         T("D7 参数区 名称映射=70 项", cfg.get("名称映射") == "70 项", str(cfg.get("名称映射")))
         T("D8 参数区其它项齐全（范围/个数/允许重复/排除/排序/可用池）",
           all(k in cfg for k in ("范围", "抽取个数", "允许重复", "排除序号", "结果排序", "可用池")))
-        want_qr = "https://tool.furina.fun/#verify=" + rid2
+        want_qr = "https://tool.furina.fun/l/draw/" + rid2
         T("D9 QR=本站核验深链（非本站域名回退 tool.furina.fun）", eo.get("qr") == want_qr, str(eo.get("qr")))
         T("D10 qrTitle=抽签存证核验", eo.get("qrTitle") == "抽签存证核验")
         T("D11 qrCap=扫码核验本次抽签记录（需登录班级身份）",
@@ -882,8 +882,8 @@ def run(pg, port):
     rm_lines = (rm_block[0].get("lines") if rm_block else []) or []
     want_line = "#1 剔除 %s → 补抽 %s" % (evb.get("p_n"), evb.get("p_added"))
     T("E10 剔除块内容「#1 剔除 x → 补抽 y」", bool(rm_lines and rm_lines[0] == want_line), str(rm_lines))
-    T("E11 带剔除时 QR 存证信息仍保留（qrNote 3 行）",
-      (eo2 or {}).get("qr") == "https://tool.furina.fun/#verify=" + rid2,
+    T("E11 带剔除时 QR 存证信息仍保留（qrNote 3 行，统一内容链接）",
+      (eo2 or {}).get("qr") == "https://tool.furina.fun/l/draw/" + rid2,
       str((eo2 or {}).get("qr")))
 
     # ---------------- F. 重置本轮（reset 事件 + 清空） ----------------
@@ -950,8 +950,8 @@ def run(pg, port):
       "✓" in text_of(pg, "#recHash") and "自检" in text_of(pg, "#recHash"), text_of(pg, "#recHash"))
     T("G23 详情：算法 draw-v1 + 种子明文", "draw-v1" in detail and rec2["seed"] in detail)
     T("G24 详情：完整记录哈希", rec2["hash"] in detail)
-    T("G25 详情：核验链接 + 二维码 canvas",
-      ("https://tool.furina.fun/#verify=" + rid2) in detail and count(pg, "#recQr") == 1)
+    T("G25 详情：核验链接 /l/draw/ + 二维码 canvas",
+      ("https://tool.furina.fun/l/draw/" + rid2) in detail and count(pg, "#recQr") == 1)
     pg.screenshot(os.path.join(SHOTS, "rec_detail_430.png"))
     T("G26 返回列表按钮", click(pg, "#recBack"))
     T("G27 返回后重建列表（保持「全部」筛选 9 条）",

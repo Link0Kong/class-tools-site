@@ -78,7 +78,7 @@ def main():
         chip = page.evaluate("(document.getElementById('idChipTxt')||{}).textContent||''")
         print("[selftest] identity chip:", chip)
         page.screenshot(os.path.join(SHOTS, "02_logged_in.png"))
-        # 3) 通过通道的 CloudBase 请求
+        # 3) 通过通道的班级后端请求
         urls = page.network_urls()
         cb = [u for u in urls if "/__cb/" in u]
         print("[selftest] proxied cloud requests:", len(cb), "| sample:", cb[:3])

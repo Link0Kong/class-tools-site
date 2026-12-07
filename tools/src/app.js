@@ -279,12 +279,13 @@ var DEFAULT_COURSE=[
 {"name":"体育1","teacher":"甘子怡讲师（高校）","room":"体育场篮球区(篮球场1-3)","day":5,"start":6,"end":7,"weeks":"9","parity":"all"}
 ];
 
-/* ---------------- 云端同步 · CloudBase PostgREST（契约见 CLOUDBASE.md） ---------------- */
-var CB="https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/";
+/* ---------------- 云端同步 · 班级后端 PostgREST（契约见 CLOUDBASE.md） ---------------- */
+var CB="https://tool.furina.fun/v1/rdb/rest/";
 var CBK="eyJhbGciOiJSUzI1NiIsImtpZCI6IjkwMTNkMzBkLWY3NTEtNGE4Yi05OGNlLTlmNTFiMzk3ZDdjNyJ9.eyJpc3MiOiJodHRwczovL3Rvb2wtZDRnb3N1ZG9rNDZlMGUwODEuYXAtc2hhbmdoYWkudGNiLWFwaS50ZW5jZW50Y2xvdWRhcGkuY29tIiwic3ViIjoiYW5vbiIsImF1ZCI6InRvb2wtZDRnb3N1ZG9rNDZlMGUwODEiLCJleHAiOjQwOTUyNzY4ODAsImlhdCI6MTc5MTU5MzY4MCwibm9uY2UiOiItdGJncVVhcVNZS25jNUx0VmZ2QWZRIiwiYXRfaGFzaCI6Ii10YmdxVWFxU1lLbmM1THRWZnZBZlEiLCJuYW1lIjoiQW5vbnltb3VzIiwic2NvcGUiOiJhbm9ueW1vdXMiLCJwcm9qZWN0X2lkIjoidG9vbC1kNGdvc3Vkb2s0NmUwZTA4MSIsIm1ldGEiOnsicGxhdGZvcm0iOiJQdWJsaXNoYWJsZUtleSJ9LCJyb2xlIjoiYW5vbiIsImlzX2Fub255bW91cyI6dHJ1ZSwiYXBwX21ldGFkYXRhIjp7InByb3ZpZGVyIjoiYW5vbnltb3VzIiwicHJvdmlkZXJzIjpbImFub255bW91cyJdfSwidXNlcl9tZXRhZGF0YSI6eyJuYW1lIjoiQW5vbnltb3VzIn0sInVzZXJfdHlwZSI6IiIsImNsaWVudF90eXBlIjoiY2xpZW50X3VzZXIiLCJpc19zeXN0ZW1fYWRtaW4iOmZhbHNlfQ.Iyf827jPzSxTtY6l9tjeRSWG0DVkU8a-sqOcg43b0sP-4CuykUQ_2DpIm3vQSd6t9gDjQRsODpuQzZt4X2iabRr7eahQnB5UFjNuHWBJYtg9O1IZSdx1qfiyQ9NHLHLMOGQKw95E5qhqEs-tQXu-FbASsAl4Y-O_ssL3_OrwFP6qUWfLRb53D0X5gqkumEaKvf-hHhSlyFCzOImKdTKnoI-Qr_N-xa3_WE1AWjGXC_5lo8BhsxZFrGXrkp90eB1kT4303lPA_bzuzP1RXHdrNRmJRbobZmOUUa3k8SoqoeSrizQxCSaL-1oyhZZBFn_zBMpN7wGw0H2uC8I-NTE5Vg";
-/* 迁移第 3 步：站点在 tool.furina.fun（或 ECS IP 调试入口）时走同源反代 /v1/rdb/rest/*，
-   消除 CORS 与跨云一跳；其它来源（OSS 默认域名/本地文件）继续用 CloudBase 网关。
-   注意：var CB 字面量必须保留（本机脚本用它解析网关地址），这里只做运行时覆盖。 */
+/* 2026-11-30 起 CloudBase 回滚档已移除：默认即正式域名。站点在 tool.furina.fun（或 ECS IP
+   调试入口）时覆盖为同源 /v1/rdb/rest/*，消除 CORS；本地文件/OSS 也不再回退 CloudBase。
+   CBK 是历史上 CloudBase 签发的公开匿名 token，自建 Caddy 会剥掉 Authorization；保留仅为兼容
+   仍解析 var CBK 的本机脚本，不构成 CloudBase 运行依赖。 */
 (function(){try{var h=String(location.hostname||"");
   if(/^(?:[a-z0-9-]+\.)*tool\.furina\.fun$/i.test(h)||h==="121.196.47.2"){CB=location.origin+"/v1/rdb/rest/";}
 }catch(e){}})();

@@ -149,7 +149,7 @@ function hdrs(o){var h={},k;o=o||{};for(k in o){try{h[k]=String(o[k]);}catch(e){
 window.fetch=function(u,o){
   o=o||{};var method=String(o.method||"GET").toUpperCase();
   var s=String((u&&u.url!==undefined)?u.url:u);
-  if(s.indexOf("tcloudbasegateway")<0){
+  if(s.indexOf("v1/rdb/rest")<0){
     if(s.indexOf("tt.json")>=0)return resp({c:[],t:"",meta:{}});
     M.external.push(String(s).slice(0,160));return Promise.reject(new Error("external-blocked"));
   }

@@ -54,8 +54,9 @@ window.addEventListener('load',async function(){
       item.title='标'.repeat(59)+'😀';item.notes='PRIVATE_NOTE_SENTINEL';
       item.steps=[{text:'步'.repeat(39)+'😀',done:true,note:'prv'},{text:'第二步'},{text:'第三步'},{text:'第四步'}];
       TASK.openDetail(item.id);click('[data-tkdtshare]');
-      const u=$('#tkShareLink').value,obj=JSON.parse(decodeURIComponent(new URL(u).hash.slice('#task-share='.length)));
-      check(u.startsWith('https://tool.furina.fun/#task-share='),'canonical URL');
+      // 统一内容链接（docs/app-links/CONTRACT.md）：新链接 = /l/task-share#s=<payload>
+      const u=$('#tkShareLink').value,obj=JSON.parse(decodeURIComponent(new URL(u).hash.slice('#s='.length)));
+      check(u.startsWith('https://tool.furina.fun/l/task-share#s='),'canonical URL');
       check(Object.keys(obj).sort().join(',')==='d,l,n,s,t','whitelist sender');
       check(obj.t==='标'.repeat(59)&&obj.s[0]==='步'.repeat(39),'unicode limits');
       check(obj.n===''&&!JSON.stringify(obj).includes('PRIVATE_NOTE')&&obj.s.length===3,'private fields/steps');

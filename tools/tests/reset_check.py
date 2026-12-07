@@ -10,7 +10,7 @@
 
 做法（复用 roster_check.py 的驱动方式）：
 - 复制 index.html 到临时预览页，注入「假身份 + 合成 70 人班级名单 + 抽签/分组种子数据」，
-  拦截 tcloudbasegateway / tt.json 请求（不碰真实云端，不出现真实班级名单）；
+  拦截 v1/rdb/rest / tt.json 请求（不碰真实云端，不出现真实班级名单）；
 - headless Edge + 同源 iframe 固定宽度（headless 视口恒 ~492px，不能靠 --window-size）；
 - 断言：按钮 DOM/位置/可点高度、无结果提示、取消保留、确定清空（抽签/剔除/分组/结果单）、
   参数与名单保留、仅分组状态也能重置、0 JS 报错、0 console.error、无外部请求、
@@ -68,7 +68,7 @@ window.__errs=[];window.__cerrs=[];
 window.addEventListener("error",function(e){window.__errs.push(String((e&&e.message)||(e&&e.error)||"error"));});
 window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;window.__errs.push("rejection:"+String((r&&r.message)||r));});
 var _ce=console.error;console.error=function(){window.__cerrs.push(Array.prototype.map.call(arguments,function(x){try{return String(x);}catch(e){return "?";}}).join(" "));_ce.apply(console,arguments);};
-var _f=window.fetch;window.fetch=function(u,o){var s=String(u||"");if(s.indexOf("tcloudbasegateway")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};
+var _f=window.fetch;window.fetch=function(u,o){var s=String(u||"");if(s.indexOf("v1/rdb/rest")>=0||s.indexOf("tt.json")>=0)return Promise.reject(new Error("test-block"));return _f.apply(this,arguments);};
 __LOCAL__
 })();
 </script>"""

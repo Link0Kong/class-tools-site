@@ -101,7 +101,7 @@ window.fetch=function(u,o){
   o=o||{};var method=String(o.method||"GET").toUpperCase();
   var s=String((u&&u.url!==undefined)?u.url:u);
   var kind="external";
-  if(s.indexOf("tcloudbasegateway")>=0){
+  if(s.indexOf("v1/rdb/rest")>=0){
     if(s.indexOf("rpc/class_members")>=0){kind="members";window.__counts.members=(window.__counts.members||0)+1;return mkOk(DATA.members);}
     if(s.indexOf("/notices")>=0){
       if(method==="GET"){

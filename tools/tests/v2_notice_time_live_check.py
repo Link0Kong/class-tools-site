@@ -43,7 +43,7 @@ TOKEN_FILE = None   # 政策：不再读取真实管理员 token；改用下方�
 
 # 政策（2026-11-11 用户红线）：测试只用测试账号，不再读取真实管理员 token（class-token.json）。
 TEST_SID, TEST_NAME = "3260799999", "测试账号"
-REST_BASE = "https://tool-d4gosudok46e0e081.api.tcloudbasegateway.com/v1/rdb/rest/"
+REST_BASE = "https://tool.furina.fun/v1/rdb/rest/"
 
 
 def test_identity_token():
