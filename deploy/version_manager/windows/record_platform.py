@@ -16,7 +16,7 @@ def record(project, snapshot, version, ticket):
     if project not in ("mp","harmony") or not re.fullmatch("[a-f0-9]{64}", snapshot) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}",ticket):
         raise ValueError("项目、快照编号或平台记录编号无效")
     state = Path(os.environ["ProgramData"])/"ClassTools Release"
-    root = Path(os.environ["ProgramFiles"])/"ClassTools Release"
+    root = Path(os.environ["ProgramFiles"])/"ClassTools Control"/"Release"
     inbox = root/"platform-confirmations"
     channel = {"mp":"wechat","harmony":"appgallery"}[project]
     with closing(sqlite3.connect((state/"versions.sqlite3").as_uri()+"?mode=ro",uri=True)) as db:

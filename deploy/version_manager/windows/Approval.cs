@@ -57,7 +57,7 @@ internal static class Approval
             if (expires<=now || expires>now+600) throw new InvalidDataException("请求已过期，请回到控制台重新点击。");
             string hash;
             using (var sha=SHA256.Create()) hash=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
-            string dir=@"C:\Program Files\ClassTools Release\approvals";
+            string dir=@"C:\Program Files\ClassTools Control\Release\approvals";
             string tmp=Path.Combine(dir,Guid.NewGuid().ToString()+".tmp");
             try {
                 File.WriteAllText(tmp,Json.Serialize(new { sid=user.User.Value,digest=hash }),new UTF8Encoding(false));

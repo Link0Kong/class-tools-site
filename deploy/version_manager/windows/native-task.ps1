@@ -1,7 +1,7 @@
 param([switch]$Undo)
 $ErrorActionPreference = 'Stop'
 $name = 'ClassTools Native Build'
-$install = 'C:\Program Files\ClassTools Release'
+$install = 'C:\Program Files\ClassTools Control\Release'
 $state = 'C:\ProgramData\ClassTools Release\native-build'
 $python = Join-Path $install 'runtime\python.exe'
 $arguments = '-I -B -X utf8 -m native_build'

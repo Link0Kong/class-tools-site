@@ -14,7 +14,7 @@ from pathlib import Path
 from build_worker import native, unpack
 from managed_build import export_inputs, pinned
 
-INSTALL = Path(r"C:\Program Files\ClassTools Release")
+INSTALL = Path(r"C:\Program Files\ClassTools Control\Release")
 SPOOL = Path(r"C:\ProgramData\ClassTools Release\native-build")
 SYSTEM = Path(os.environ.get("SystemRoot", r"C:\Windows"))/"System32"
 TASK = r"\ClassTools Native Build"

@@ -10,7 +10,7 @@ internal static class Upgrade
     [STAThread]
     private static int Main(string[] args)
     {
-        const string root=@"C:\Program Files\ClassTools Release";
+        const string root=@"C:\Program Files\ClassTools Control\Release";
         try {
             if (HostRecovery.Inspect()!=HostRecovery.Mode.Registered)
                 throw new IOException("请先从原安装程序接回已保留的发布节点，再升级。");

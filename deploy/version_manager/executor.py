@@ -13,7 +13,7 @@ from ledger import audit, canonical, db_open, writing
 from manager import Manager
 from delivery_inputs import PREPARE_LIMIT
 
-INSTALL=Path(r"C:\Program Files\ClassTools Release\deploy\version_manager")
+INSTALL=Path(r"C:\Program Files\ClassTools Control\Release\deploy\version_manager")
 STATE=Path(r"C:\ProgramData\ClassTools Release")
 stop=threading.Event()
 

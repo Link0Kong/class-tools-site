@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class HostRecovery
 {
-    internal const string Root = @"C:\Program Files\ClassTools Release";
+    internal const string Root = @"C:\Program Files\ClassTools Control\Release";
     internal const string State = @"C:\ProgramData\ClassTools Release";
     internal const string Name = "ClassToolsRelease";
     internal const string Account = @"NT SERVICE\ClassToolsRelease";

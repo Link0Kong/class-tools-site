@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from ledger import canonical, digest, now
 
-INSTALL = Path(r"C:\Program Files\ClassTools Release")
+INSTALL = Path(r"C:\Program Files\ClassTools Control\Release")
 STATE = Path(r"C:\ProgramData\ClassTools Release")
 REQUESTS = STATE / "approval-requests"
 GRANTS = INSTALL / "approvals"

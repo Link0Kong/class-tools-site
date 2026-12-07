@@ -16,7 +16,7 @@ from card_evidence import BASE,FILES,HEAD,SOURCE_ONLY
 from ledger import canonical
 from rehearse_cards import read_entry
 
-INSTALL=Path(r"C:\Program Files\ClassTools Release")
+INSTALL=Path(r"C:\Program Files\ClassTools Control\Release")
 CSC=Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 ARCHIVES={
     "python-3.13.12-embed-amd64.zip":"76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0",

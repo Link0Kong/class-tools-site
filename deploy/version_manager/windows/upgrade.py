@@ -12,7 +12,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-ROOT=Path(r"C:\Program Files\ClassTools Release")
+ROOT=Path(r"C:\Program Files\ClassTools Control\Release")
 VM=ROOT/"deploy/version_manager"
 DB=Path(r"C:\ProgramData\ClassTools Release\versions.sqlite3")
 SC=Path(os.environ["SystemRoot"])/"System32/sc.exe"

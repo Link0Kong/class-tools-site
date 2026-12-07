@@ -1,6 +1,6 @@
 #Requires -RunAsAdministrator
 $ErrorActionPreference='Stop'
-$install='C:\Program Files\ClassTools Release'
+$install='C:\Program Files\ClassTools Control\Release'
 $state='C:\ProgramData\ClassTools Release'
 $sc="$env:SystemRoot\System32\sc.exe"
 $git='C:\Program Files\Git\cmd\git.exe'

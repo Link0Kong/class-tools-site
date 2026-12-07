@@ -46,7 +46,7 @@ internal static class Setup
             File.Delete(copy);
             stage.Delete();
             var start=new ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
-                    @"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""C:\Program Files\ClassTools Release\provision.ps1""") {
+                    @"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""C:\Program Files\ClassTools Control\Release\provision.ps1""") {
                 WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true };
             using(var process=Process.Start(start)) {
                 process.WaitForExit();
