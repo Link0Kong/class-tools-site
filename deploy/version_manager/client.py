@@ -149,12 +149,33 @@ def submit(req):
         if catalog is not None and key not in {unit["project"] for unit in catalog}:
             key = next((unit["project"] for unit in catalog if unit["project"] == "console"),
                        catalog[0]["project"] if catalog else "")
-        page = call(request("page",key,{"form":True}), compact=True)
+        # The desktop page shows the release progress. Full page data is read-only and the
+        # node already projects it for the developer CLI; nothing here changes a release.
+        page = call(request("page",key))
         result = {k:page[k] for k in ("version","notes","seen","revision","enabled","active","retry")}
-        issue = page.get("issue",page.get("blocked",""))
+        # Older nodes could project a version stage code here. The page only shows a stage text.
+        stage = page.get("stage","")
+        if not isinstance(stage,str): stage = ""
+        issue = page.get("issue") or page.get("blocked") or ""
+        if not isinstance(issue,str): issue = ""
         if page["active"] and not issue:
             issue = next((row["error"] for row in reversed(page.get("log",[])) if row.get("error")), "")
-        result.update(project=key, stage=page.get("stage",""), issue=issue)
+        suggestion = page.get("suggestion","")
+        if not isinstance(suggestion,str): suggestion = ""
+        current = page.get("current") or {}
+        result.update(project=key, stage=stage, issue=issue,
+                      suggestion=suggestion,
+                      internal=len(page.get("internal") or []),
+                      current={k:current.get(k) for k in ("version","at")} if current else {},
+                      channels=[{"channel":row.get("channel",""), "version":row.get("version",""),
+                                 "state":row.get("state","")} for row in page.get("channel_status") or []])
+        try:
+            records = call(request("release_history",key))
+        except (ValueError,OSError):
+            records = []
+        result["history"] = [{"version":row.get("version",""), "at":row.get("at") or 0,
+                              "component":row.get("component","")}
+                             for row in records[:6] if row.get("version")]
         if catalog is not None:
             result["projects"] = catalog
         return result

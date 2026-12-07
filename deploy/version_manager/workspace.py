@@ -137,8 +137,8 @@ def page(life, key, *, compact=False):
     official = current(life, key)
     suggestion = ""
     try:
-        major, minor, patch, stage, _ = version_key(official.get("version", ""))
-        suggestion = f"{major}.{minor}.{patch + int(stage == 3)}"
+        major, minor, patch, code, _ = version_key(official.get("version", ""))
+        suggestion = f"{major}.{minor}.{patch + int(code == 3)}"
     except ValueError:
         pass
     internal=[e["fields"]["title"] for e in pool(life.db,key)

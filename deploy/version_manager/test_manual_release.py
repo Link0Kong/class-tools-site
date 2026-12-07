@@ -191,6 +191,16 @@ class ManualRelease(unittest.TestCase):
         self.assertEqual(self.req("page")["current"]["version"],"1.0.0")
         with self.assertRaises(PermissionError): self.req("prepare_windows",{"operation":"release"},role="developer")
 
+    def test_page_keeps_the_text_stage_after_a_current_release(self):
+        # The published suggestion parses a version stage code; it must not replace the page text.
+        self.note(); self.edit(); self.f.approve("release")
+        for _ in range(3): self.step()
+        page = self.req("page")
+        self.assertEqual(page["current"]["version"],"1.1.0")
+        self.assertEqual(page["stage"],"")
+        self.assertEqual(page["suggestion"],"1.1.1")
+        self.assertIsInstance(page["log"],list)
+
     def test_editor_races_and_archive_only_snapshot(self):
         self.note("第一项")
         old=self.req("page")
