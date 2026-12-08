@@ -46,15 +46,31 @@ export async function reader(ctx) {
   const refs = node("div", { class: "sources" }),
     author = typeof doc.author === "object" ? doc.author?.name : doc.author;
   const reading = readingMinutes(doc);
+  const interactive = (doc.blocks || []).some((block) =>
+    ["function", "geometry", "interactive", "controls", "animation", "steps", "quiz", "code-trace"].includes(block.type),
+  );
+  const chips = [];
+  const seenChips = new Set();
+  const addChip = (kind, text, iconName) => {
+    if (!text || seenChips.has(text)) return;
+    seenChips.add(text);
+    chips.push(node("span", { class: "paper-chip " + kind }, icon(iconName), text));
+  };
+  addChip("", doc.category, "book");
+  addChip("muted", doc.collection, "layers");
+  if (Array.isArray(doc.tags)) for (const tag of doc.tags.slice(0, 3)) addChip("muted", tag, "tag");
+  if (interactive) chips.push(node("span", { class: "paper-chip accent" }, icon("bolt"), "含互动内容"));
+  const kicker = node("div", { class: "paper-kicker" }, chips);
   const paperHead = node(
     "div",
     { class: "paper-head" },
+    kicker,
     node("h1", {}, doc.title),
     node(
       "p",
       { class: "byline" },
       node("span", { class: "avatar", "aria-hidden": "true" }, String(author || "知").slice(0, 1)),
-      node("span", {}, [author, doc.category, doc.collection].filter(Boolean).join(" · ") || "班级知识库"),
+      node("span", {}, author || "班级作者"),
       node("span", { class: "dot", "aria-hidden": "true" }),
       node("span", {}, dateLabel(response.publishedAt)),
       node("span", { class: "dot", "aria-hidden": "true" }),
@@ -69,7 +85,14 @@ export async function reader(ctx) {
     assets
       .resolveAsset(coverId(doc.cover))
       .then((u) => {
-        if (alive()) paper.prepend(node("img", { class: "cover", src: u, alt: doc.title }));
+        if (!alive()) return;
+        paper.prepend(
+          node(
+            "figure",
+            { class: "paper-cover" },
+            node("img", { src: u, alt: doc.title, loading: "eager" }),
+          ),
+        );
       })
       .catch(() => {});
   }
@@ -198,7 +221,13 @@ export async function reader(ctx) {
     node(
       "div",
       { class: "rail-card rail-toc-card" },
-      node("p", { class: "rail-label" }, icon("outline"), "本文目录"),
+      node(
+        "p",
+        { class: "rail-label" },
+        icon("outline"),
+        "本文目录",
+        headings.length ? node("span", { class: "rail-count" }, headings.length + " 节") : null,
+      ),
       toc,
     ),
     node(
@@ -226,10 +255,25 @@ export async function reader(ctx) {
   applyScale(scale);
   const meterValue = node("span", { class: "meter-value" }, "0%");
   const meterFill = node("span", { class: "meter-fill" });
+  const backButton = btn("知识广场", () => navigate(route("square")), "ghost reader-back", "arrowLeft");
+  backButton.setAttribute("aria-label", "返回知识广场");
+  backButton.title = "返回知识广场";
+  const shareButton = btn(
+    "分享",
+    async () => {
+      const fresh = await api(endpoint(""));
+      if (!alive()) return;
+      const module = await import("./export.js");
+      await module.shareArticle(fresh, { assets, authorizeExport });
+    },
+    "share-action",
+    "share",
+  );
+  shareButton.title = "一键生成链接、多图或 PDF 分享";
   const actionsMain = node(
     "div",
     { class: "reader-actions-main" },
-    btn("知识广场", () => navigate(route("square")), "ghost", "arrowLeft"),
+    backButton,
     btn("目录", outline, "", "outline"),
     node("span", { class: "reader-divider", "aria-hidden": "true" }),
     node(
@@ -241,19 +285,19 @@ export async function reader(ctx) {
       scaleLabel,
     ),
     node("span", { class: "reader-divider", "aria-hidden": "true" }),
-    btn("分享", async () => {
-      const fresh = await api(endpoint(""));
-      if (!alive()) return;
-      const module = await import("./export.js");
-      await module.shareArticle(fresh);
-    }, "", "share"),
-    btn("导出", async () => {
-      const mod = await import("./export.js");
-      mod.exportDialog({
-        authorizeExport,
-        assets,
-      });
-    }, "", "download"),
+    shareButton,
+    btn(
+      "导出",
+      async () => {
+        const mod = await import("./export.js");
+        mod.exportDialog({
+          authorizeExport,
+          assets,
+        });
+      },
+      "",
+      "download",
+    ),
   );
   const actionsAside = node(
     "div",
@@ -334,7 +378,12 @@ export async function reader(ctx) {
     for (const mark of marks) if (mark.getBoundingClientRect().top < 180) active = mark.textContent.trim();
     if (!active) return;
     const current = [...toc.querySelectorAll(".toc-link")].find((a) => a.textContent.trim() === active);
-    for (const link of toc.querySelectorAll(".toc-link")) link.classList.toggle("active", link === current);
+    for (const link of toc.querySelectorAll(".toc-link")) {
+      const selected = link === current;
+      link.classList.toggle("active", selected);
+      if (selected) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
   }
   const scroll = (event) => {
     const max = document.documentElement.scrollHeight - innerHeight;

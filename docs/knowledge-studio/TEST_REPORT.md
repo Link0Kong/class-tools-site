@@ -42,6 +42,7 @@
 python -X utf8 web/deploy/tests/test_knowledge.py -v
 python -X utf8 web/deploy/tests/test_knowledge_schedule.py -v
 python -X utf8 web/deploy/tests/knowledge_asset_exports.py
+python -X utf8 web/deploy/tests/knowledge_share_browser.py
 python -X utf8 web/deploy/tests/knowledge_browser.py
 python -X utf8 web/deploy/tests/knowledge_paste_browser.py
 python -X utf8 web/deploy/tests/knowledge_accessibility_preview.py
@@ -75,5 +76,20 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 | 单元与渲染器 | `test_knowledge.py`、`test_knowledge_chatgpt.py`、`test_knowledge_ai_format.py` 共 25 项、17 个子测试通过；`knowledge_renderer_check.py` 的离线实验、三档组件和图表降级通过；`knowledge_ai_spec_check.mjs` 通过。`knowledge_node_check.py` 需要本机 PostgreSQL 的 `psycopg` 环境，本轮未安装，未记为通过。 |
 
 图片证据更新为[新广场](qa/plaza.png)和[新编辑器](qa/editor.png)；[手机深色函数实验](qa/function-dark-mobile.png)、[视口与网络回执](qa/viewport-network.json)、[文章流程](qa/web-journey.json)、[管理回执](qa/admin-ai-browser.json)、[粘贴回执](qa/paste-browser.json)、[定时发布回执](qa/scheduled-browser.json)与[导出回执](qa/asset-exports.json)随本轮复跑更新。本机原先没有 Playwright，验收时临时安装到工作区 `work/ks-ui-verify`（约 43 MB），使用本机 Edge 158.0.4370.61 运行，完成后删除。未执行生产部署、版本号变更、签名或客户端发包。
+
+## 2026-12-08 文章展示与一键分享复验
+
+本轮聚焦文章呈现、控件手感和分享路径，仍不改 KMD、知识 API 或数据库。阅读页增加封面框、分类/标签/互动信息条、更清晰的文章头部和正文阅读卡片；代码、表格、图形、折叠面板、实验与测验使用同一套纸面样式。阅读操作条在手机端改为两行：第一行保留返回、目录、字号、分享和导出，第二行显示进度、收藏、点赞和编辑草稿，所有按钮直接可见，不再需要横向滑动寻找。分享面板把链接、二维码、封面卡、系统分享收在一处，并提供多图、PDF、长图三种一键生成方式。
+
+| 验收项目 | 实测结果 |
+| --- | --- |
+| 一键分享面板 | 桌面与手机均能打开「分享文章」；班级链接只含 `article=<id>`，公开范围才附加分享凭据；面板同时提供复制链接、系统分享、保存封面卡、多图分享、PDF 分享和长图分享。手机面板宽度 352 px，未出现横向溢出。 |
+| 多图导出 | 二次函数文章在 840 px 宽度下按块和标题边界自动切成 **2 张 PNG**（1612 px 与 432 px 高），每张仍是完整卡片，不在段落中间裁切；桌面逐张下载，触屏设备在支持时交给系统分享。 |
+| PDF 与长图 | 同一篇文章生成的 PDF 以 `%PDF-` 开头且包含图像流；长图仍生成单张 PNG。撤回后同一面板重试会显示服务端拒绝信息。 |
+| 文章展示 | 浅色/深色下封面、标题、信息条、摘要、目录、代码块、表格、图形和互动组件均按统一卡片呈现；分类与标签自动去重，重复的「数学」不再出现两次。桌面阅读页保持目录、正文、讨论三栏。结构图渲染补回 Mermaid 生成的自包含主题样式，节点、连线、文字和返回字段不再显示为黑块或被截断。 |
+| 适配 | 320、390、768、1024、1440、1920 六档宽度 × 广场、工作台、编辑器、阅读页、内容管理 × 浅深色共 60 组页面复核：根元素无横向溢出，阅读操作条按钮全部位于视口内；手机分享面板宽 352 px。 |
+| 回归 | `knowledge_browser.py` 六篇全流程通过；`knowledge_share_browser.py` 通过；`knowledge_paste_browser.py`、`knowledge_asset_exports.py`、`knowledge_accessibility_preview.py`、`knowledge_outline_browser.py`、`knowledge_admin_browser.py` 均通过。新增测试同时核对多图尺寸、PDF 文件头和手机分享面板；Mermaid 样式只保留本地引用，作者 `style`、`classDef`、`linkStyle` 指令继续被拒绝。 |
+
+证据见[文章阅读页](qa/reader-share.png)、[分享面板](qa/share-panel.png)、[手机分享面板](qa/share-panel-mobile.png)、[结构图](qa/mermaid-reader.png)和[分享回执](qa/share-browser.json)。本轮 Playwright 临时环境放在 `work/share-verify`（约 43 MB），使用本机 Edge 158.0.4370.61，验收后删除；未执行生产部署、版本号变更、签名或客户端发包。
 
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。

@@ -32,7 +32,21 @@ if (parent !== window) {
         suppressErrorRendering: true,
       });
       const result = await mermaid.render("ksdiagram", source);
-      parent.postMessage({ svg: result.svg }, event.origin);
+      // Mermaid inserts its theme stylesheet into the frame document, not the
+      // returned SVG. Serialize the rendered frame with those styles inline so
+      // the parent can display a self-contained SVG.
+      const styleText = [...document.querySelectorAll("style")]
+        .map((style) => style.textContent || "")
+        .join("\n")
+        .slice(0, 240000);
+      const svg = styleText
+        ? result.svg.replace(
+            /<svg([^>]*)>/,
+            (_match, attrs) =>
+              "<svg" + attrs + "><style>" + styleText.replace(/<\/style/gi, "<\\/style") + "</style>",
+          )
+        : result.svg;
+      parent.postMessage({ svg }, event.origin);
     } catch (e) {
       parent.postMessage({ error: String(e.message ?? e).slice(0, 800) }, event.origin);
     }

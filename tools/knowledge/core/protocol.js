@@ -124,7 +124,7 @@ export function validMermaid(text) {
     typeof text === "string" &&
     text.length <= 20000 &&
     text.split("\n").length <= 350 &&
-    !/(?:%%\s*\{|^\s*---|^\s*(?:click|linkStyle\b.*url\s*\()|https?:\/\/|javascript\s*:|<\s*(?:iframe|img|script|style|a)\b|@\{\s*img\s*:)/im.test(
+    !/(?:%%\s*\{|^\s*---|^\s*(?:click|classDef|style|linkStyle)\b|https?:\/\/|javascript\s*:|<\s*(?:iframe|img|script|style|a)\b|@\{\s*img\s*:)/im.test(
       text,
     )
   );

@@ -13,7 +13,13 @@ function diagramImage(svg) {
   if (root.localName !== "svg") throw Error("图表生成结果无效");
   const external = (style) =>
     /[@\\]|\/\*|(?:https?:|data:|javascript:)|url\s*\((?!\s*['"]?#[\w.-]+['"]?\s*\))/i.test(style);
-  for (const style of root.querySelectorAll("style")) if (external(style.textContent)) style.remove();
+  const safeStyle = (css) =>
+    css
+      .replace(/@import[\s\S]*?(?:;|$)/gi, "")
+      .replace(/url\s*\((?!\s*['"]?#[\w.-]+['"]?\s*\))[^)]*\)/gi, "none")
+      .replace(/expression\s*\(/gi, "")
+      .replace(/javascript:/gi, "");
+  for (const style of root.querySelectorAll("style")) style.textContent = safeStyle(style.textContent);
   for (const node of root.querySelectorAll("*"))
     for (const attr of [...node.attributes]) if (external(attr.value)) node.removeAttribute(attr.name);
   return new XMLSerializer().serializeToString(root);

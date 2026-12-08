@@ -271,6 +271,140 @@
 .ks-reader details {
   margin: 0.7em 0;
 }
+
+/* Reading presentation: cards, figures, tables and controls share the same
+   paper-like surface as the surrounding article while keeping exports standalone. */
+.ks-reader :where(h1, h2, h3, h4) {
+  color: inherit;
+  font-weight: 720;
+  letter-spacing: -0.015em;
+}
+.ks-reader .ks-block > h2 {
+  margin-top: 1.55em;
+  padding-bottom: 0.32em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.ks-reader .ks-block > h2:first-child {
+  margin-top: 0;
+}
+.ks-block blockquote,
+.ks-callout {
+  padding: 0.7em 1em;
+  border-radius: 0 0.65em 0.65em 0;
+  background: color-mix(in srgb, var(--accent, #5684a3) 7%, transparent);
+}
+.ks-reader pre,
+.ks-code {
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 0.6em;
+}
+.ks-code {
+  padding: 0.85em 1em;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.ks-reader table {
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 0.6em;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.ks-reader th {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  font-weight: 650;
+}
+.ks-reader tr:last-child td {
+  border-bottom: 0;
+}
+.ks-figure {
+  padding: 0.55em;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 0.8em;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+}
+.ks-figure-tools {
+  margin: 0.5em 0 0;
+}
+.ks-reader button {
+  padding: 0.35em 0.7em;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 0.5em;
+  background: transparent;
+  color: inherit;
+}
+.ks-reader button:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.ks-reader button[aria-pressed="true"] {
+  border-color: var(--accent, #4777a2);
+  background: color-mix(in srgb, var(--accent, #4777a2) 16%, transparent);
+}
+.ks-reader details {
+  padding: 0.35em 0.75em;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 0.7em;
+  background: color-mix(in srgb, currentColor 2.5%, transparent);
+}
+.ks-reader details[open] {
+  padding-bottom: 0.7em;
+}
+.ks-reader details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.4em;
+  cursor: pointer;
+  font-weight: 650;
+}
+.ks-reader fieldset {
+  padding: 0.8em;
+  border-radius: 0.7em;
+  background: color-mix(in srgb, currentColor 2.5%, transparent);
+}
+.ks-reader .ks-block[data-type="function"],
+.ks-reader .ks-block[data-type="geometry"],
+.ks-reader .ks-block[data-type="interactive"],
+.ks-reader .ks-block[data-type="controls"],
+.ks-reader .ks-block[data-type="animation"],
+.ks-reader .ks-block[data-type="steps"],
+.ks-reader .ks-block[data-type="code-trace"],
+.ks-reader .ks-block[data-type="quiz"] {
+  padding: 0.95em 1em;
+  border: 1px solid color-mix(in srgb, currentColor 11%, transparent);
+  border-radius: 0.85em;
+  background: color-mix(in srgb, var(--accent, #4777a2) 2.8%, transparent);
+}
+.ks-reader .ks-block[data-type="quiz"] {
+  border-inline-start: 3px solid color-mix(in srgb, var(--accent, #4777a2) 55%, transparent);
+}
+.ks-reader .ks-outputs {
+  padding: 0.55em 0.75em;
+  border-radius: 0.55em;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.ks-reader img {
+  border-radius: 0.45em;
+}
+.ks-reader .ks-image {
+  cursor: zoom-in;
+}
+.ks-reader .ks-link-status {
+  color: var(--muted, #58645e);
+  font-size: 0.85em;
+}
+@media (max-width: 600px) {
+  .ks-reader .ks-block[data-type="function"],
+  .ks-reader .ks-block[data-type="geometry"],
+  .ks-reader .ks-block[data-type="interactive"],
+  .ks-reader .ks-block[data-type="controls"],
+  .ks-reader .ks-block[data-type="animation"],
+  .ks-reader .ks-block[data-type="steps"],
+  .ks-reader .ks-block[data-type="code-trace"],
+  .ks-reader .ks-block[data-type="quiz"] {
+    padding: 0.8em 0.8em;
+  }
+  .ks-reader .katex-display {
+    font-size: 0.94em;
+  }
+}
 @media print {
   .ks-toolbar,
   .ks-figure-tools,

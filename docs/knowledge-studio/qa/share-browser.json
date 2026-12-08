@@ -1,0 +1,22 @@
+{
+  "images": [
+    {
+      "name": "看得见的二次函数-01.png",
+      "bytes": 146796,
+      "width": 840,
+      "height": 1612
+    },
+    {
+      "name": "看得见的二次函数-02.png",
+      "bytes": 37371,
+      "width": 840,
+      "height": 432
+    }
+  ],
+  "pdf": {
+    "name": "看得见的二次函数.pdf",
+    "bytes": 178096
+  },
+  "link": "http://127.0.0.1:58403/knowledge/?article=quadratic",
+  "mobileDialogWidth": 352
+}

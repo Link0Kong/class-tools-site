@@ -1,4 +1,4 @@
-import { node, btn, dialog, copy, download, toast } from "./ui.js";
+import { node, btn, dialog, copy, download, toast, icon } from "./ui.js";
 import { exportKmd, exportMarkdown, renderDocument } from "./core/index.js";
 import { coverId } from "./assets.js";
 
@@ -45,15 +45,42 @@ function wrapText(ctx, text, x, y, width, limit, line) {
   if (row) ctx.fillText(row, x, y);
   return y + line;
 }
-export async function shareArticle(entry) {
-  const { doc = entry.document } = entry;
+function shareURL(entry) {
+  const doc = entry.doc || entry.document;
   const url = new URL("/knowledge/", location.origin);
   url.searchParams.set("article", doc.id);
   if (entry.scope === "public" && entry.share) url.searchParams.set("share", entry.share);
+  return url;
+}
+async function shareQR(url) {
   const { default: qrcode } = await import("./vendor/qrcode.mjs");
   const qr = qrcode(0, "M");
   qr.addData(url.href);
   qr.make();
+  return qr;
+}
+function qrCanvas(qr, size = 156) {
+  const modules = qr.getModuleCount(),
+    quiet = 4,
+    pixel = Math.max(1, Math.floor(size / (modules + quiet * 2))),
+    side = (modules + quiet * 2) * pixel;
+  const canvas = node("canvas", {
+    class: "share-qr",
+    width: side,
+    height: side,
+    "aria-label": "分享二维码",
+  });
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, side, side);
+  g.fillStyle = "#15241a";
+  for (let y = 0; y < modules; y++)
+    for (let x = 0; x < modules; x++)
+      if (qr.isDark(y, x))
+        g.fillRect((x + quiet) * pixel, (y + quiet) * pixel, pixel, pixel);
+  return canvas;
+}
+function coverCard(doc, qr) {
   const card = node("canvas", {
     "aria-label": "知识文章分享卡和二维码",
     width: 840,
@@ -83,40 +110,210 @@ export async function shareArticle(entry) {
       if (qr.isDark(y, x)) g.fillRect(x0 + (x + 4) * pixel, y0 + (y + 4) * pixel, pixel, pixel);
   g.fillStyle = "#56655d";
   g.font = "20px sans-serif";
-  g.fillText(entry.scope === "public" ? "扫码阅读" : "扫码后验证阅读权限", x0, 345);
+  g.fillText("扫码阅读", x0, 345);
+  return card;
+}
+function shareFormat(label, description, iconName, action, primary = false) {
+  const control = node(
+    "button",
+    {
+      type: "button",
+      class: "share-format" + (primary ? " primary" : ""),
+      "aria-label": label,
+      onclick: async () => {
+        try {
+          await action();
+        } catch (e) {
+          toast(e.message || String(e));
+        }
+      },
+    },
+    node("span", { class: "share-format-icon", "aria-hidden": "true" }, icon(iconName)),
+    node("strong", {}, label),
+    node("small", {}, description),
+  );
+  return control;
+}
+export async function shareArticle(entry, options = {}) {
+  const doc = entry.document,
+    url = shareURL(entry),
+    name = fileLabel(doc.title);
+  let qr;
+  try {
+    qr = await shareQR(url);
+  } catch {
+    qr = null;
+  }
   const link = node("input", {
     readonly: true,
     value: url.href,
     "aria-label": "分享链接",
-    class: "wide",
+    class: "wide share-link-input",
   });
-  const actions = node(
+  const state = node("p", { role: "status", class: "share-state" }, "链接可直接复制，或选择下面的图片与 PDF 分享方式。");
+  let running = false;
+  const controls = [];
+  async function run(task) {
+    if (running) return;
+    running = true;
+    controls.forEach((control) => (control.disabled = true));
+    try {
+      await task();
+    } catch (e) {
+      state.textContent = e.message || String(e);
+    } finally {
+      running = false;
+      controls.forEach((control) => (control.disabled = false));
+    }
+  }
+  const linkActions = node(
     "div",
-    { class: "actions" },
-    btn("复制链接", () => copy(url.href)),
-    btn("保存封面卡", async () => download(fileLabel(doc.title) + "-分享.png", await blobCanvas(card))),
+    { class: "actions share-link-actions" },
+    btn("复制链接", () => copy(url.href), "", "copy"),
+    navigator.share
+      ? btn(
+          "系统分享",
+          async () => {
+            try {
+              await navigator.share({ title: doc.title, text: doc.summary, url: url.href });
+            } catch (e) {
+              if (e.name !== "AbortError") throw e;
+            }
+          },
+          "",
+          "share",
+        )
+      : null,
+    qr ? btn("保存封面卡", async () => download(name + "-分享.png", await blobCanvas(coverCard(doc, qr))), "", "image") : null,
   );
-  if (navigator.share)
-    actions.prepend(
-      btn(
-        "系统分享",
-        async () => {
-          try {
-            await navigator.share({
-              title: doc.title,
-              text: doc.summary,
-              url: url.href,
-            });
-          } catch (e) {
-            if (e.name !== "AbortError") throw e;
-          }
-        },
-        "primary",
+  const shareImage = async () => {
+    if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
+    state.textContent = "正在核验权限并准备多图…";
+    const current = await options.authorizeExport("png");
+    const resources = exportImages(options.assets);
+    const { bitmap, snapshot } = await renderBitmap(current, resources, state);
+    try {
+      const ranges = pageRanges(snapshot, bitmap);
+      const files = [];
+      for (const [index, range] of ranges.entries()) {
+        state.textContent = "正在生成多图 " + (index + 1) + "/" + ranges.length + "…";
+        const canvas = node("canvas", { width: bitmap.width, height: range.height });
+        canvas
+          .getContext("2d")
+          .drawImage(bitmap, 0, range.y, bitmap.width, range.height, 0, 0, bitmap.width, range.height);
+        const blob = await blobCanvas(canvas);
+        files.push(
+          new File([blob], name + "-" + String(index + 1).padStart(2, "0") + ".png", {
+            type: "image/png",
+          }),
+        );
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      if (await shareFiles(files, current.title, state)) return;
+      await downloadFiles(files, state);
+    } finally {
+      snapshot.dispose();
+    }
+  };
+  const sharePdf = async () => {
+    if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
+    state.textContent = "正在核验权限并准备 PDF…";
+    const current = await options.authorizeExport("pdf");
+    const resources = exportImages(options.assets);
+    const { bitmap, snapshot } = await renderBitmap(current, resources, state);
+    try {
+      download(name + ".pdf", await pdfBlob(bitmap, current.title, state));
+      state.textContent = "PDF 已生成。";
+    } finally {
+      snapshot.dispose();
+    }
+  };
+  const shareLong = async () => {
+    if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
+    state.textContent = "正在核验权限并生成长图…";
+    const current = await options.authorizeExport("png");
+    const resources = exportImages(options.assets);
+    const { bitmap, snapshot } = await renderBitmap(current, resources, state);
+    try {
+      download(name + ".png", await blobCanvas(bitmap));
+      state.textContent = "长图已生成。";
+    } finally {
+      snapshot.dispose();
+    }
+  };
+  const formats = node(
+    "div",
+    { class: "share-format-grid" },
+    shareFormat(
+      "多图分享",
+      "按内容自动分页，适合聊天、动态和手机相册。",
+      "image",
+      () => run(shareImage),
+      true,
+    ),
+    shareFormat("PDF 分享", "A4 分页，适合打印、归档和发到群文件。", "file", () => run(sharePdf)),
+    shareFormat("长图分享", "生成一张完整文章长图，适合收藏和转发。", "download", () => run(shareLong)),
+  );
+  controls.push(...formats.querySelectorAll("button"));
+  const d = dialog(
+    "分享文章",
+    node(
+      "div",
+      { class: "share-panel-intro" },
+      node("p", { class: "eyebrow" }, icon("share"), "一键分享"),
+      node("p", { class: "muted" }, entry.scope === "public" ? "公开链接无需登录，转发前请确认可见范围。" : "链接需要班级身份验证，读者登录后可继续阅读。"),
+    ),
+    node(
+      "div",
+      { class: "share-link-card" },
+      qr ? qrCanvas(qr) : node("span", { class: "share-qr-fallback" }, icon("share")),
+      node(
+        "div",
+        { class: "share-link-body" },
+        node("label", { class: "field" }, "分享链接", link),
+        linkActions,
       ),
-    );
-  dialog("分享文章", card, link, actions);
+    ),
+    node("h3", { class: "share-section-title" }, "选择分享方式"),
+    formats,
+    state,
+    node(
+      "p",
+      { class: "share-note" },
+      "图片按文章内容分页，不会切开发布章节；如浏览器询问多文件下载，请选择允许。",
+    ),
+  );
+  d.addEventListener("close", () => {
+    running = false;
+  });
 }
 
+async function shareFiles(files, title, state) {
+  // Desktop browsers download the generated pages; the native share sheet is
+  // reserved for touch devices where multi-file sharing is useful.
+  if (!matchMedia("(pointer: coarse)").matches) return false;
+  if (!navigator.canShare?.({ files })) return false;
+  try {
+    state.textContent = "正在打开系统分享…";
+    await navigator.share({ files, title });
+    state.textContent = "已交给系统分享。";
+    return true;
+  } catch (e) {
+    if (e.name === "AbortError") {
+      state.textContent = "已取消分享。";
+      return true;
+    }
+    return false;
+  }
+}
+async function downloadFiles(files, state) {
+  for (const [index, file] of files.entries()) {
+    download(file.name, file);
+    state.textContent = "正在下载 " + (index + 1) + "/" + files.length + " 张图片…";
+    await new Promise((resolve) => setTimeout(resolve, 280));
+  }
+  state.textContent = "已生成 " + files.length + " 张图片。若浏览器拦截多文件下载，请允许后重试。";
+}
 function exportImages(assets) {
   const byUrl = new Map();
   const byId = new Map();
@@ -185,7 +382,13 @@ async function mountSnapshot(doc, resources, withCover = false) {
   try {
     const cover = withCover && coverId(doc.cover);
     if (cover)
-      host.prepend(node("img", { class: "cover", alt: doc.title, src: await resources.data(cover) }));
+      host.prepend(
+        node(
+          "figure",
+          { class: "paper-cover" },
+          node("img", { alt: doc.title, src: await resources.data(cover) }),
+        ),
+      );
     await stop?.ready;
     for (const details of out.querySelectorAll("details")) details.open = true;
     for (const tab of out.querySelectorAll("section.ks-block[data-type=tabs]")) {
@@ -212,8 +415,90 @@ async function mountSnapshot(doc, resources, withCover = false) {
     throw e;
   }
 }
-async function trustedText(path) {
-  const result = await fetch(new URL(path, import.meta.url), {
+async function renderBitmap(doc, resources, state) {
+  if (state) state.textContent = "正在渲染文章图像…";
+  const snapshot = await mountSnapshot(doc, resources, true);
+  try {
+    if (snapshot.host.scrollWidth * snapshot.host.scrollHeight > 30000000)
+      throw Error("文章超过本机单张快照上限，请改用 PDF 或分节导出。");
+    const bitmap = await (
+      await images()
+    ).toCanvas(snapshot.host, {
+      pixelRatio: 1,
+      backgroundColor: getComputedStyle(snapshot.host).backgroundColor,
+      skipFonts: true,
+    });
+    return { bitmap, snapshot };
+  } catch (e) {
+    snapshot.dispose();
+    throw e;
+  }
+}
+function pageRanges(snapshot, bitmap) {
+  const host = snapshot.host,
+    total = Math.max(1, host.scrollHeight),
+    scale = bitmap.height / total,
+    top = host.getBoundingClientRect().top,
+    maxPage = 1500;
+  const anchors = [
+    ...snapshot.out.querySelectorAll(".ks-reader > .ks-block"),
+    ...snapshot.out.querySelectorAll(".ks-reader .ks-block h1, .ks-reader .ks-block h2, .ks-reader .ks-block h3"),
+  ]
+    .map((el) => el.getBoundingClientRect().top - top)
+    .filter((y) => Number.isFinite(y) && y > 8 && y < total - 8)
+    .sort((a, b) => a - b)
+    .filter((value, index, list) => index === 0 || value - list[index - 1] > 12);
+  const ranges = [];
+  let start = 0;
+  for (const y of anchors) {
+    if (y - start > maxPage) {
+      ranges.push([start, y]);
+      start = y;
+    }
+  }
+  if (total - start > 2) ranges.push([start, total]);
+  if (!ranges.length) ranges.push([0, total]);
+  return ranges.map(([start, end]) => {
+    const y = Math.max(0, Math.min(bitmap.height - 1, Math.round(start * scale)));
+    return {
+      y,
+      height: Math.max(1, Math.min(bitmap.height - y, Math.round((end - start) * scale))),
+    };
+  });
+}
+async function pdfBlob(bitmap, title, state) {
+  if (state) state.textContent = "正在排版 PDF…";
+  const { jsPDF } = await loadExportLibrary("jspdf.js", "jspdf");
+  const pdf = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: "a4",
+    compress: true,
+  });
+  pdf.setProperties({ title });
+  const width = 190,
+    slice = Math.floor((bitmap.width * 277) / width);
+  for (let y = 0; y < bitmap.height; y += slice) {
+    if (y) pdf.addPage();
+    const tile = node("canvas", {
+      width: bitmap.width,
+      height: Math.min(slice, bitmap.height - y),
+    });
+    tile
+      .getContext("2d")
+      .drawImage(bitmap, 0, y, tile.width, tile.height, 0, 0, tile.width, tile.height);
+    pdf.addImage(
+      tile.toDataURL("image/jpeg", 0.93),
+      "JPEG",
+      10,
+      10,
+      width,
+      (tile.height * width) / tile.width,
+    );
+  }
+  return pdf.output("blob");
+}
+async function trustedText(path) {  const result = await fetch(new URL(path, import.meta.url), {
     credentials: "omit",
     redirect: "error",
   });
@@ -409,74 +694,43 @@ async function staticHTML(doc, resources) {
 }
 export function exportDialog({ authorizeExport, assets }) {
   let running = false;
-  const state = node("p", { role: "status" });
-  const actions = node("div", { class: "menu" });
-  for (const [format, label] of [
-    ["kmd", "KMD"],
-    ["md", "Markdown"],
-    ["json", "结构化 JSON"],
-    ["png", "文章长图"],
-    ["pdf", "静态 PDF"],
-    ["html", "离线 HTML"],
-  ]) {
-    actions.append(
-      btn(label, async () => {
-        if (running) return;
-        running = true;
-        state.textContent = "正在核验权限并准备导出…";
-        try {
+  const state = node("p", { role: "status", class: "export-state" }, "选择格式后开始生成。");
+  const controls = [];
+  function run(task) {
+    if (running) return Promise.resolve();
+    running = true;
+    controls.forEach((control) => (control.disabled = true));
+    state.textContent = "正在核验权限并准备导出…";
+    return task()
+      .then(() => {
+        state.textContent = "导出内容已准备好。";
+      })
+      .catch((e) => {
+        state.textContent = e.message;
+      })
+      .finally(() => {
+        running = false;
+        controls.forEach((control) => (control.disabled = false));
+      });
+  }
+  function formatCard(format, label, description, iconName) {
+    const control = btn(
+      label,
+      () =>
+        run(async () => {
           const current = await authorizeExport(format);
           const name = fileLabel(current.title);
           const resources = exportImages(assets);
-          if (format === "pdf" || format === "png") {
-            const snapshot = await mountSnapshot(current, resources, true);
+          if (format === "png" || format === "pdf") {
+            const { bitmap, snapshot } = await renderBitmap(current, resources, state);
             try {
-              if (snapshot.host.scrollWidth * snapshot.host.scrollHeight > 30000000)
-                throw Error("文章超过本机单张快照上限，请分节导出或使用 KMD。");
-              const bitmap = await (
-                await images()
-              ).toCanvas(snapshot.host, {
-                pixelRatio: 1,
-                backgroundColor: getComputedStyle(snapshot.host).backgroundColor,
-                skipFonts: true,
-              });
-              if (format === "png") {
-                download(name + ".png", await blobCanvas(bitmap));
-              } else {
-                const { jsPDF } = await loadExportLibrary("jspdf.js", "jspdf");
-                const pdf = new jsPDF({
-                  orientation: "portrait",
-                  unit: "mm",
-                  format: "a4",
-                  compress: true,
-                });
-                pdf.setProperties({ title: current.title });
-                const width = 190,
-                  slice = Math.floor((bitmap.width * 277) / width);
-                for (let y = 0; y < bitmap.height; y += slice) {
-                  if (y) pdf.addPage();
-                  const tile = node("canvas", {
-                    width: bitmap.width,
-                    height: Math.min(slice, bitmap.height - y),
-                  });
-                  tile
-                    .getContext("2d")
-                    .drawImage(bitmap, 0, y, tile.width, tile.height, 0, 0, tile.width, tile.height);
-                  pdf.addImage(
-                    tile.toDataURL("image/jpeg", 0.93),
-                    "JPEG",
-                    10,
-                    10,
-                    width,
-                    (tile.height * width) / tile.width,
-                  );
-                }
-                download(name + ".pdf", pdf.output("blob"));
-              }
+              if (format === "png") download(name + ".png", await blobCanvas(bitmap));
+              else download(name + ".pdf", await pdfBlob(bitmap, current.title, state));
             } finally {
               snapshot.dispose();
             }
           } else {
+            state.textContent = "正在整理 " + label + "…";
             const content =
               format === "html"
                 ? await staticHTML(current, resources)
@@ -497,19 +751,45 @@ export function exportDialog({ authorizeExport, assets }) {
               }),
             );
           }
-          state.textContent = "导出内容已准备好。";
-        } catch (e) {
-          state.textContent = e.message;
-        } finally {
-          running = false;
-        }
-      }),
+        }),
+      "format-card",
+      iconName,
     );
+    control.setAttribute("aria-label", label);
+    control.dataset.format = format;
+    control.append(node("small", { class: "format-desc" }, description));
+    controls.push(control);
+    return control;
   }
+  const imageGroup = node(
+    "section",
+    { class: "export-group" },
+    node("h3", { class: "export-group-title" }, icon("image"), "分享图片"),
+    node(
+      "div",
+      { class: "format-grid" },
+      formatCard("png", "文章长图", "单张完整 PNG，适合保存和直接转发。", "image"),
+      formatCard("pdf", "静态 PDF", "A4 分页，适合打印、归档和群文件。", "file"),
+    ),
+  );
+  const textGroup = node(
+    "section",
+    { class: "export-group" },
+    node("h3", { class: "export-group-title" }, icon("download"), "文本与离线"),
+    node(
+      "div",
+      { class: "format-grid format-grid-text" },
+      formatCard("kmd", "KMD", "保留块结构和参数的源文件，可再次导入编辑。", "file"),
+      formatCard("md", "Markdown", "通用文本格式，适合复制到其他编辑器。", "file"),
+      formatCard("json", "结构化 JSON", "完整文章数据，适合备份与程序处理。", "file"),
+      formatCard("html", "离线 HTML", "断网也能打开的独立网页，保留互动实验。", "globe"),
+    ),
+  );
   dialog(
     "导出文章",
-    node("p", {}, "静态格式使用实验的初始状态。离线 HTML 保留可用的参数实验、步骤和自测。"),
-    actions,
+    node("p", { class: "muted export-intro" }, "静态格式使用实验的初始状态。离线 HTML 保留可用的参数实验、步骤和自测。"),
+    imageGroup,
+    textGroup,
     state,
   );
 }
