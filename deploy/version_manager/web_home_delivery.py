@@ -3,7 +3,9 @@ import argparse
 import contextlib
 import hashlib
 import json
+import mimetypes
 import os
+import posixpath
 import re
 import sys
 from types import ModuleType
@@ -19,6 +21,7 @@ REPO=ROOT/"web"
 STATE=ROOT/"briefdesk/data/service-console/version-management/web-home"
 SITES=("https://tool-furina-fun.oss-cn-hongkong.aliyuncs.com/","https://tool.furina.fun/")
 ASSET=re.compile(r"assets/app-([0-9a-f]{8})\.(css|js)")
+KNOWLEDGE=re.compile(r"knowledge/[A-Za-z0-9_][A-Za-z0-9_./-]*\Z")
 TRANSPORT_COMMIT="741517ee264f1cadacfc2b53c81bd914f8a453f8"
 def sha(data): return hashlib.sha256(data).hexdigest()
 
@@ -33,6 +36,12 @@ def candidate(repo,commit):
         if sha(blob)[:8]!=m[1] or blob!=git(repo,"show",commit+":tools/src/app."+m[2],binary=True):
             raise ValueError("网页构建资源与已提交源码不匹配")
         files[path]=blob
+    listing=git(repo,"ls-tree","-r","--name-only","-z",commit,"--","tools/knowledge")
+    for name in filter(None,listing.split("\0")):
+        rel=name.removeprefix("tools/")
+        if not KNOWLEDGE.fullmatch(rel) or any(part.startswith(".") for part in rel.split("/")):
+            continue
+        files[rel]=git(repo,"show",commit+":"+name,binary=True)
     return files
 
 def write_json(path,data):
@@ -82,9 +91,38 @@ fetch() {
 """
     for path,blob in files.items():
         if path=="index.html": continue
-        if not ASSET.fullmatch(path): raise ValueError("无效的网页资源名")
         h=sha(blob)
+        if path.startswith("knowledge/"):
+            if not KNOWLEDGE.fullmatch(path): raise ValueError("无效的知识工坊资源名")
+            parent=posixpath.dirname(path)
+            payload+=f'if test -e {path}; then if echo "{h}  {path}" | sha256sum -c --status; then :; else fetch {path} {h}; fi; else mkdir -p {parent}; fetch {path} {h}; fi\n'
+            continue
+        if not ASSET.fullmatch(path): raise ValueError("无效的网页资源名")
         payload+=f'if test -e {path}; then echo "{h}  {path}" | sha256sum -c --status; else fetch {path} {h}; fi\n'
+    payload+=r'''
+echo "=== knowledge static route (first knowledge release) ==="
+if grep -Fq 'handle /knowledge-api/*' /etc/caddy/Caddyfile; then
+    echo "knowledge route already static"
+elif grep -Fq '@knowledge path /knowledge/* /knowledge-api/*' /etc/caddy/Caddyfile; then
+    cp -p /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-$(date +%s)"
+    python3 - <<'PY_ROUTE'
+from pathlib import Path
+p = Path('/etc/caddy/Caddyfile')
+s = p.read_text()
+old = "\t@knowledge path /knowledge/* /knowledge-api/*\n\thandle @knowledge {\n\t\treverse_proxy 127.0.0.1:18762\n\t}\n\tredir /knowledge /knowledge/ 308\n"
+new = "\thandle /knowledge-api/* {\n\t\treverse_proxy 127.0.0.1:18762\n\t}\n\thandle /knowledge {\n\t\tredir * /knowledge/ 308\n\t}\n\thandle /knowledge/* {\n\t\troot * /var/www/tool\n\t\ttry_files {path} {path}/index.html /knowledge/index.html\n\t\tfile_server\n\t}\n"
+if old not in s:
+    raise SystemExit('knowledge Caddy block not found')
+p.with_name('Caddyfile.new').write_text(s.replace(old, new, 1))
+PY_ROUTE
+    caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile
+    mv -f /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
+    systemctl reload caddy
+else
+    echo "FATAL knowledge Caddy route not found"
+    exit 9
+fi
+'''
     if not re.fullmatch("[a-f0-9]{64}",old): raise ValueError("无效的首页基线")
     h=sha(files["index.html"])
     payload+=f'''if echo "{h}  index.html" | sha256sum -c --status; then exit 0; fi
@@ -126,6 +164,14 @@ def publish_oss(files,old,bucket):
     if at not in (old,sha(files["index.html"])): raise ValueError("OSS 首页已发生其他更新")
     for path,blob in files.items():
         if path=="index.html": continue
+        if path.startswith("knowledge/"):
+            if not KNOWLEDGE.fullmatch(path): raise ValueError("无效的知识工坊资源名")
+            ctype=mimetypes.guess_type(path)[0] or "application/octet-stream"
+            # Knowledge files keep stable names; overwrite so a rebuild is actually published.
+            bucket.put_object(path,blob,headers={"Cache-Control":"no-cache","Content-Type":ctype})
+            verify(SITES[0],{path:blob})
+            continue
+        if not ASSET.fullmatch(path): raise ValueError("无效的网页资源名")
         if not bucket.object_exists(path):
             bucket.put_object(path,blob,headers={"x-oss-forbid-overwrite":"true","Cache-Control":"public, max-age=31536000, immutable",
                                                  "Content-Type":"text/css" if path.endswith(".css") else "application/javascript"})
@@ -151,6 +197,8 @@ class Homepage:
         names=git(root/"web","diff","--no-renames","--name-only","-z",bases["web"],heads["web"],"--",*self.paths)
         for name in filter(None,names.split("\0")):
             if name.startswith(("docs/","tools/tests/")) or name=="deploy/ecs_site.py":
+                continue
+            if name.startswith("tools/knowledge/"):
                 continue
             if name.startswith("tools/knowledge/") and name in self.deployed_files:
                 if sha(git(root/"web","show",heads["web"]+":"+name,binary=True))==self.deployed_files[name]:
@@ -186,14 +234,17 @@ class Homepage:
 
     def publish(self,root,snap,artifact,channel):
         old=snap["channel_bases"][channel]
+        site=SITES[("oss","ecs").index(channel)]
         from release_units import preserve
-        result=self.verify_channel(root,snap,artifact,channel,{})
+        with ZipFile(artifact) as archive: files={name:archive.read(name) for name in snap["tests"]}
+        new=sha(files["index.html"])
+        marker=public_digest(site+"index.html")
+        if marker not in (old,new): raise ValueError("现场首页与已知版本或本次候选不一致")
         before=candidate(root/"web",snap["bases"]["web"])["index.html"]
         if sha(before)==old:
             preserve(artifact,channel,before,old)
-        elif result.get("status")=="baseline_verified":
+        elif marker==old:
             import urllib.request
-            site=SITES[("oss","ecs").index(channel)]
             query=urllib.request.Request(site+"index.html",headers={"Accept-Encoding":"identity","Cache-Control":"no-cache"})
             # A known deployment can combine two commits. Back up the exact confirmed live bytes.
             with urllib.request.urlopen(query,timeout=30) as response:
@@ -201,12 +252,14 @@ class Homepage:
             if len(before)>4*1024*1024:
                 raise ValueError("线上入口超过可备份范围")
             preserve(artifact,channel,before,old)
-        if result.get("status")!="baseline_verified": return result
-        with ZipFile(artifact) as archive: files={name:archive.read(name) for name in snap["tests"]}
+        # Same-name knowledge assets must still be uploaded even when index.html is unchanged.
         with transports(root/"web") as (oss,ecs):
             if channel=="oss":
                 import oss2
-                bucket=oss2.Bucket(oss2.Auth(*oss.load_creds()),"https://oss-cn-hongkong.aliyuncs.com","tool-furina-fun")
+                session=oss2.Session()
+                # Ignore a developer machine's system proxy; it is not a publishing dependency.
+                session.session.trust_env=False
+                bucket=oss2.Bucket(oss2.Auth(*oss.load_creds()),"https://oss-cn-hongkong.aliyuncs.com","tool-furina-fun",session=session)
                 publish_oss(files,old,bucket)
             else:
                 verify(SITES[0],files)

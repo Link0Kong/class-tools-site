@@ -336,11 +336,17 @@ def _access_log(name):
 
 
 # Workshop assets are served by the same versioned installation as its API.
-KNOWLEDGE_ROUTE = """	@knowledge path /knowledge/* /knowledge-api/*
-	handle @knowledge {
+KNOWLEDGE_ROUTE = """	handle /knowledge-api/* {
 		reverse_proxy 127.0.0.1:18762
 	}
-	redir /knowledge /knowledge/ 308
+	handle /knowledge {
+		redir * /knowledge/ 308
+	}
+	handle /knowledge/* {
+		root * /var/www/tool
+		try_files {path} {path}/index.html /knowledge/index.html
+		file_server
+	}
 """
 
 

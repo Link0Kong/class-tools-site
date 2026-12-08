@@ -117,7 +117,9 @@ class OssStore:
 
 def public_digest(url):
     req = urllib.request.Request(url, headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
-    with urllib.request.urlopen(req, timeout=45) as response:
+    # Public readback must not depend on a developer machine's HTTP proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=45) as response:
         if response.status != 200 or response.geturl() != url:
             raise ValueError("公开地址未直接返回目标文件")
         return hashlib.file_digest(response, "sha256").hexdigest()
