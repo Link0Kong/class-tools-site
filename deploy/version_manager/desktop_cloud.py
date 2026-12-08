@@ -251,10 +251,11 @@ def execute(project, sid):
             store=DirectoryStore(folder)
             store.put_artifact(sid+".candidate",artifact)
             local=store.path(sid+".candidate")
+            root = client.source_checkout() or client.ROOT
             try:
-                receipt = unit.publish(client.ROOT,snap,local,channel) if order["write"] else None
+                receipt = unit.publish(root,snap,local,channel) if order["write"] else None
                 if not receipt or not receipt.get("marker"):
-                    receipt = unit.verify_channel(client.ROOT,snap,local,channel,{})
+                    receipt = unit.verify_channel(root,snap,local,channel,{})
             except Exception:
                 client.call(client.request("desktop_error",project,{**query,"job":order["job"]}))
                 raise
