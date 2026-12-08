@@ -34,6 +34,9 @@ var mockFetch=window.fetch;
 window.fetch=function(u,o){
   if(o&&o.headers&&o.headers['X-Device-Id'])sentHeaders.push(o.headers['X-Device-Id']);
   if(String(u).includes('rpc/class_verify'))return ok(Object.assign({ok:true},nativeUser));
+  // 2026-12-08 起启动会用 auth_ok 复核缓存票据；本地 fixture 票据不是真实会话，这里固定放行。
+  if(String(u).includes('/v1/rdb/rest/rpc/auth_ok'))return Promise.resolve({ok:true,status:200,
+    json:function(){return Promise.resolve(true);}});
   return mockFetch.apply(this,arguments);
 };
 // A trusted MessagePort event has the same null source as WebView.postWebMessage.

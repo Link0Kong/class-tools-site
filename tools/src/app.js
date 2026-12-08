@@ -336,7 +336,11 @@ function cbGetNotices(){return noticeRows("*");}
    整表约 0.3MB（原 15MB）；点开图片/附件时再按 id 拉单行完整 body。
    接口不存在/失败时回退旧整表，保证旧云端仍可用。 */
 function cbGetNoticesMeta(){return fetch(CB+"rpc/class_notices_meta",{method:"POST",headers:cbH(false),cache:"no-store",body:"{}"})
-  .then(function(r){if(!r.ok||r.status===206)throw new Error("http"+r.status);return r.json();})
+  .then(function(r){
+    if(r.status===401||r.status===403)verifyOwnerSession(syncOwner());
+    if(!r.ok||r.status===206)throw new Error("http"+r.status);
+    return r.json();
+  })
   .then(function(list){if(!(list instanceof Array))throw new Error("badmeta");return list;});}
 function cbGetNoticeRow(id){return fetch(CB+"notices?select=*&id=eq."+encodeURIComponent(id),{headers:cbH(false),cache:"no-store"})
   .then(function(r){if(!r.ok)throw new Error("http"+r.status);return r.json();})
@@ -2000,6 +2004,42 @@ function sameSyncIdentity(a,b){
 function syncOwner(){
   return activeSyncOwner&&sameSyncIdentity(activeSyncOwner,AUTH)&&sameSyncIdentity(activeSyncOwner,identityGet())?activeSyncOwner:null;
 }
+/* ---------------- 失效会话（2026-12-08）：缓存身份直接进班后，读接口空/401 时清身份回门禁 ----------------
+   线上安卓 Chrome 的班级 token 失效后，页面凭本机 zq_class_identity 直接进班（29 天内不再校验），
+   所有读请求返回空/401，只反复提示「稍后重试」，用户回不到登录页。
+   启动时静默用 rpc/auth_ok 复核缓存票据；读请求 401/403 或 class_members 返回空时再复核一次。
+   只有服务端明确返回 false 才失效；网络失败/超时保留本机缓存，离线仍可进班。原生 WebView 会话
+   由 App 自己维护，不在此踢出。 */
+var SESS_EXPIRED_KEY="zq_sess_expired", __sessCheckP=null, __sessCheckOwner=null, __sessExpired=false;
+function markSessionExpired(){
+  if(nativeTool||__sessExpired)return;
+  __sessExpired=true;
+  try{cacheKill();}catch(e){}
+  try{identityClear();}catch(e){}
+  try{sessionStorage.setItem(SESS_EXPIRED_KEY,"1");}catch(e){}
+  try{location.reload();}catch(e){}
+}
+function verifyOwnerSession(owner){
+  if(nativeTool||!AUTH.ready)return Promise.resolve(true);
+  if(!owner||owner!==syncOwner())return Promise.resolve(false);
+  if(__sessCheckP&&__sessCheckOwner===owner)return __sessCheckP;
+  __sessCheckOwner=owner;
+  var init={method:"POST",headers:ownerHeaders(owner,false),cache:"no-store",body:"{}"},ctl=null;
+  try{
+    if(window.AbortController){
+      ctl=new AbortController();init.signal=ctl.signal;
+      setTimeout(function(){try{ctl.abort();}catch(e){}},6000);
+    }
+  }catch(e){}
+  __sessCheckP=fetch(CB+"rpc/auth_ok",init)
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(ok){if(ok===false&&owner===syncOwner()){markSessionExpired();return false;}return ok!==false;})
+    .catch(function(){return true;}) /* 网络/超时：不判失效，保留离线缓存 */
+    .then(function(v){__sessCheckP=null;__sessCheckOwner=null;return v;});
+  return __sessCheckP;
+}
+function verifyCachedSession(){try{verifyOwnerSession(syncOwner());}catch(e){}}
+
 function beginSyncIdentity(r){
   if(sameSyncIdentity(activeSyncOwner,r))return;
   clearTimeout(UD._timer);
@@ -2023,7 +2063,11 @@ async function readOwnerRows(owner,path,paged){
     var headers=ownerHeaders(owner,false);
     if(paged){headers.Prefer="count=exact";headers.Range=next+"-"+(next+limit-1);headers["Range-Unit"]="items";}
     var res=await fetch(CB+path,{headers:headers,cache:"no-store"});
-    if(!res.ok)throw Error("http"+res.status);
+    if(!res.ok){
+      /* 401/403 在登录态下通常就是票据失效；交给 auth_ok 复核，避免只弹「稍后重试」 */
+      if(res.status===401||res.status===403)verifyOwnerSession(owner);
+      throw Error("http"+res.status);
+    }
     var page=await res.json();
     if(!Array.isArray(page))throw Error("rows");
     if(!paged){rows=page;break;}
@@ -2048,7 +2092,13 @@ async function readOwnerRows(owner,path,paged){
   }
   if(!rows.length&&syncOwner()===owner){
     var auth=await fetch(CB+"rpc/auth_ok",{method:"POST",headers:ownerHeaders(owner,true),body:"{}"});
-    if(!auth.ok||await auth.json()!==true)throw Error("identity");
+    var authBody=null;
+    if(auth.ok){try{authBody=await auth.json();}catch(e){}}
+    if(authBody!==true){
+      /* 只有服务端明确返回 false 才判失效；非布尔（旧后端/代理异常）沿用原来的 identity 错误 */
+      if(authBody===false)markSessionExpired();
+      throw Error("identity");
+    }
   }
   return rows;
 }
@@ -2957,10 +3007,18 @@ function membersPull(force){
   if(!force&&!needPull("members")&&(D.d.members||[]).length){renderCommittee();return Promise.resolve(true);}
   var seq=++owner.memberRead;
   return fetch(CB+"rpc/class_members",{method:"POST",headers:ownerHeaders(owner,false),cache:"no-store",body:"{}"})
-    .then(function(r){if(!r.ok||r.status===206)throw new Error("http"+r.status);return r.json();})
+    .then(function(r){
+      if(r.status===401||r.status===403){verifyOwnerSession(owner);throw new Error("http"+r.status);}
+      if(!r.ok||r.status===206)throw new Error("http"+r.status);
+      return r.json();
+    })
     .then(function(list){
       if(owner!==syncOwner()||seq!==owner.memberRead)return false;
-      if(!Array.isArray(list)||!list.length)throw new Error("empty");
+      if(!Array.isArray(list)||!list.length){
+        /* 无效 token 时服务端返回 200+[]：复核一次，失效则回身份页，避免反复弹「稍后重试」 */
+        verifyOwnerSession(owner);
+        throw new Error("empty");
+      }
       syncedMark("members");
       membersApply(list);
       var self=list.find(function(member){return String(member.sid)===owner.sid;});
@@ -11841,6 +11899,8 @@ try{window.CTAPPLINK=CTAPPLINK;}catch(e){}
   var saved=identityGet();
   if(saved && saved.token && saved.sid && (Date.now()-(Number(saved.ts)||0) < 29*86400000)){
     enterClass(saved);
+    /* 本机缓存只证明「最近登录过」；静默向服务端复核票据，失效则清身份回身份页（见 markSessionExpired） */
+    verifyCachedSession();
     return;
   }
   (function(){
@@ -11853,6 +11913,12 @@ try{window.CTAPPLINK=CTAPPLINK;}catch(e){}
   $("#igName").addEventListener("keydown",function(e){if(e.key==="Enter")doIdentity();});
   $("#igSid").addEventListener("keydown",function(e){if(e.key==="Enter")$("#igName").focus();});
   document.body.classList.add("id-locked");
+  try{
+    if(sessionStorage.getItem(SESS_EXPIRED_KEY)==="1"){
+      sessionStorage.removeItem(SESS_EXPIRED_KEY);
+      igErr("登录已失效，请重新验证");
+    }
+  }catch(e){}
   setTimeout(function(){try{$("#igSid").focus();}catch(e){}},200);
 })();
 /* ============================================================
