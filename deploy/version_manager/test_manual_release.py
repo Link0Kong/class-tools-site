@@ -37,6 +37,26 @@ class ManualRelease(unittest.TestCase):
         self.assertTrue(manual_release.tick(self.life))
         self.assertTrue(self.life.run_one())
 
+    def test_page_and_form_expose_the_manual_candidate_file(self):
+        # The platform button selects one exact file; both projections must retain it.
+        ident="a"*64
+        self.f.db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?)",(ident,"android","1.1.0","{}","awaiting_operator",0))
+        self.f.db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",("job",ident,"publish","ecs","awaiting_operator",0,0,
+            json.dumps({"result":{"status":"awaiting_operator","file":"candidate.zip","sha256":"b"*64}})))
+        row=next(r for r in self.req("page")["log"] if r["channel"]=="ecs")
+        self.assertEqual((row["file"],row["sha256"]),("candidate.zip","b"*64))
+        page={"version":"","notes":"","seen":{},"revision":0,"enabled":True,"active":"awaiting_operator","retry":False,
+              "stage":"","issue":"","suggestion":"","internal":[],"current":{},
+              "channel_status":[{"channel":"ecs","state":"awaiting_operator","version":""}],
+              "log":[{"channel":"ecs","state":"awaiting_operator","file":"candidate.zip","sha256":"b"*64}]}
+        with patch.object(client,"call",side_effect=lambda req: page if req["action"]=="page" else []):
+            result=client.submit(client.request("form","android"))
+        self.assertEqual((result["channels"][0]["file"],result["channels"][0]["sha256"]),("candidate.zip","b"*64))
+        page["log"]=[{"channel":"ecs","state":"awaiting_operator","file":"../outside","sha256":"b"*64}]
+        with patch.object(client,"call",side_effect=lambda req: page if req["action"]=="page" else []):
+            result=client.submit(client.request("form","android"))
+        self.assertEqual(result["channels"][0]["file"],"")
+
     def test_only_verified_next_internal_commit_remains_pending(self):
         import shutil
         import subprocess

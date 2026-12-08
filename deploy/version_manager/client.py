@@ -165,12 +165,23 @@ def submit(req):
         suggestion = page.get("suggestion","")
         if not isinstance(suggestion,str): suggestion = ""
         current = page.get("current") or {}
+        # The manual platform flow needs the exact candidate file, not just its folder.
+        # Only file names and public digests are projected; job errors keep their existing filter.
+        files = {}
+        for row in page.get("log") or []:
+            channel = row.get("channel","")
+            name = row.get("file","")
+            if channel and name and Path(name).name == name and name not in (".",".."):
+                files[channel] = {"file":name, "sha256":row.get("sha256","")}
         result.update(project=key, stage=stage, issue=issue,
                       suggestion=suggestion,
                       internal=len(page.get("internal") or []),
                       current={k:current.get(k) for k in ("version","at")} if current else {},
                       channels=[{"channel":row.get("channel",""), "version":row.get("version",""),
-                                 "state":row.get("state","")} for row in page.get("channel_status") or []])
+                                 "state":row.get("state",""),
+                                 "file":files.get(row.get("channel",""),{}).get("file",""),
+                                 "sha256":files.get(row.get("channel",""),{}).get("sha256","")}
+                                for row in page.get("channel_status") or []])
         try:
             records = call(request("release_history",key))
         except (ValueError,OSError):

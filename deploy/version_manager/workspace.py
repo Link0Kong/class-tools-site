@@ -106,6 +106,7 @@ def page(life, key, *, compact=False):
             details.append({"stage": job["action"], "channel": job["channel"],
                             "state": result.get("status") if job["state"]=="done" and result.get("status") in
                             ("baseline_verified","uploaded","waiting_review","approved","published") else job["state"],
+                            "file": result.get("file",""), "sha256": result.get("sha256",""),
                             "error": error if public_text_ok(error) else "详细错误含私有信息，已隐藏"})
     issue = life.db.execute("SELECT action,detail FROM audit WHERE project=? ORDER BY id DESC LIMIT 1",(key,)).fetchone()
     blocked = json.loads(issue["detail"]).get("reason","") if active and issue and issue["action"]=="release_blocked" else ""

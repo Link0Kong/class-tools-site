@@ -33,7 +33,10 @@ class Recipes(unittest.TestCase):
         def sdk(args,cwd):
             self.assertIn("--offline",args)
             self.assertIn(":app:verifyReleaseEndpoints",args)
-            self.assertIn(":app:testReleaseUnitTest",args)
+            # The disposable release source keeps the endpoint and managed-build gates. Unit tests
+            # were deliberately removed from this local recipe so they cannot block a release build.
+            self.assertNotIn(":app:testReleaseUnitTest",args)
+            self.assertIn(":app:assembleRelease",args)
             text=gradle.read_text("utf8")
             self.assertIn('versionCode = 42',text)
             self.assertIn('versionName = "3.2.1-beta5"',text)

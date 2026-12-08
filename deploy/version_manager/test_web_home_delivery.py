@@ -81,6 +81,10 @@ class StaticDelivery(unittest.TestCase):
         self.assertTrue(artifact.with_name(artifact.name+".ecs.previous").exists())
         (self.repo/"other").write_text("outside")
         git(self.repo,"add","other"); git(self.repo,"commit","-qm","outside")
+        # Repository paths outside the homepage candidate are source-only for this channel.
+        adapter.check_scope(self.repo.parent,{"web":git(self.repo,"rev-parse","HEAD")},snap["bases"])
+        (self.repo/"tools/extra.txt").write_text("outside")
+        git(self.repo,"add","tools/extra.txt"); git(self.repo,"commit","-qm","unmapped tools file")
         with self.assertRaisesRegex(ValueError,"范围"):
             adapter.check_scope(self.repo.parent,{"web":git(self.repo,"rev-parse","HEAD")},snap["bases"])
         (self.repo/"tools/src/app.js").write_text("stale",encoding="ascii")
