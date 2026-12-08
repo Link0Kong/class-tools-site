@@ -39,6 +39,8 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 已配置原生构建并保留控制端历史快照的节点，可在组装管理员升级包时指定 `--refresh-console-sources`。之后每次点击控制端发布，只传递 Windows 仓与 Web 仓中双远端跟踪分支一致、已登记的提交增量。节点检查 Git 对象、向前提交关系和完整发布范围，通过受保护 Git 引用锁定提交，按提交导出构建，预检失败自动恢复原引用。独立控制端源码继续使用管理员固定的提交。管理员确认窗口显示最终版本、说明和锁定的三份源码。单次增量超过 48 MiB 时需维护者同步快照。
 
+安装态的 `tools\web` 是运行副本，不包含 Git 历史；发布页准备增量时优先使用源码工作区 `G:\ClassTools`（也可用环境变量 `CLASS_TOOLS_SOURCE` 或 `C:\ProgramData\ClassTools Control\service-console\source-root.txt` 指定其他 Git 工作区），找不到 Git 工作区时改由受保护节点使用已锁定的源码。源码工作区只用于本机准备与验证，不参与已安装服务运行。
+
 ## 九个项目的发布入口
 
 在版本管理页用发布按钮右侧的箭头选项目，编辑版本号和更新说明，点击按钮主体确认。每次确认只授权这一个项目的当前快照。Windows 客户端的正式 ZIP 交付到本机 `C:\Program Files\ClassTools Control\Release\windows-delivery`。控制端沿用同级的 `console-delivery`。

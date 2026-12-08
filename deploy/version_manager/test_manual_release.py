@@ -1,5 +1,6 @@
 """Offline acceptance through the editor, confirmation, durable worker and simulated channels."""
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -56,6 +57,29 @@ class ManualRelease(unittest.TestCase):
         with patch.object(client,"call",side_effect=lambda req: page if req["action"]=="page" else []):
             result=client.submit(client.request("form","android"))
         self.assertEqual(result["channels"][0]["file"],"")
+
+    def test_source_checkout_prefers_configured_git_tree(self):
+        source=self.f.root/"source"
+        (source/"web/.git").mkdir(parents=True)
+        (source/"web/deploy/version_manager").mkdir(parents=True)
+        (source/"web/deploy/version_manager/client.py").write_text("# fixture","utf8")
+        with patch.object(client,"DATA_ROOT",self.f.root/"data"), patch.dict(os.environ,{"CLASS_TOOLS_SOURCE":str(source)}):
+            self.assertEqual(client.source_checkout(),source.resolve())
+
+    def test_channel_preview_without_source_checkout_omits_packs(self):
+        requests=[]
+        def fake_remote(req,_config):
+            requests.append(req)
+            if req["action"]=="source_plan":
+                return {"web":{"base":"a"*40,"registered":["b"*40]}}
+            return {"errors":[],"heads":{},"channels":[]}
+        with patch.object(client,"remote",side_effect=fake_remote), \
+                patch.object(client,"source_checkout",return_value=None), \
+                patch.object(client,"paired_ledger",return_value=True), \
+                patch.object(client,"ROOT",self.f.root):
+            client.call(client.request("channel_preview","web",{"version":"1.0.0"}))
+        preview=next(row for row in requests if row["action"]=="channel_preview")
+        self.assertNotIn("source_packs",preview.get("data",{}))
 
     def test_only_verified_next_internal_commit_remains_pending(self):
         import shutil

@@ -21,6 +21,36 @@ CONFIG = Path.home()/"AppData/Local/ClassTools/ServiceConsole/release-client.jso
 ENROLLED = Path(r"C:\Program Files\ClassTools Control\Release\enrollment\release-client.json")
 ENDPOINT = "http://127.0.0.1:18763/v1/request"
 ROUTE = "manual-release-host-v1"
+SOURCE = Path(os.environ.get("CLASS_TOOLS_SOURCE") or r"G:\ClassTools")
+
+
+def source_checkout():
+    """Prefer a Git checkout for incremental source packs.
+
+    The installed runtime keeps a plain copy under tools/web without .git. In that
+    layout the protected node can still use its pinned source, but a release that
+    references newer registered commits needs the development checkout (or an
+    administrator-configured path). Never guess between two different repositories.
+    """
+    candidates = []
+    try:
+        configured = (DATA_ROOT/"service-console/source-root.txt").read_text("utf-8-sig").strip()
+        if configured:
+            candidates.append(Path(configured))
+    except OSError:
+        pass
+    env = os.environ.get("CLASS_TOOLS_SOURCE")
+    if env:
+        candidates.append(Path(env))
+    candidates += [SOURCE, ROOT]
+    for candidate in candidates:
+        try:
+            if ((candidate/"web/.git").exists() and
+                    (candidate/"web/deploy/version_manager/client.py").is_file()):
+                return candidate.resolve()
+        except OSError:
+            pass
+    return None
 
 
 def remote(request, config):
@@ -122,9 +152,11 @@ def call(req, *, compact=False):
             plan = {}
         if plan:
             from delivery_inputs import source_packs
-            packs = source_packs(ROOT,plan)
-            if packs:
-                req = {**req, "data":{**req["data"],"source_packs":packs}}
+            checkout = source_checkout()
+            if checkout is not None:
+                packs = source_packs(checkout,plan)
+                if packs:
+                    req = {**req, "data":{**req["data"],"source_packs":packs}}
     result = remote(req,config)
     if req["action"]=="catalog":
         for unit in result:
