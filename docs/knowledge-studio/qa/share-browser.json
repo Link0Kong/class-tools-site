@@ -1,4 +1,5 @@
 {
+  "contextMenu": true,
   "images": [
     {
       "name": "看得见的二次函数-01.png",
@@ -17,6 +18,6 @@
     "name": "看得见的二次函数.pdf",
     "bytes": 178096
   },
-  "link": "http://127.0.0.1:58403/knowledge/?article=quadratic",
+  "link": "http://127.0.0.1:64719/knowledge/?article=quadratic",
   "mobileDialogWidth": 352
 }

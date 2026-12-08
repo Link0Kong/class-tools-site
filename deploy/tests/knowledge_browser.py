@@ -45,6 +45,11 @@ def run():
         reader = page_for("test-reader","99990002",True)
         def button(p, text):
             return p.get_by_role("button",name=text,exact=True)
+        def reader_menu(p):
+            p.evaluate("window.scrollTo(0,0)")
+            p.wait_for_timeout(120)
+            p.locator("article.paper h1").click(button="right")
+            return p.get_by_role("menu")
         def edit_input(p,block):
             row=p.locator('section.block[data-id="'+block+'"]')
             row.locator("summary").first.click()
@@ -116,7 +121,7 @@ def run():
                 reader.wait_for_timeout(150)
                 assert before!=paths.evaluate_all("items => items.map(p => p.getAttribute('d'))")
                 block.screenshot(path=evidence/"function-dark-mobile.png")
-                button(reader,"导出").click()
+                reader_menu(reader).get_by_role("menuitem",name="导出",exact=True).click()
                 for label in ["Markdown","KMD","文章长图","静态 PDF","离线 HTML"]:
                     with reader.expect_download(timeout=35000) as captured: button(reader,label).click()
                     data=Path(captured.value.path()).read_bytes()
@@ -142,16 +147,17 @@ def run():
                 reader.locator('section[data-type="quiz"] input[value="2"]').check()
                 button(reader,"检查答案").click()
                 expect(reader.locator('section[data-type="quiz"]')).to_contain_text("答对了")
-                button(reader,"收藏").click();expect(button(reader,"已收藏")).to_be_visible()
+                reader_menu(reader).get_by_role("menuitem",name="收藏",exact=True).click()
+                expect(reader.locator("#toast")).to_contain_text("已收藏")
                 button(reader,"分享").click()
                 url=reader.get_by_label("分享链接").input_value()
                 assert parse_qs(urlsplit(url).query)=={"article":[aid]}
                 reader.locator("dialog").get_by_role("button",name="关闭").click()
-                button(reader,"导出").click()
+                reader_menu(reader).get_by_role("menuitem",name="导出",exact=True).click()
                 with reader.expect_download() as dl: button(reader,"结构化 JSON").click()
                 assert json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))["id"]==aid
                 reader.locator("dialog").get_by_role("button",name="关闭").click()
-                button(creator,"编辑草稿").click()
+                reader_menu(creator).get_by_role("menuitem",name="编辑草稿",exact=True).click()
                 creator.get_by_label("文章标题",exact=True).fill("数据库 · 第二版")
                 button(creator,"保存草稿").click()
                 expect(creator.locator("main")).to_contain_text("草稿已保存")
@@ -159,7 +165,8 @@ def run():
                 expect(reader.locator(".paper h1").first).to_have_text(source["title"])
                 publish(creator)
                 reader.reload();expect(reader.locator(".paper h1").first).to_have_text("数据库 · 第二版")
-                button(creator,"编辑草稿").click();button(creator,"发布历史").click()
+                reader_menu(creator).get_by_role("menuitem",name="编辑草稿",exact=True).click()
+                button(creator,"发布历史").click()
                 creator.once("dialog",lambda d:d.accept())
                 creator.locator("dialog .listrow").filter(has_text="v1 ").get_by_role("button").click()
                 expect(creator.get_by_label("文章标题",exact=True)).to_have_value(source["title"])

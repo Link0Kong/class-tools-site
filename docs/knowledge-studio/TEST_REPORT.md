@@ -79,7 +79,7 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 
 ## 2026-12-08 文章展示与一键分享复验
 
-本轮聚焦文章呈现、控件手感和分享路径，仍不改 KMD、知识 API 或数据库。阅读页增加封面框、分类/标签/互动信息条、更清晰的文章头部和正文阅读卡片；代码、表格、图形、折叠面板、实验与测验使用同一套纸面样式。阅读操作条在手机端改为两行：第一行保留返回、目录、字号、分享和导出，第二行显示进度、收藏、点赞和编辑草稿，所有按钮直接可见，不再需要横向滑动寻找。分享面板把链接、二维码、封面卡、系统分享收在一处，并提供多图、PDF、长图三种一键生成方式。
+本轮聚焦文章呈现、控件手感和分享路径，仍不改 KMD、知识 API 或数据库。阅读页增加封面框、分类/标签/互动信息条、更清晰的文章头部和正文阅读卡片；代码、表格、图形、折叠面板、实验与测验使用同一套纸面样式。阅读操作条只保留返回、目录、一键分享和一行操作提示，收藏、点赞、字号、导出、编辑草稿、继续阅读、回到顶部与复制链接通过文章右键、触屏长按或 `Shift+F10` 菜单提供。分享面板把链接、二维码、封面卡、系统分享收在一处，并提供多图、PDF、长图三种一键生成方式。
 
 | 验收项目 | 实测结果 |
 | --- | --- |
@@ -87,9 +87,10 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 | 多图导出 | 二次函数文章在 840 px 宽度下按块和标题边界自动切成 **2 张 PNG**（1612 px 与 432 px 高），每张仍是完整卡片，不在段落中间裁切；桌面逐张下载，触屏设备在支持时交给系统分享。 |
 | PDF 与长图 | 同一篇文章生成的 PDF 以 `%PDF-` 开头且包含图像流；长图仍生成单张 PNG。撤回后同一面板重试会显示服务端拒绝信息。 |
 | 文章展示 | 浅色/深色下封面、标题、信息条、摘要、目录、代码块、表格、图形和互动组件均按统一卡片呈现；分类与标签自动去重，重复的「数学」不再出现两次。桌面阅读页保持目录、正文、讨论三栏。结构图渲染补回 Mermaid 生成的自包含主题样式，节点、连线、文字和返回字段不再显示为黑块或被截断。 |
+| 阅读控件 | 阅读条仅保留返回、目录、一键分享和进度；右击文章标题或正文出现自定义菜单，包含复制选中文本、收藏、点赞、增大/减小字号、导出、继续阅读、编辑草稿、回到顶部与复制链接。触屏长按 520 ms 打开同一菜单，`Shift+F10` 提供键盘入口；菜单可方向键移动、Esc 关闭。正文内按钮、链接、表单和交互组件保留原生菜单与操作。 |
 | 适配 | 320、390、768、1024、1440、1920 六档宽度 × 广场、工作台、编辑器、阅读页、内容管理 × 浅深色共 60 组页面复核：根元素无横向溢出，阅读操作条按钮全部位于视口内；手机分享面板宽 352 px。 |
-| 回归 | `knowledge_browser.py` 六篇全流程通过；`knowledge_share_browser.py` 通过；`knowledge_paste_browser.py`、`knowledge_asset_exports.py`、`knowledge_accessibility_preview.py`、`knowledge_outline_browser.py`、`knowledge_admin_browser.py` 均通过。新增测试同时核对多图尺寸、PDF 文件头和手机分享面板；Mermaid 样式只保留本地引用，作者 `style`、`classDef`、`linkStyle` 指令继续被拒绝。 |
+| 回归 | `knowledge_browser.py` 六篇全流程通过；`knowledge_share_browser.py` 通过；`knowledge_paste_browser.py`、`knowledge_asset_exports.py`、`knowledge_accessibility_preview.py`、`knowledge_outline_browser.py`、`knowledge_admin_browser.py` 均通过。新增测试同时核对右键菜单、多图尺寸、PDF 文件头和手机分享面板；Mermaid 样式只保留本地引用，作者 `style`、`classDef`、`linkStyle` 指令继续被拒绝。 |
 
-证据见[文章阅读页](qa/reader-share.png)、[分享面板](qa/share-panel.png)、[手机分享面板](qa/share-panel-mobile.png)、[结构图](qa/mermaid-reader.png)和[分享回执](qa/share-browser.json)。本轮 Playwright 临时环境放在 `work/share-verify`（约 43 MB），使用本机 Edge 158.0.4370.61，验收后删除；未执行生产部署、版本号变更、签名或客户端发包。
+证据见[文章阅读页](qa/reader-share.png)、[桌面阅读菜单](qa/reader-menu.png)、[手机阅读菜单](qa/reader-menu-mobile.png)、[分享面板](qa/share-panel.png)、[手机分享面板](qa/share-panel-mobile.png)、[结构图](qa/mermaid-reader.png)和[分享回执](qa/share-browser.json)。本轮 Playwright 临时环境放在 `work/share-verify`（约 43 MB），使用本机 Edge 158.0.4370.61，验收后删除；未执行生产部署、版本号变更、签名或客户端发包。
 
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。
