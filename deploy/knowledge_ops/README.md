@@ -50,3 +50,7 @@ python3 deploy/knowledge_ops/bootstrap.py --commit <完整提交SHA> --database 
 ## 已执行的本机验证
 
 `deploy/tests/knowledge_node_check.py` 在仅绑定 loopback、带测试标记的 PostgreSQL 18.7 临时数据库两次应用同一 DDL，检验服务角色无 schema CREATE 权限、两次播种仍为 24 个模板和 0 篇文章。真实 HTTP 请求回读入口与注册表字节，匿名身份和广场均返回 401，访问文章回执返回 404。该测试环境没有 Linux systemd；生产 MainPID、监听 socket 和运行目录须由实际节点观察器完成核验。
+
+## 2026-12-08 调整：前端随网页静态发布
+
+知识工坊前端（`tools/knowledge/`）已纳入网页发布候选，随 `index.html` 和带哈希资源一起上传 OSS，并由 ECS Caddy 直接从 `/var/www/tool/knowledge` 静态提供；`/knowledge-api/*` 仍反代到 127.0.0.1:18762。知识服务版本仍负责 API、数据库与运行时，但前端修复不再需要单独重建知识服务。
