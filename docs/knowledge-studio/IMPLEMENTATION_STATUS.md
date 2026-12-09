@@ -51,7 +51,19 @@
 | Windows 班级客户端 | knowledge-studio-20261202-windows |
 | 电脑控制端 | knowledge-studio-20261202-console |
 
-本任务保留源码为未提交工作区状态，没有任务提交 SHA。正式版本号未分配。已执行的构建限于编译、测试与本地验收。正式打包、签名、提交审核、远端同步、生产迁移、站点部署和安装包分发均未执行。
+2026-12-09 五端原生适配登记：
+
+| 交付单元 | 登记 ID | 提交 |
+| --- | --- | --- |
+| 网页端 | knowledge-native-web-20261209 | `68a5f33` |
+| Android | knowledge-native-android-20261209 | `2d24726` |
+| 微信小程序 | knowledge-native-mp-20261209 | `b3eb9ec` |
+| HarmonyOS | knowledge-native-harmony-20261209 | `91f294b` |
+| Windows | knowledge-native-windows-20261209 | `5e0b057` |
+
+Android 版本已递增到 `versionCode 202 / 1.0.1-beta3`，源码和测试完成；本地工作区 `requireManagedBuild` 发布门禁拒绝 `assembleRelease`，未绕过门禁生成或上传 beta APK。其余端的正式打包、签名、平台送审和分发未执行。
+
+本任务源码已提交并同步两个远端；正式版本号、生产部署、应用商店送审和安装包分发未执行。
 
 ## 剩余工作与使用边界
 
