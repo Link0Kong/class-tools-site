@@ -93,18 +93,44 @@ const points = (v) => v.slice(0, 2000).map((x) => (Array.isArray(x) ? x.slice(0,
 export function chartOption(p, host) {
   const css = getComputedStyle(host),
     color = css.color,
-    labels = (p.labels ?? []).slice(0, 512).map(String);
+    surface = css.getPropertyValue("--surface").trim() || "#fff",
+    labels = (p.labels ?? []).slice(0, 512).map(String),
+    palette = ["#2f6b4f", "#b86b3d", "#4e7fa8", "#8b6aa8", "#c39b3a", "#4a8c8c", "#a95656", "#6b7f45"];
+  const cartesian = !["radar", "graph", "sankey", "pie", "heatmap"].includes(p.kind);
+  const dark = document.documentElement.dataset.theme === "dark";
   const base = {
     animation: false,
+    color: palette,
     textStyle: { color, fontFamily: css.fontFamily },
     aria: { enabled: true },
-    tooltip: { trigger: "item", renderMode: "richText" },
-    legend: { type: "scroll", top: 0, textStyle: { color } },
-    grid: { left: 48, right: 20, top: 50, bottom: 58, containLabel: true },
+    tooltip: {
+      trigger: cartesian ? "axis" : "item",
+      renderMode: "richText",
+      confine: true,
+      borderWidth: 1,
+      borderColor: dark ? "rgba(190,215,199,.28)" : "rgba(31,100,72,.18)",
+      backgroundColor: dark ? "rgba(20,30,24,.97)" : "rgba(255,252,246,.97)",
+      textStyle: { color: dark ? "#eef5ef" : "#1c2629", fontFamily: css.fontFamily },
+      axisPointer: { type: cartesian ? "shadow" : "line", lineStyle: { color, opacity: 0.35 } },
+    },
+    legend: { show: ["radar", "graph", "sankey"].includes(p.kind), type: "scroll", top: 0, textStyle: { color } },
+    grid: { left: 46, right: 20, top: 34, bottom: cartesian && labels.length > 12 ? 64 : 38, containLabel: true },
     series: [],
   };
-  const cat = { type: "category", data: labels, name: p.xLabel ?? "", axisLabel: { color } },
-    val = { type: "value", name: p.yLabel ?? "", axisLabel: { color } };
+  const cat = {
+      type: "category",
+      data: labels,
+      name: p.xLabel ?? "",
+      axisLabel: { color, hideOverlap: true, interval: "auto", width: 110, overflow: "truncate" },
+      axisLine: { lineStyle: { color, opacity: 0.35 } },
+      axisTick: { show: false },
+    },
+    val = {
+      type: "value",
+      name: p.yLabel ?? "",
+      axisLabel: { color },
+      splitLine: { lineStyle: { color, opacity: 0.1 } },
+    };
   const source = p.series.slice(0, 32).map((s) => ({ name: String(s.name), values: points(s.values) }));
   const links = (p.links ?? [])
     .slice(0, 512)
@@ -116,8 +142,17 @@ export function chartOption(p, host) {
         max: Math.max(1, ...source.map((s) => Number(s.values[i]) || 0)) * 1.1,
       })),
       axisName: { color },
+      splitLine: { lineStyle: { color, opacity: 0.18 } },
+      splitArea: { areaStyle: { color: ["transparent", "rgba(47,107,79,.035)"] } },
     };
-    base.series = [{ type: "radar", data: source.map((s) => ({ name: s.name, value: s.values })) }];
+    base.series = [
+      {
+        type: "radar",
+        data: source.map((s) => ({ name: s.name, value: s.values })),
+        lineStyle: { width: 2 },
+        areaStyle: { opacity: 0.12 },
+      },
+    ];
   } else if (p.kind === "graph" || p.kind === "sankey") {
     base.series = [
       {
@@ -127,6 +162,8 @@ export function chartOption(p, host) {
         data: labels.map((name) => ({ name })),
         links,
         label: { show: true, color },
+        lineStyle: { color: "source", curveness: 0.12, opacity: 0.45 },
+        emphasis: { focus: "adjacency" },
       },
     ];
   } else if (p.kind === "pie") {
@@ -135,9 +172,13 @@ export function chartOption(p, host) {
       .map((s) => ({
         type: "pie",
         name: s.name,
-        radius: ["20%", "65%"],
+        radius: ["26%", "68%"],
+        center: ["50%", "47%"],
+        avoidLabelOverlap: true,
+        itemStyle: { borderColor: surface, borderWidth: 2, borderRadius: 4 },
         data: s.values.map((value, i) => ({ name: labels[i] ?? String(i + 1), value })),
-        label: { color },
+        label: { color, formatter: "{b}\n{d}%" },
+        labelLine: { lineStyle: { color, opacity: 0.35 } },
       }));
   } else if (p.kind === "heatmap") {
     const data = source[0]?.values ?? [];
@@ -150,26 +191,41 @@ export function chartOption(p, host) {
       orient: "horizontal",
       bottom: 0,
       textStyle: { color },
+      inRange: { color: ["#eef5ef", "#9cc6a8", "#2f6b4f"] },
     };
     base.series = [
       {
         type: "heatmap",
         data: data.every(Array.isArray) ? data : source.flatMap((s, y) => s.values.map((v, x) => [x, y, v])),
+        itemStyle: { borderColor: surface, borderWidth: 2 },
+        emphasis: { itemStyle: { shadowBlur: 8, shadowColor: "rgba(27,52,37,.25)" } },
       },
     ];
   } else {
     base.xAxis = p.kind === "scatter" ? { ...val, name: p.xLabel ?? "" } : cat;
     base.yAxis = val;
-    base.dataZoom = [
-      { type: "inside", filterMode: "none", zoomOnMouseWheel: "ctrl", moveOnMouseMove: "shift" },
-      { type: "slider", height: 14, bottom: 4 },
-    ];
-    base.series = source.map((s) => ({
-      type: { area: "line", histogram: "bar" }[p.kind] ?? p.kind,
-      name: s.name,
-      data: s.values,
-      ...(p.kind === "area" ? { areaStyle: {} } : {}),
-    }));
+    if (labels.length > 12)
+      base.dataZoom = [
+        { type: "inside", filterMode: "none", zoomOnMouseWheel: "ctrl", moveOnMouseMove: "shift" },
+        { type: "slider", height: 14, bottom: 4, borderColor: "transparent" },
+      ];
+    base.series = source.map((s, index) => {
+      const type = { area: "line", histogram: "bar" }[p.kind] ?? p.kind;
+      const paint = palette[index % palette.length];
+      return {
+        type,
+        name: s.name,
+        data: s.values,
+        itemStyle: { color: paint, borderRadius: type === "bar" ? [6, 6, 0, 0] : 0 },
+        lineStyle: { width: 2.5, color: paint },
+        symbol: "circle",
+        symbolSize: 7,
+        showSymbol: labels.length <= 18,
+        emphasis: { focus: "series", itemStyle: { shadowBlur: 10, shadowColor: "rgba(27,52,37,.22)" } },
+        ...(type === "bar" ? { barMaxWidth: 42, barCategoryGap: "28%" } : {}),
+        ...(p.kind === "area" ? { areaStyle: { color: paint, opacity: 0.12 } } : {}),
+      };
+    });
     if (p.kind === "histogram") {
       const raw = source.flatMap((s) => s.values).filter(Number.isFinite),
         lo = raw.length ? Math.min(...raw) : 0,
@@ -189,15 +245,19 @@ export function chartOption(p, host) {
 }
 export async function chart(host, p, scope) {
   if (p.kind === "metric") {
-    const dl = el("dl");
+    const dl = el("dl", undefined, "ks-chart-metric");
     for (const s of p.series) {
-      dl.append(el("dt", s.name), el("dd", s.values.join(" / ")));
+      const item = el("div", undefined, "ks-metric-item");
+      item.append(el("dt", s.name), el("dd", s.values.join(" / ")));
+      dl.append(item);
     }
     host.append(dl);
     return;
   }
   const panel = el("div", undefined, "ks-chart");
-  panel.style.height = "320px";
+  panel.style.height = "clamp(280px, 34vw, 420px)";
+  panel.setAttribute("role", "img");
+  panel.setAttribute("aria-label", (p.yLabel || "数据图表") + " " + (p.kind || ""));
   host.append(panel);
   const api = await loadUmd("echarts.js", "echarts");
   if (scope.closed) return;
@@ -209,7 +269,12 @@ export async function chart(host, p, scope) {
   });
   ro.observe(panel);
   scope.add(() => ro.disconnect());
-  const detail = el("details");
+  const controls = el("div", undefined, "ks-chart-controls");
+  host.insertBefore(controls, panel);
+  const empty = el("p", undefined, "ks-chart-empty");
+  empty.hidden = true;
+  host.insertBefore(empty, panel);
+  const detail = el("details", undefined, "ks-chart-data");
   detail.append(el("summary", "查看图表数据"));
   let view = p,
     table;
@@ -226,11 +291,9 @@ export async function chart(host, p, scope) {
     table = dataTable(detail, { columns: ["系列", "类别", "数值"], rows: tableRows() });
   };
   if (["bar", "line", "area", "pie", "boxplot"].includes(p.kind) && p.labels?.length) {
-    const filter = el("details"),
-      toolbar = el("div", undefined, "ks-toolbar"),
+    const toolbar = el("div", undefined, "ks-chart-filter"),
       term = el("input"),
       order = el("select");
-    filter.append(el("summary", "筛选与排序"), toolbar);
     term.type = "search";
     term.placeholder = "按类别筛选";
     term.setAttribute("aria-label", "按图表类别筛选");
@@ -245,22 +308,45 @@ export async function chart(host, p, scope) {
       order.append(o);
     }
     toolbar.append(term, order);
-    host.append(filter);
+    const reset = button("重置", () => {
+      term.value = "";
+      order.value = "original";
+      for (const toggle of pickers.values()) toggle.checked = true;
+      view = p;
+      inst.setOption(chartOption(p, host), true);
+      empty.hidden = true;
+      table?.setRows(tableRows());
+    });
+    toolbar.append(reset);
+    controls.append(toolbar);
     const pickers = new Map();
+    function syncEmpty() {
+      if (!view.labels.length) {
+        empty.hidden = false;
+        empty.textContent = "没有匹配的类别，清除筛选后重试。";
+        return;
+      }
+      const anyVisible = [...pickers.values()].some((toggle) => toggle.checked);
+      empty.hidden = anyVisible;
+      empty.textContent = "所有系列已隐藏，勾选上方图例恢复显示。";
+    }
     for (const name of p.kind === "pie" ? p.labels : p.series.map((series) => series.name)) {
-      const label = el("label"),
+      const label = el("label", undefined, "ks-chart-legend-toggle"),
         toggle = el("input");
       toggle.type = "checkbox";
       toggle.checked = true;
       toggle.setAttribute("aria-label", "显示 " + name);
-      toggle.onchange = () =>
+      toggle.onchange = () => {
         inst.dispatchAction({ type: toggle.checked ? "legendSelect" : "legendUnSelect", name });
+        syncEmpty();
+      };
       pickers.set(name, toggle);
       label.append(toggle, document.createTextNode(name));
-      toolbar.append(label);
+      controls.append(label);
     }
     inst.on("legendselectchanged", (event) => {
       for (const [key, toggle] of pickers) toggle.checked = event.selected[key] !== false;
+      syncEmpty();
     });
     const scalar = (i) => {
       const v = p.series[0]?.values[i];
@@ -281,14 +367,26 @@ export async function chart(host, p, scope) {
       const selected = inst.getOption().legend?.[0]?.selected,
         options = chartOption(view, host);
       options.legend.selected = selected;
-      inst.setOption(options);
+      inst.setOption(options, true);
+      syncEmpty();
       table?.setRows(tableRows());
     }
     term.oninput = order.onchange = apply;
   }
-  host.append(
-    exportButton(host, "下载图表", () => saveBlob(inst.renderToSVGString(), "图表.svg", "image/svg+xml")),
-    detail,
-  );
+  const full = button("全屏", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else panel.requestFullscreen?.().catch(() => {});
+  }, "", "preview");
+  controls.append(full);
+  const onFullscreen = () => {
+    full.textContent = document.fullscreenElement === panel ? "退出全屏" : "全屏";
+    setTimeout(() => panel.clientWidth && inst.resize(), 30);
+  };
+  document.addEventListener("fullscreenchange", onFullscreen);
+  scope.add(() => {
+    document.removeEventListener("fullscreenchange", onFullscreen);
+    if (document.fullscreenElement === panel) document.exitFullscreen().catch(() => {});
+  });
+  host.append(detail, exportButton(host, "下载图表", () => saveBlob(inst.renderToSVGString(), "图表.svg", "image/svg+xml")));
   if (p.source) host.append(el("small", p.source));
 }

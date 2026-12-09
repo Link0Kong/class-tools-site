@@ -319,6 +319,111 @@
   background: var(--surface);
   overflow: hidden;
 }
+.ks-chart:fullscreen {
+  height: 100vh !important;
+  padding: clamp(12px, 3vw, 34px);
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+}
+.ks-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0.55em 0;
+}
+.ks-chart-empty {
+  margin: 0.5em 0;
+  padding: 1.4em 1em;
+  border: 1px dashed color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 0.86em;
+  text-align: center;
+}
+.ks-chart-empty[hidden] {
+  display: none;
+}
+.ks-chart-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  min-width: min(100%, 18rem);
+  flex: 1 1 20rem;
+}
+.ks-chart-filter input[type="search"],
+.ks-chart-filter select {
+  min-height: 36px;
+  padding: 0.3em 0.55em;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.ks-chart-filter input[type="search"] {
+  flex: 1 1 9rem;
+  min-width: 7rem;
+}
+.ks-chart-filter select {
+  flex: 0 1 auto;
+}
+.ks-chart-legend-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32em;
+  min-height: 34px;
+  margin: 0;
+  padding: 0.2em 0.6em;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  font-size: 0.78em;
+  cursor: pointer;
+}
+.ks-chart-legend-toggle input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.ks-chart-legend-toggle:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: var(--accent-soft);
+}
+.ks-chart-data {
+  margin-top: 0.5em;
+}
+.ks-chart-data summary {
+  color: var(--muted);
+  font-size: 0.84em;
+  cursor: pointer;
+}
+.ks-chart-metric {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.6em;
+  margin: 0.8em 0;
+}
+.ks-metric-item {
+  padding: 0.7em 0.8em;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 58%, transparent);
+}
+.ks-chart-metric dt {
+  color: var(--muted-2);
+  font-size: 0.75em;
+  font-weight: 650;
+}
+.ks-chart-metric dd {
+  margin: 0.15em 0 0;
+  color: var(--ink);
+  font-family: var(--font-code, ui-monospace, monospace);
+  font-size: 1.05em;
+  font-variant-numeric: tabular-nums;
+}
 .ks-reader .ks-toolbar button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
   background: var(--accent-soft);

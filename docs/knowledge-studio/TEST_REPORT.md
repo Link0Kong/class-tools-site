@@ -43,6 +43,7 @@ python -X utf8 web/deploy/tests/test_knowledge.py -v
 python -X utf8 web/deploy/tests/test_knowledge_schedule.py -v
 python -X utf8 web/deploy/tests/knowledge_asset_exports.py
 python -X utf8 web/deploy/tests/knowledge_code_browser.py
+python -X utf8 web/deploy/tests/knowledge_chart_browser.py
 python -X utf8 web/deploy/tests/knowledge_attachment_browser.py
 python -X utf8 web/deploy/tests/knowledge_share_browser.py
 python -X utf8 web/deploy/tests/knowledge_browser.py
@@ -155,5 +156,23 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 | 加载 | 阅读骨架和并行请求接入；六篇文章全流程、分享和渲染器回归继续通过。 |
 
 证据见[代码预览](qa/code-preview.png)、[代码预览回执](qa/code-preview.json)。新增命令 `python -X utf8 web/deploy/tests/knowledge_code_browser.py`。
+
+## 2026-12-09 图表显示与操作
+
+- 图表控件从折叠的「筛选与排序」移到图表上方常驻：类别筛选、排序、重置、系列图例和全屏均可直接操作。
+- ECharts 图表使用品牌色序列、深浅主题 tooltip、坐标轴/网格、圆角柱、线宽、数据点、饼图百分比和热力图色阶；图表高度桌面自适应到约 408 px、手机 280 px，全屏时占满视口。
+- 图例复选框与 ECharts 图例双向同步；筛选无结果或关闭全部系列时显示明确空态，不再只剩空白画布。
+- `metric` 指标改为独立指标卡；数据表仍在「查看图表数据」中按需展开。
+- 微信原生图表改为卡片式横条：系列色点、可折叠系列、数值/轨道/数值标签三列，移动端更易读；标签和空值统一格式化。
+- 文章内的图表仍只在可见时初始化，保留长文懒加载和低性能模式。
+
+| 验收项目 | 实测结果 |
+| --- | --- |
+| 图表交互 | `knowledge_renderer_check.py` 的「图表筛选与可访问图例联动」「图表及筛选 CSV 下载都要求授权」通过。浏览器测试：控件可见；搜索无匹配显示「没有匹配的类别」；重置恢复；关闭全部系列显示「所有系列已隐藏」；重置后图表恢复。 |
+| 图表视觉 | 桌面图表 746×554 px，手机 336×475 px；柱形、坐标轴、图例、工具条和折叠数据表均无横向溢出。 |
+| 微信图表 | 模板已改为色点/系列折叠/横条结构；`knowledge_test.cjs` 与官方开发者工具六篇阅读通过。 |
+| 回归 | 六篇文章全流程、分享、渲染器和 60 组适配基线继续通过；没有新增图表协议字段。 |
+
+证据见[桌面图表](qa/chart-panel.png)、[手机图表](qa/chart-mobile.png)、[图表回执](qa/chart-browser.json)。新增命令 `python -X utf8 web/deploy/tests/knowledge_chart_browser.py`。
 
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。

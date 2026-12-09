@@ -14,9 +14,9 @@
 
 | 客户端 | 本轮原生变化 | 验证 |
 | --- | --- | --- |
-| Web | 手动浅/深外观同步浏览器 `theme-color`，状态栏颜色不再只跟系统；代码块使用等宽字体、行号和 JavaScript/HTML/SVG 简易预览，文章打开先显示阅读骨架并并行读取权限与正文；保留安全区、系统分享和单手阅读操作。 | `session.js`、`reader.js`、`core/reading.js` 语法检查；`knowledge_code_browser.py` 验证 JS 沙箱输出与 HTML 净化；此前 60 组适配回归继续有效。 |
+| Web | 手动浅/深外观同步浏览器 `theme-color`，状态栏颜色不再只跟系统；代码块使用等宽字体、行号和 JavaScript/HTML/SVG 简易预览，文章打开先显示阅读骨架并并行读取权限与正文；图表提供常驻筛选/排序/图例/全屏、主题 tooltip、空态和指标卡；保留安全区、系统分享和单手阅读操作。 | `session.js`、`reader.js`、`core/reading.js` 语法检查；`knowledge_code_browser.py` 验证 JS 沙箱输出与 HTML 净化；`knowledge_chart_browser.py` 验证筛选/图例/空态；此前 60 组适配回归继续有效。 |
 | Android | 知识广场改为 Material 3 卡片、骨架、下拉刷新、搜索清除、空态/错误态和滚动自动加载；封面按卡片尺寸解码，只在可见且前台时读取。阅读 WebView 使用主题背景、禁用多窗口弹出和过滚动条，减少暗色首帧。 | `:app:testDebugUnitTest --offline`：192 个 suite、2152 项、0 失败、2 跳过；`:app:compileDebugKotlin` 成功；beta3（versionCode 202）源码和版本号已就绪，但本地工作区发布门禁拒绝打包，需走受保护版本管理候选构建。 |
-| 微信 | 广场/阅读加载骨架、安全区底距和卡片化文章列表；打开文章返回后恢复广场滚动位置；补充收藏菜单 `onAddToFavorites`、书签轻触反馈和文章分享卡；知识分包预下载、工具入口显式预加载、页面栈满回退、401 重新认证、GET 超时重试和返回保留列表已接入；滑块改用 `bindchanging` 实时计算预览。 | `knowledge_test.cjs` 通过；官方开发者工具六篇发布文章、收藏、媒体授权/离线和撤回链路通过；`unit.js` 620 通过，1 个既有通知页断言失败，未改通知实现。 |
+| 微信 | 广场/阅读加载骨架、安全区底距和卡片化文章列表；打开文章返回后恢复广场滚动位置；补充收藏菜单 `onAddToFavorites`、书签轻触反馈和文章分享卡；知识分包预下载、工具入口显式预加载、页面栈满回退、401 重新认证、GET 超时重试和返回保留列表已接入；滑块改用 `bindchanging` 实时计算预览；图表改为系列色点、可折叠系列和数值横条。 | `knowledge_test.cjs` 通过；官方开发者工具六篇发布文章、收藏、媒体授权/离线和撤回链路通过；`unit.js` 620 通过，1 个既有通知页断言失败，未改通知实现。 |
 | HarmonyOS | 知识页顶栏加入系统「分享」，通过 Share Kit 分享当前正文链接；原生主题、系统字体缩放和品牌强调色通过消息桥传给阅读器；系统栏图标随深色切换。 | SDK 26 `default@CompileArkTS` 成功；`scripts/test.ps1` 527 通过、0 失败；HAP 未签名产物 3,668,750 B；设备手势/分享面板仍待真机。 |
 | Windows | 知识页改为原生启动台：系统浏览器按钮、复制链接、二维码手机接力，以及宽屏两栏/窄屏单栏自适应。 | WinUI x64 Debug 编译成功；`ClassTools.Tests` 252 通过；`knowledge_ui_check.ps1` 在真实窗口的 UI Automation 树中找到两个入口并生成截图。 |
 
