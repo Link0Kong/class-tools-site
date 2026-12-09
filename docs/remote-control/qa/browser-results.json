@@ -1,0 +1,88 @@
+{
+  "browser": "Edg/158.0.4370.61",
+  "environment": "loopback / official test identity / local demo adapter",
+  "viewports": [
+    {
+      "width": 360,
+      "height": 800,
+      "layout": "compact",
+      "body": 360,
+      "container": 332,
+      "desk": false,
+      "side": true,
+      "surface": false
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "layout": "compact",
+      "body": 390,
+      "container": 362,
+      "desk": false,
+      "side": true,
+      "surface": false
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "layout": "compact",
+      "body": 768,
+      "container": 740,
+      "desk": false,
+      "side": true,
+      "surface": false
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "layout": "wide",
+      "body": 1351,
+      "container": 1274,
+      "desk": true,
+      "side": true,
+      "surface": false
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "layout": "wide",
+      "body": 1905,
+      "container": 1492,
+      "desk": true,
+      "side": true,
+      "surface": false
+    },
+    {
+      "width": 2560,
+      "height": 1080,
+      "layout": "wide",
+      "body": 2545,
+      "container": 1492,
+      "desk": true,
+      "side": true,
+      "surface": false
+    },
+    {
+      "width": 844,
+      "height": 390,
+      "layout": "land",
+      "body": 844,
+      "container": 844,
+      "desk": true,
+      "side": false,
+      "surface": true
+    }
+  ],
+  "passed": [
+    "手机状态查看与文件夹下载：实际字节相等，桌面会话 0，全屏 0",
+    "页内操控与上传并行，网页搜索输入隔离，离焦发送 release",
+    "页内、沉浸、旋转与分屏共用一个会话，上传暂停后复用同一任务完成",
+    "上传到指定设备目录，回下载逐字节一致",
+    "桌面系统全屏进出复用会话",
+    "桌面视口宽度不变时按实际容器切换双栏和标签，深色主题联动",
+    "触摸长按右键、拖动、双指滚动、触控板、黑边、缩放和双屏 125% / 150% 坐标",
+    "浏览器 IME 合成提交恰好一次，模拟键盘缩短视口时输入框可见",
+    "离线读数标记、断线释放、重连回到仅查看、只读设备、待授权设备",
+    "生产适配器模拟：过滤其他账号、撤回授权终止桌面、只写收件目录与设备移除"
+  ]
+}

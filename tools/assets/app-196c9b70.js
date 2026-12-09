@@ -2698,7 +2698,7 @@ var DEVEDIT=false;
 function cbById(t,id,extra){return fetch(CB+t+"?select=*&id=eq."+encodeURIComponent(id),{headers:cbH(false,extra),cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http"+r.status);return r.json();}).then(function(a){return a[0]||null;});}
 function identityGet(){try{var x=nativeTool?nativeIdentity:JSON.parse(localStorage.getItem("zq_class_identity")||"null");return (x&&x.token&&x.sid)?x:null;}catch(e){return null;}}
 function identityStore(x){if(nativeTool){nativeIdentity=x;return;}try{localStorage.setItem("zq_class_identity",JSON.stringify(x));}catch(e){}}
-function identityClear(){if(nativeTool){nativeIdentity=null;return;}try{
+function identityClear(){if(window.CTRemote)window.CTRemote.reset();if(nativeTool){nativeIdentity=null;return;}try{
   var previous=identityGet();
   if(previous)Object.keys(localStorage).forEach(function(key){
     if(["recovery","recent","session"].some(function(kind){return key.indexOf("ct.knowledge."+kind+"."+previous.sid+".")===0;}))localStorage.removeItem(key);
@@ -3560,6 +3560,7 @@ var TOOLS=[
  {k:"water",n:"水量",d:"抄表与水费计算"},
  {k:"vote",n:"投票",d:"发起投票与查看结果"},
  {k:"file",n:"文件传输",d:"个人文件互传、PPT 转换与班级课件"},
+ {k:"remote",n:"远程控制",d:"查看我的电脑、操作桌面与直接传输文件"},
  {k:"stage",n:"大屏",d:"团日主持与演示放映",admin:true},
  {k:"settings",n:"设置",d:"外观、备份与协议"},
  {k:"workbench",n:"工作台",d:"今日课程、个人任务和最新通知"},
@@ -3631,6 +3632,33 @@ window.addEventListener("message",function(e){
 });
 
 var CURTAB="draw";
+/* 远控资源只在登录后打开工具时加载。旋转和分屏可能重复进入同一页。 */
+var remoteAssets=new Map();
+function remoteAsset(name){
+  if(remoteAssets.has(name))return remoteAssets.get(name);
+  var ready=new Promise(function(resolve,reject){
+    var css=name.endsWith(".css"),el=document.createElement(css?"link":"script");
+    if(css){el.rel="stylesheet";el.href="assets/"+name;}else el.src="assets/"+name;
+    el.onload=resolve;
+    el.onerror=function(){remoteAssets.delete(name);el.remove();reject(new Error("远控资源加载失败"));};
+    document.head.appendChild(el);
+  });
+  remoteAssets.set(name,ready);return ready;
+}
+function remoteIdentity(){
+  var saved=identityGet();
+  return AUTH.ready&&saved&&saved.sid===AUTH.sid&&saved.token===AUTH.token?saved:null;
+}
+function remoteEnter(){
+  var msg=$("#remoteLoad");
+  Promise.all(["remote-workbench-v1.css","remote-desktop-v1.js","remote-demo-v1.js","remote-workbench-v1.js"].map(remoteAsset)).then(function(){
+    if(CURTAB!=="remote"||!remoteIdentity())return;
+    window.CTRemote.enter({identity:remoteIdentity,headers:authHdr,openCloud:function(){gotoTab("file");}});
+    if(msg)msg.hidden=true;
+  }).catch(function(){
+    if(msg){msg.hidden=false;msg.textContent="工作台未能载入，点击重试";msg.onclick=remoteEnter;}
+  });
+}
 var LANDING=true; /* 首次进入（身份通过后）落到工具栏第一格 */
 /* 横屏比例工具栏可放 5 个（4 工具 + 全部）；竖屏 4 个（3 工具 + 全部） */
 function homeSlotCount(){ var w=window.innerWidth,h=window.innerHeight; return (w>=560&&w>h*1.05)?4:3; }
@@ -3651,6 +3679,7 @@ function gotoTab(k,noScroll){
   if(k!=="all"&&k!=="fb"&&k!=="ug"&&k!=="power"){var _t=toolOf(k);if(!_t||!toolShown(_t))return;}
   /* 诊断页：所有已登录班级成员可见；门禁通过前不发任何请求（下方 DIAG.enter 内还有一层守卫） */
   if(k==="diag"&&!AUTH.token)return;
+  if(k==="remote"&&!remoteIdentity())return;
   /* 体测：敏感个人信息，首次进入前单独同意（2026-11-23 合规修复） */
   if(k==="ft"&&typeof CONSENT!=="undefined"&&CONSENT&&!CONSENT.has("fit")){
     CONSENT.requireFit(function(){gotoTab("ft");});
@@ -3676,6 +3705,7 @@ function gotoTab(k,noScroll){
   /* 切页前收起水量页的月份选择弹层（fixed 定位，否则会留在新页面上） */
   try{if(typeof WATER!=="undefined"&&WATER&&WATER._monthOpen)WATER.closeMonth(false);}catch(e){}
   if(CURTAB==="hw"&&k!=="hw"&&typeof TK!=="undefined"&&TK)TK.leaveAi();
+  if(CURTAB==="remote"&&k!=="remote"&&window.CTRemote)window.CTRemote.leave();
   CURTAB=k;
   $$("#tabsBar button").forEach(function(x){x.classList.toggle("on",x.dataset.tab===parentToolKey(k));});
   $$("section").forEach(function(s){s.classList.remove("on");});
@@ -3687,6 +3717,7 @@ function gotoTab(k,noScroll){
   if(k==="hw"){renderHW();HW.pull();marksPull(false);try{if(typeof TK!=="undefined"&&TK&&TK.enter)TK.enter();}catch(e){}}
   if(k==="nt"){renderNT();renderNoticeFrame();NT.pull();marksPull(false);}
   if(k==="knowledge"){try{KNOWLEDGE.ensure();}catch(e){}}
+  if(k==="remote")remoteEnter();
   if(k==="ntadmin"){try{if(typeof NTADMIN!=="undefined"&&NTADMIN&&NTADMIN.enter)NTADMIN.enter();}catch(e){}}
   if(k==="roll"){renderRoll();marksPull(false);}
   if(k==="committee") renderCommittee();
@@ -3771,7 +3802,7 @@ function renderTabs(noScroll){
 }
 
 /* 全部栏卡片色调：课表雾蓝 · 作业/反馈睡莲青 · 抽签/体测暖沙 · 班委/点名/统计紫 · 通知灰粉 · 使用说明中性 */
-var ALL_TONE={file:"mint",workbench:"mint",draw:"sand",group:"blue",tt:"blue",committee:"violet",hw:"mint",nt:"rose",ntadmin:"teal",ft:"sand",roll:"violet",stats:"violet",water:"blue",vote:"teal",stage:"violet",settings:"plain",map:"teal",jw:"blue",chsi:"blue"};
+var ALL_TONE={file:"mint",remote:"teal",workbench:"mint",draw:"sand",group:"blue",tt:"blue",committee:"violet",hw:"mint",nt:"rose",ntadmin:"teal",ft:"sand",roll:"violet",stats:"violet",water:"blue",vote:"teal",stage:"violet",settings:"plain",map:"teal",jw:"blue",chsi:"blue"};
 /* ============================================================
    全部页卡片拖动 v2（2026-11-06；2026-11-11 定位基准 = 卡片本体）
    - 起点：卡片右上 handle（三条横线）；移动 >6px 才进入拖动
@@ -10703,7 +10734,7 @@ var DIAG=(function(){
   }
   document.addEventListener("touchstart",function(e){
     if(e.touches.length!==1){resetTouch();return;}
-    if(closest(e.target,".pw-pickwrap")){live=false;return;}
+    if(closest(e.target,".pw-pickwrap,#s-remote")){live=false;return;}
     var t=e.target, start=resolveStart(t);
     if(!start){live=false;return;}
     wasField=!!closest(t,"input,textarea");
@@ -11086,6 +11117,7 @@ function bootRefresh(){
   else setTimeout(function(){visitLog();},1500);
 }
 function enterClass(r){
+  if(window.CTRemote&&(AUTH.sid!==r.sid||AUTH.token!==r.token))window.CTRemote.reset();
   var renewing=activeSyncOwner&&!sameSyncIdentity(activeSyncOwner,r);
   beginSyncIdentity(r);
   if(r.sid!==AUTH.sid){CM_LEAGUE=null;CM_LEAGUE_ERR="";CM_LEAGUE_P=null;CM_EDIT=false;rosterChoiceVersion++;resetRosterSearch("cmSearch");}
