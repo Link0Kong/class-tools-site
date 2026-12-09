@@ -88,8 +88,6 @@ HANDOFF.md
 CLOUDBASE.md
 SYNC.md
 REPOS.md
-sync_repos.py
-sync-repos.cmd
 # 通知演示页（含真实姓名，绝不入库）
 tools/notice-board-live-demo.html
 # 电费预览副本（测试生成的临时产物，含真实数据）

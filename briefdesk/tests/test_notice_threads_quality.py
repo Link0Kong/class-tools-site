@@ -23,9 +23,9 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-BASE = Path(r"G:\ClassTools\web\briefdesk")
+BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
-sys.path.append(r"C:\briefdesk\scripts")
+sys.path.append(str(BASE.parents[1] / "briefdesk" / "scripts"))
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -194,7 +194,8 @@ class ThreadsTest(_TempFileCase):
         self.assertGreaterEqual(i_q, 0)
         self.assertGreater(i_t, i_q, "apply_threads 必须在 apply_quality 之后")
         self.assertLess(i_t, i_m, "apply_threads 必须在人工补丁之前")
-        self.assertIn('NOTICE_THREADS = Path(r"C:\\briefdesk\\data\\notice-threads.json")', src)
+        self.assertEqual(bnb.NOTICE_THREADS.name, "notice-threads.json")
+        self.assertEqual(bnb.NOTICE_THREADS.parent, bnb.BOARD_DATA.parent)
 
 
 # ================================================================ 2. apply_quality 时间保护

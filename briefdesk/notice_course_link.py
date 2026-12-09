@@ -113,16 +113,16 @@ def load_timetable(path=None):
         raw = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or not isinstance(raw.get("c"), list):
         return None
-    courses = [c for c in (raw.get("c") or []) if isinstance(c, dict) and str(c.get("name") or "").strip()]
+    courses = [c for c in raw["c"] if isinstance(c, dict) and str(c.get("name") or "").strip()]
     term_start = _parse_iso(str(raw.get("t") or ""))
     if not courses or term_start is None:
         return None
     return {
         "termStart": term_start.date(),
         "courses": courses,
-        "source": str(raw.get("meta", {}).get("term") or ""),
+        "source": str(raw["meta"].get("term") or "") if isinstance(raw.get("meta"), dict) else "",
     }
 
 

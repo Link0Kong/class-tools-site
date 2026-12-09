@@ -96,6 +96,22 @@ class ScopeTest(unittest.TestCase):
                        cwd=self.repo, stdout=subprocess.PIPE, check=True)
         self.assertEqual(len(set(self.state()[1:])), 1)
 
+    def test_workspace_wrapper_syncs_only_the_staged_file_on_main(self):
+        web = self.repo.parent / "web"
+        web.mkdir()
+        helper = web / "sync_repos.py"
+        shutil.copyfile(SOURCE / helper.name, helper)
+        self.repo = self.repo.rename(self.repo.parent / "service-console")
+        self.git("branch", "-m", "main")
+        self.put("other.txt", "unrelated")
+        self.git("add", "--", "with space.txt")
+        args = [sys.executable, "-B", str(helper), "--workspace-repo", "service-console"]
+        subprocess.run([*args, "--staged-only", "test: staged console change"], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run([*args, "--check"], cwd=self.repo, check=True, capture_output=True)
+        self.assertEqual(self.git("status", "--short"), b"?? other.txt")
+        for remote in self.remotes:
+            self.assertEqual(self.git("--git-dir=" + str(remote), "rev-parse", "main"), self.git("rev-parse", "HEAD"))
+
 
 if __name__ == "__main__":
     unittest.main()
