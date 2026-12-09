@@ -81,7 +81,7 @@
 
 - `notice_admin.py`：拉 `notice_groups` → 归一化 → 原子写 `data/notice-group-config.json`；处理 `notice_request`；发布 `notice_status`。
   - 看门狗每轮（5 分钟）隐藏启动一次；`sync_notices_cloud.py` 每次同步前也会轻量应用一次配置。
-  - 云端无 `notice_groups` 行时用本机现状播种（见 §4），只写一次，绝不覆盖管理员配置。
+  - 云端缺少 `notice_groups` 行且本机种子包含群时，采集端尝试插入。主键冲突后回读管理员配置，成功插入也须回读，再更新本地副本。读取失败或响应缺少有效群列表时保留本地副本。管理员显式保存的空群列表有效。同步实现见 [notice_group_config.py](../../briefdesk/notice_group_config.py)。
   - 单实例锁 `data/notice-admin.lock`（>180s 视为陈旧）。
 - `notice_groups.py`：所有管线脚本共享的只读视图；配置缺失/异常时返回 `None`，调用方回落到原有关键词规则。
 - 可见人群写入：`sync_notices_cloud.audience_of()` 先查配置，再回落到原有规则。
