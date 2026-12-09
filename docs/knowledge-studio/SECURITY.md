@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | 文档、布局、结构化组件 | 最多 1 MiB、512 个总块、组内 256 项、8 层布局。检查重复标识、保留属性、引用完整性和共享 JSON Schema。413/422 可回传字段、部分语法错误的原始组件行 | 客户端使用同一注册表，未知类型或超出组件版本时读 fallback |
 | SVG | defusedxml 解析并禁用外部实体、DTD；验证元素/属性白名单、本地片段和绘制预算。拒绝脚本、事件、foreignObject、外部地址、CSS 声明、任意动画元素。重新序列化安全树。嵌套实验、测验、轨迹、绘图背景及上传使用同一路径 | 默认安全图片；交互图形的受控属性由共享声明式引擎更新。外部引用与作者脚本没有执行入口。图片响应带独立 sandbox CSP 和 nosniff |
+| 代码执行预览 | 只有读者点击后才创建一次性 `sandbox="allow-scripts"` iframe；iframe 自身 CSP 为 `default-src 'none'`，不加载网络、不能访问父页同源数据；JavaScript 在 iframe 内运行，父页不调用 `eval`。HTML/SVG 预览先经 DOMPurify 白名单净化 | 运行结果只以文本回传并截断显示；2.5 秒超时移除 iframe。作者代码不写库、不传给其他读者、不获得班级 token |
 | PNG/JPEG/WebP | 校验 Base64、真实格式和 400 万像素上限，解码后重新编码 PNG，清除元数据。每图不超过 4 MiB，每篇最多 100 图和 32 MiB | 数据库保存不可执行图片字节；上传者的文件名作为显示名称 |
 | Markdown、HTML | 主站渲染器把原始 Markdown 当作文本输入，HTML 导入先转换为文本。服务端校验文档与组件参数。Markdown 代码示例保留原文 | 共享阅读器关闭 Markdown 内嵌 HTML，并在允许的标签集内净化生成 DOM。来源链接仅接受明确的 HTTP(S)。Markdown 图片通过资产读取器取授权字节 |
 | Mermaid 与公式 | Mermaid 源码限长，拒绝前置配置、初始化指令、交互链接与外部样式指令。公式和源码仅作为字符串存储 | 兼容、安全选项由阅读器控制在 opaque 隔离 frame 内执行；渲染后只把 Mermaid 生成的主题样式剔除 `@import`、外部 `url()`、`expression` 和 `javascript:` 再内联到自包含 SVG，父页仍按 SVG 元素/属性白名单复验。数学表达式走受限语法，代码追踪读取预录的步骤 |

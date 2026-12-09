@@ -42,6 +42,7 @@
 python -X utf8 web/deploy/tests/test_knowledge.py -v
 python -X utf8 web/deploy/tests/test_knowledge_schedule.py -v
 python -X utf8 web/deploy/tests/knowledge_asset_exports.py
+python -X utf8 web/deploy/tests/knowledge_code_browser.py
 python -X utf8 web/deploy/tests/knowledge_attachment_browser.py
 python -X utf8 web/deploy/tests/knowledge_share_browser.py
 python -X utf8 web/deploy/tests/knowledge_browser.py
@@ -138,6 +139,21 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 
 证据见[微信广场](evidence/wechat-plaza.png)和[Windows 原生启动台](qa/windows-knowledge.png)。Android 未生成可用设备截图；HarmonyOS 无设备。Android 的本地 beta 发布因仓内 `requireManagedBuild` 门禁被拒绝，未绕过该门禁，待受保护版本管理节点构建和确认。
 
+## 2026-12-09 代码字体、执行预览与文章加载
+
+- 代码字体统一为 `--font-code`（Cascadia Code / JetBrains Mono / Fira Code / 系统等宽回退），代码行、行号和执行输出使用等宽数字与固定 1.62 行高；关闭连字，避免 `=>`、`!=` 等被合成后影响代码辨识。
+- 代码组件新增工具栏：`复制代码`；JavaScript 显示`运行预览`，HTML/SVG 显示`渲染预览`，其它语言保持静态示例。JavaScript 在 `sandbox="allow-scripts"` 的一次性 iframe 中执行，iframe 自身 CSP 为 `default-src 'none'`，只回传 console 结果；父页不执行作者代码。HTML/SVG 预览走 DOMPurify 净化，脚本被移除。
+- 拖动条：Web 已是 `input` 事件 + `requestAnimationFrame` 实时更新；微信原生滑块改为 `bindchanging` 实时计算，松开后的 `bindchange` 再落一次最终值。
+- 文章加载：阅读路由先显示封面/标题/正文骨架；`/me` 与文章读取并行，缩短首次打开等待；微信分包预下载和返回保留列表已在前一节修复。
+- 组件视觉：代码块工具条、预览面板、输出面板、行号弱化、表格/坐标/控件卡片继续沿用上一轮阅读卡片样式。
+
+| 验收项目 | 实测结果 |
+| --- | --- |
+| 代码预览 | 注入 JavaScript/HTML/Python 三个代码块：JavaScript `const a=1; console.log(a+2)` 输出 `3`；HTML 代码显示“安全预览”且无 `script` 节点；Python 不显示运行按钮。父页无脚本执行，预览 iframe 无网络能力。 |
+| 代码字体 | 代码行、输出使用统一等宽栈，行号右对齐、弱化；HTML 源码与渲染结果分离。 |
+| 拖动条 | Web 输入事件实时计算；微信模板已改为 `bindchanging`，静态检查通过，未做真机拖动帧率验收。 |
+| 加载 | 阅读骨架和并行请求接入；六篇文章全流程、分享和渲染器回归继续通过。 |
+
+证据见[代码预览](qa/code-preview.png)、[代码预览回执](qa/code-preview.json)。新增命令 `python -X utf8 web/deploy/tests/knowledge_code_browser.py`。
+
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。
-
-

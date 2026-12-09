@@ -1,0 +1,6 @@
+{
+  "javascript": "3",
+  "htmlSanitized": true,
+  "pythonPreviewButton": false,
+  "runner": "sandbox allow-scripts; CSP default-src none"
+}

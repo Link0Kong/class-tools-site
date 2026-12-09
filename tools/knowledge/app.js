@@ -1,5 +1,5 @@
 import { main, node, btn, select, route, toast, dateLabel, icon } from "./ui.js";
-import { api, identity, waitSession, nativeMode, recoverAll, activeToken } from "./session.js";
+import { api, identity, waitSession, nativeMode, recoverAll, activeToken, loadArticle } from "./session.js";
 import { articleAssets, coverId } from "./assets.js";
 
 const statusLabels = {
@@ -64,6 +64,25 @@ function skeletonStory(index) {
       node("span", { class: "skeleton-line w-60" }),
       node("span", { class: "skeleton-line w-45 small" }),
     ),
+  );
+}
+function readerSkeleton() {
+  return node(
+    "div",
+    { class: "reader-skeleton", role: "status", "aria-label": "正在载入文章" },
+    node("div", { class: "reader-skeleton-cover" }),
+    node("div", { class: "reader-skeleton-head" },
+      node("span", { class: "skeleton-line w-30" }),
+      node("span", { class: "skeleton-line w-75 tall" }),
+      node("span", { class: "skeleton-line w-48" }),
+    ),
+    node("div", { class: "reader-skeleton-lines" },
+      node("span", { class: "skeleton-line w-95" }),
+      node("span", { class: "skeleton-line w-100" }),
+      node("span", { class: "skeleton-line w-88" }),
+      node("span", { class: "skeleton-line w-64" }),
+    ),
+    node("p", { class: "reader-skeleton-label" }, "正在载入文章与互动内容…"),
   );
 }
 function card(item, view, covers) {
@@ -427,9 +446,15 @@ async function openPage(to, replace = false) {
     alive = () => generation === serial;
   document.body.dataset.page = name;
   if (name !== "read") window.scrollTo(0, 0);
-  main.replaceChildren(node("p", { class: "loading-state", role: "status" }, "正在读取…"));
+  main.replaceChildren(name === "read" ? readerSkeleton() : node("p", { class: "loading-state", role: "status" }, "正在读取…"));
   try {
     await waitSession();
+    let articlePromise = null;
+    if (name === "read" && aid && (identity()?.token || share)) {
+      // Article access and /me can run together; the reader only needs the resolved entry.
+      articlePromise = loadArticle(aid, share);
+      articlePromise.catch(() => {});
+    }
     let me = null,
       offline = false;
     if (identity()?.token) {
@@ -482,7 +507,7 @@ async function openPage(to, replace = false) {
       read: "阅读",
     };
     document.title = (pageTitles[name] || "知识广场") + " · 知识工坊";
-    const ctx = { me, alive, navigate, aid, share, login, name, offline, slot: u.searchParams.get("slot") };
+    const ctx = { me, alive, navigate, aid, share, login, name, offline, article: articlePromise, slot: u.searchParams.get("slot") };
     let close;
     if (name === "read" && aid) {
       if (!me && !share) throw Object.assign(Error("登录后会继续打开这篇文章。"), { status: 401 });

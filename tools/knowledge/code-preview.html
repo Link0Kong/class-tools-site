@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'"
+    />
+    <title>代码预览沙箱</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+        color: #1c2629;
+        font: 13px/1.5 "Cascadia Code", ui-monospace, Consolas, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      (() => {
+        const format = (value) => {
+          if (typeof value === "string") return value;
+          if (value instanceof Error) return value.name + ": " + value.message;
+          try {
+            return JSON.stringify(value);
+          } catch {
+            return String(value);
+          }
+        };
+        const send = (payload) => parent.postMessage({ source: "ct-code-preview", ...payload }, "*");
+        window.addEventListener("message", (event) => {
+          const data = event.data;
+          if (!data || data.source !== "ct-code-host" || data.type !== "run") return;
+          const logs = [];
+          const original = { log: console.log, warn: console.warn, error: console.error };
+          console.log = (...args) => logs.push(args.map(format).join(" "));
+          console.warn = (...args) => logs.push("警告: " + args.map(format).join(" "));
+          console.error = (...args) => logs.push("错误: " + args.map(format).join(" "));
+          try {
+            (0, eval)(String(data.code || ""));
+            send({ id: data.id, type: "result", ok: true, logs });
+          } catch (error) {
+            send({ id: data.id, type: "result", ok: false, error: format(error), logs });
+          } finally {
+            console.log = original.log;
+            console.warn = original.warn;
+            console.error = original.error;
+          }
+        });
+        window.addEventListener("error", (event) => {
+          send({ type: "runtime-error", error: format(event.error || event.message) });
+        });
+        window.addEventListener("unhandledrejection", (event) => {
+          send({ type: "runtime-error", error: format(event.reason) });
+        });
+      })();
+    </script>
+  </body>
+</html>

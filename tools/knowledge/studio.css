@@ -42,8 +42,9 @@
   --paper-pad: clamp(20px, 4vw, 56px);
   --font-sans: "Segoe UI", system-ui, -apple-system, "PingFang SC",
     "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --font-mono: "Cascadia Code", ui-monospace, Consolas, "SFMono-Regular",
-    monospace;
+  --font-code: "Cascadia Code", "JetBrains Mono", "Fira Code", ui-monospace,
+    "SFMono-Regular", Consolas, monospace;
+  --font-mono: var(--font-code);
   --reader-scale: 1;
   --native-scale: 1;
   font:
@@ -431,6 +432,54 @@ main {
   padding: 12vh 0;
   color: var(--muted);
   text-align: center;
+}
+
+.reader-skeleton {
+  display: grid;
+  gap: 1.1rem;
+  width: min(100%, 980px);
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 42px) clamp(14px, 4vw, 56px) 10vh;
+}
+
+.reader-skeleton-cover {
+  aspect-ratio: 2.35;
+  border-radius: 22px;
+  background: linear-gradient(
+    100deg,
+    var(--surface-2) 18%,
+    color-mix(in srgb, var(--surface) 72%, var(--surface-2)) 38%,
+    var(--surface-2) 58%
+  );
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.5s linear infinite;
+}
+
+.reader-skeleton-head,
+.reader-skeleton-lines {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.35rem 0;
+}
+
+.reader-skeleton-head {
+  padding-top: 0.4rem;
+}
+
+.reader-skeleton-label {
+  margin: 0.35rem 0 0;
+  color: var(--muted-2);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
 }
 
 .loading-state::before {
@@ -1164,8 +1213,28 @@ details.panel {
   width: 45%;
 }
 
+.skeleton-line.w-48 {
+  width: 48%;
+}
+
 .skeleton-line.w-60 {
   width: 60%;
+}
+
+.skeleton-line.w-64 {
+  width: 64%;
+}
+
+.skeleton-line.w-75 {
+  width: 75%;
+}
+
+.skeleton-line.w-88 {
+  width: 88%;
+}
+
+.skeleton-line.w-100 {
+  width: 100%;
 }
 
 .skeleton-line.w-80 {

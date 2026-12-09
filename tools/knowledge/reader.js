@@ -35,7 +35,7 @@ export async function reader(ctx) {
   const { aid, me, share, alive, navigate } = ctx;
   const args = share ? "?share=" + encodeURIComponent(share) : "";
   const endpoint = (suffix) => articlePath(aid, suffix) + args;
-  let response = await loadArticle(aid, share);
+  let response = await (ctx.article || loadArticle(aid, share));
   if (!alive()) return;
   const doc = response.document,
     assets = articleAssets(aid, share);

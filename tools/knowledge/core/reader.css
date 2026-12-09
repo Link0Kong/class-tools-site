@@ -334,21 +334,80 @@
 .ks-code {
   padding: 0.8em;
   background: color-mix(in srgb, currentColor 6%, transparent);
-  line-height: 1.5;
+  font-family: var(--font-code, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", ui-monospace, Consolas, monospace);
+  font-size: 0.9em;
+  line-height: 1.62;
+  font-variant-ligatures: none;
+  tab-size: 2;
 }
 .ks-code-line {
   display: block;
-  min-height: 1.5em;
+  min-height: 1.62em;
   white-space: pre;
 }
 .ks-code-line::before {
   content: attr(data-line);
   display: inline-block;
-  min-width: 2em;
-  margin-right: 1em;
+  min-width: 2.4em;
+  margin-right: 1.1em;
   text-align: right;
-  opacity: 0.6;
+  opacity: 0.42;
+  font-variant-numeric: tabular-nums;
   user-select: none;
+}
+.ks-code-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45em;
+  margin: 0.55em 0;
+}
+.paper[data-export] .ks-code-tools {
+  display: none;
+}
+.ks-code-tools button {
+  min-height: 34px;
+}
+.ks-code-preview {
+  margin: 0.55em 0 0.9em;
+  padding: 0.8em;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 0.65em;
+  background: color-mix(in srgb, var(--surface-2) 58%, transparent);
+  overflow: auto;
+}
+.ks-code-preview[hidden] {
+  display: none;
+}
+.ks-code-rendered {
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ks-code-rendered svg {
+  max-width: 100%;
+  height: auto;
+}
+.ks-code-runner {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ks-code-output {
+  min-height: 1.5em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-code, "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace);
+  font-size: 0.88em;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .ks-current-line,
 .ks-active,

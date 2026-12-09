@@ -355,6 +355,7 @@ async function mountSnapshot(doc, resources, withCover = false) {
     node("p", {}, doc.summary || ""),
   );
   host.dataset.attachMenu = "true";
+  host.dataset.export = "true";
   // Attach at a fixed readable width so layout and font metrics match the browser.
   const frame = node("div", { "aria-hidden": true });
   Object.assign(frame.style, {
