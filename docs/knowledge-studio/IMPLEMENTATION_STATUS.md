@@ -58,6 +58,7 @@
 | 网页端 | knowledge-native-web-20261209 | `68a5f33` |
 | Android | knowledge-native-android-20261209 | `2d24726` |
 | 微信小程序 | knowledge-native-mp-20261209 | `b3eb9ec` |
+| 微信打开可靠性修复 | knowledge-open-fix-mp-20261209 | `ce1fd03` |
 | HarmonyOS | knowledge-native-harmony-20261209 | `91f294b` |
 | Windows | knowledge-native-windows-20261209 | `5e0b057` |
 
