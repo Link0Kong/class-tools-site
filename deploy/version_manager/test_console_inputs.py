@@ -58,6 +58,20 @@ class ConsoleInputs(unittest.TestCase):
         self.assertEqual(pinned_input(self.mirror), self.target)
         self.assertFalse(source_packs(self.dev.parent,{"web":{"base":self.target,"registered":[self.target]}}))
 
+    def test_pinned_server_sources_do_not_require_synchronized_working_branches(self):
+        git(self.dev,"update-ref","refs/remotes/gitee/master",self.base)
+        for registered in ([], [self.base]):
+            plan = {"web":{"base":self.base,"registered":registered},
+                    "mp-class-tools":{"base":self.base,"registered":[]}}
+            with self.subTest(registered=registered):
+                self.assertEqual(source_packs(self.dev.parent,plan),{})
+
+    def test_empty_second_repository_does_not_block_a_registered_increment(self):
+        plan = {**self.plan, "mp-class-tools":{"base":self.base,"registered":[]}}
+        packs = source_packs(self.dev.parent,plan)
+        self.assertEqual(set(packs),{"web"})
+        self.assertEqual(packs["web"]["target"],self.target)
+
     def test_stale_unknown_tampered_or_diverged_sources_are_rejected(self):
         packs = source_packs(self.dev.parent,self.plan)
         with patch("delivery_inputs.source_plan",return_value=self.plan):

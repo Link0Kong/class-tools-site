@@ -58,7 +58,12 @@ def source_packs(root, plan):
     for name, item in plan.items():
         if name not in {n for group in PROJECT_REPOS.values() for n in group} or not SHA.fullmatch(item["base"]):
             raise ValueError("源码计划无效")
-        repo, base = (root/"briefdesk/release-source" if name=="briefdesk" else root/name), item["base"]
+        base = item["base"]
+        registered = set(item["registered"]) - {base}
+        if not registered:
+            # The node already holds the pinned input. No desktop Git objects will be sent.
+            continue
+        repo = root/"briefdesk/release-source" if name=="briefdesk" else root/name
         branch = git(repo,"symbolic-ref","--short","HEAD")
         refs = ([git(repo,"rev-parse","HEAD")] * 2 if name in ("class-tools-showcase","briefdesk") else
                 [git(repo,"rev-parse","--verify","refs/remotes/"+remote+"/"+branch+"^{commit}")
@@ -74,7 +79,6 @@ def source_packs(root, plan):
         if refs[0] != refs[1]:
             raise ValueError(name+" 双远端尚未同步")
         git(repo,"merge-base","--is-ancestor",base,refs[0])
-        registered = set(item["registered"])
         newer = git(repo,"rev-list","--topo-order",refs[0],"^"+base).splitlines()
         target = next((sha for sha in newer if sha in registered), None)
         if not target:
