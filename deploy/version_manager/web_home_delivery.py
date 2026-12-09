@@ -73,7 +73,7 @@ def enroll():
         write_json(config,current)
         return current
 
-def assets_script(files,old):
+def assets_script(files,old,include_index=True):
     # This script receives only fixed paths, validated content-hash names and hexadecimal digests.
     payload="""#!/bin/bash
 set -eu
@@ -99,7 +99,8 @@ fetch() {
             continue
         if not ASSET.fullmatch(path): raise ValueError("无效的网页资源名")
         payload+=f'if test -e {path}; then echo "{h}  {path}" | sha256sum -c --status; else fetch {path} {h}; fi\n'
-    payload+=r'''
+    if include_index:
+        payload+=r'''
 echo "=== knowledge static route (first knowledge release) ==="
 if grep -Fq 'handle /knowledge-api/*' /etc/caddy/Caddyfile; then
     echo "knowledge route already static"
@@ -123,6 +124,8 @@ else
     exit 9
 fi
 '''
+    if not include_index:
+        return payload
     if not re.fullmatch("[a-f0-9]{64}",old): raise ValueError("无效的首页基线")
     h=sha(files["index.html"])
     payload+=f'''if echo "{h}  index.html" | sha256sum -c --status; then exit 0; fi
@@ -260,9 +263,14 @@ class Homepage:
                 publish_oss(files,old,bucket)
             else:
                 verify(SITES[0],files)
-                with contextlib.redirect_stdout(sys.stderr):
-                    status,code,_=ecs.run_script(assets_script(files,old),timeout=240,wait=300,label="static-home")
-                if status!="Success" or code not in (0,"0",None): raise ValueError("ECS 更新回执异常，等待回读")
+                ordered={"index.html":files["index.html"],**{k:v for k,v in files.items() if k!="index.html"}}
+                items=list(ordered.items())
+                # Aliyun Cloud Assistant rejects oversized command content; keep each batch small.
+                for start in range(0,len(items),18):
+                    chunk=dict(items[start:start+18])
+                    with contextlib.redirect_stdout(sys.stderr):
+                        status,code,_=ecs.run_script(assets_script(chunk,old,include_index=start==0),timeout=240,wait=300,label="static-home")
+                    if status!="Success" or code not in (0,"0",None): raise ValueError("ECS 更新回执异常，等待回读")
         return self.verify_channel(root,snap,artifact,channel,{})
 
 if __name__=="__main__":
