@@ -58,7 +58,6 @@ def run():
                         "filterEmpty": "没有匹配的类别，清除筛选后重试。",
                         "legendEmpty": "所有系列已隐藏，勾选上方图例恢复显示。",
                         "resetRestores": True,
-                        "fullscreen": True,
                     },
                     ensure_ascii=False,
                     indent=2,
