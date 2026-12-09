@@ -338,7 +338,7 @@ async function plaza(ctx, studio = false) {
               "div",
               { class: "actions" },
               activeFilters() ? btn("清除筛选", () => reset.click(), "", "close") : null,
-              !activeFilters() && ctx.me?.canCreate ? btn("开始写第一篇", () => navigate(route("new")), "primary", "plus") : null,
+              !activeFilters() && studio && ctx.me?.canCreate ? btn("开始写第一篇", () => navigate(route("new")), "primary", "plus") : null,
             ),
           ),
         );
