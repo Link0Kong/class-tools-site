@@ -44,14 +44,6 @@ def run():
             page.wait_for_timeout(800)
             page.screenshot(path=str(evidence / "reader-share.png"))
 
-            page.locator("article.paper h1").click(button="right")
-            menu = page.get_by_role("menu")
-            expect(menu.get_by_role("menuitem", name="收藏", exact=True)).to_be_visible()
-            expect(menu.get_by_role("menuitem", name="导出", exact=True)).to_be_visible()
-            page.keyboard.press("Escape")
-            expect(menu).to_have_count(0)
-            result["contextMenu"] = True
-
             page.get_by_role("button", name="分享", exact=True).click()
             dialog = page.get_by_role("dialog", name="分享文章")
             dialog.wait_for()

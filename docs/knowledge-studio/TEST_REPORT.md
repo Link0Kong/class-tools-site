@@ -42,6 +42,7 @@
 python -X utf8 web/deploy/tests/test_knowledge.py -v
 python -X utf8 web/deploy/tests/test_knowledge_schedule.py -v
 python -X utf8 web/deploy/tests/knowledge_asset_exports.py
+python -X utf8 web/deploy/tests/knowledge_attachment_browser.py
 python -X utf8 web/deploy/tests/knowledge_share_browser.py
 python -X utf8 web/deploy/tests/knowledge_browser.py
 python -X utf8 web/deploy/tests/knowledge_paste_browser.py
@@ -79,7 +80,7 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 
 ## 2026-12-08 文章展示与一键分享复验
 
-本轮聚焦文章呈现、控件手感和分享路径，仍不改 KMD、知识 API 或数据库。阅读页增加封面框、分类/标签/互动信息条、更清晰的文章头部和正文阅读卡片；代码、表格、图形、折叠面板、实验与测验使用同一套纸面样式。阅读操作条只保留返回、目录、一键分享和一行操作提示，收藏、点赞、字号、导出、编辑草稿、继续阅读、回到顶部与复制链接通过文章右键、触屏长按或 `Shift+F10` 菜单提供。分享面板把链接、二维码、封面卡、系统分享收在一处，并提供多图、PDF、长图三种一键生成方式。
+本轮聚焦文章呈现、控件手感和分享路径，仍不改 KMD、知识 API 或数据库。阅读页增加封面框、分类/标签/互动信息条、更清晰的文章头部和正文阅读卡片；代码、表格、图形、折叠面板、实验与测验使用同一套纸面样式。阅读操作条在手机端改为两行：第一行保留返回、目录、字号、分享和导出，第二行显示进度、收藏、点赞和编辑草稿，所有按钮直接可见，不再需要横向滑动寻找。分享面板把链接、二维码、封面卡、系统分享收在一处，并提供多图、PDF、长图三种一键生成方式。
 
 | 验收项目 | 实测结果 |
 | --- | --- |
@@ -87,10 +88,24 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 | 多图导出 | 二次函数文章在 840 px 宽度下按块和标题边界自动切成 **2 张 PNG**（1612 px 与 432 px 高），每张仍是完整卡片，不在段落中间裁切；桌面逐张下载，触屏设备在支持时交给系统分享。 |
 | PDF 与长图 | 同一篇文章生成的 PDF 以 `%PDF-` 开头且包含图像流；长图仍生成单张 PNG。撤回后同一面板重试会显示服务端拒绝信息。 |
 | 文章展示 | 浅色/深色下封面、标题、信息条、摘要、目录、代码块、表格、图形和互动组件均按统一卡片呈现；分类与标签自动去重，重复的「数学」不再出现两次。桌面阅读页保持目录、正文、讨论三栏。结构图渲染补回 Mermaid 生成的自包含主题样式，节点、连线、文字和返回字段不再显示为黑块或被截断。 |
-| 阅读控件 | 阅读条仅保留返回、目录、一键分享和进度；右击文章标题或正文出现自定义菜单，包含复制选中文本、收藏、点赞、增大/减小字号、导出、继续阅读、编辑草稿、回到顶部与复制链接。触屏长按 520 ms 打开同一菜单，`Shift+F10` 提供键盘入口；菜单可方向键移动、Esc 关闭。正文内按钮、链接、表单和交互组件保留原生菜单与操作。 |
 | 适配 | 320、390、768、1024、1440、1920 六档宽度 × 广场、工作台、编辑器、阅读页、内容管理 × 浅深色共 60 组页面复核：根元素无横向溢出，阅读操作条按钮全部位于视口内；手机分享面板宽 352 px。 |
-| 回归 | `knowledge_browser.py` 六篇全流程通过；`knowledge_share_browser.py` 通过；`knowledge_paste_browser.py`、`knowledge_asset_exports.py`、`knowledge_accessibility_preview.py`、`knowledge_outline_browser.py`、`knowledge_admin_browser.py` 均通过。新增测试同时核对右键菜单、多图尺寸、PDF 文件头和手机分享面板；Mermaid 样式只保留本地引用，作者 `style`、`classDef`、`linkStyle` 指令继续被拒绝。 |
+| 回归 | `knowledge_browser.py` 六篇全流程通过；`knowledge_share_browser.py` 通过；`knowledge_paste_browser.py`、`knowledge_asset_exports.py`、`knowledge_accessibility_preview.py`、`knowledge_outline_browser.py`、`knowledge_admin_browser.py` 均通过。新增测试同时核对多图尺寸、PDF 文件头和手机分享面板；Mermaid 样式只保留本地引用，作者 `style`、`classDef`、`linkStyle` 指令继续被拒绝。 |
 
-证据见[文章阅读页](qa/reader-share.png)、[桌面阅读菜单](qa/reader-menu.png)、[手机阅读菜单](qa/reader-menu-mobile.png)、[分享面板](qa/share-panel.png)、[手机分享面板](qa/share-panel-mobile.png)、[结构图](qa/mermaid-reader.png)和[分享回执](qa/share-browser.json)。本轮 Playwright 临时环境放在 `work/share-verify`（约 43 MB），使用本机 Edge 158.0.4370.61，验收后删除；未执行生产部署、版本号变更、签名或客户端发包。
+证据见[文章阅读页](qa/reader-share.png)、[分享面板](qa/share-panel.png)、[手机分享面板](qa/share-panel-mobile.png)、[结构图](qa/mermaid-reader.png)和[分享回执](qa/share-browser.json)。本轮 Playwright 临时环境放在 `work/share-verify`（约 43 MB），使用本机 Edge 158.0.4370.61，验收后删除；未执行生产部署、版本号变更、签名或客户端发包。
+
+## 2026-12-09 封面、附件控件与 SVG 交互复验
+
+本轮修正上一轮对「操作控件」的理解：阅读器常用操作条保留，隐藏的是**正文附件类控件**。SVG/图形工具条、表格「下载 CSV」、图表「下载图表」默认不占正文空间，桌面右键、触屏长按或在图形/表格上打开「附件操作」菜单后调用；缩放、全屏、导出 SVG/PNG、下载 CSV/图表仍可用。封面改为 2.35:1 画布，带加载骨架、错误兜底和分类占位，避免加载时抖动。交互组件补充滑块数值徽标、网格化控件卡片、坐标图底板、输出卡片和可聚焦状态。AI 格式规范增加 3.2 封面 SVG、3.3 生成 `article.json` 及完整文件示例。
+
+| 验收项目 | 实测结果 |
+| --- | --- |
+| 附件控件 | `figure.ks-figure-tools` 在阅读页为 `display:none`，所有 `.ks-attachment-action` 隐藏；桌面右键图形出现「缩小图形/放大图形/全屏/下载 SVG/下载 PNG」，表格出现「下载 CSV」，图表出现「下载图表」。通过菜单实际下载 SVG 和 CSV 成功，文件名分别以 `.svg`、`.csv` 结尾。390 px 手机长按图形 650 ms 打开同一菜单，菜单位于视口内。 |
+| 封面 | 桌面封面 878×374 px（2.35:1），手机 364×155 px（2.35:1）；加载骨架、分类兜底和图片加载后的容器切换正常，封面不改变正文首屏宽度。 |
+| SVG 交互 | 二次函数实验的 3 个滑块均显示实时数值徽标，滑块轨道和拇指在 Edge 下可操作；控件卡片在桌面三列、手机单列；坐标图、当前/参考曲线按钮、输出表和重置/缩放按钮保持可用。`knowledge_renderer_check.py` 的滑块局部更新、实验重置和 390 px 初始化通过。 |
+| 提示词规范 | `knowledge-ai-format.md` 重新生成后 47,190 字符，新增封面 SVG 安全白名单、`cover.svg`/`article.json` 交付步骤、完整最小 `article.json` 示例；`knowledge_ai_spec_check.mjs` 和 `test_knowledge_ai_format.py` 通过。 |
+| 回归 | `knowledge_browser.py` 六篇全流程、`knowledge_share_browser.py`、`knowledge_attachment_browser.py`、`knowledge_asset_exports.py`、`knowledge_paste_browser.py`、`knowledge_accessibility_preview.py`、`knowledge_outline_browser.py` 均通过；`knowledge_renderer_check.py` 全部组件检查和离线实验通过。 |
+| 适配 | 320、390、768、1024、1440、1920 六档宽度 × 五个页面 × 浅深色共 60 组复核：根元素无横向溢出，阅读操作条和控件卡片均在视口内，SVG 工具条在全部组合中保持隐藏；手机功能实验仍可拖动滑块和重置。 |
+
+证据见[封面展示](qa/reader-cover.png)、[附件操作菜单](qa/attachment-menu.png)、[手机长按附件菜单](qa/attachment-menu-mobile.png)、[函数实验控件](qa/function-controls.png)、[表格控件](qa/table-attachment.png)、[文章阅读页](qa/reader-share.png)、[分享面板](qa/share-panel.png)、[手机分享面板](qa/share-panel-mobile.png)、[结构图](qa/mermaid-reader.png)、[附件回执](qa/attachment-browser.json)和[分享回执](qa/share-browser.json)。本轮 Playwright 临时环境放在 `work/share-verify`（约 43 MB），使用本机 Edge 158.0.4370.61；验收后删除。未执行生产部署、版本号变更、签名或客户端发包。
 
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。

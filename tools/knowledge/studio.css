@@ -2411,38 +2411,20 @@ details.panel {
   background: var(--accent-soft);
 }
 
-.reader-hint {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 0.15rem;
-  color: var(--muted-2);
-  font-size: 0.7rem;
-  white-space: nowrap;
-}
-
-.hint-mobile {
-  display: none;
-}
-
-.context-menu {
+.ks-attachment-menu {
   position: fixed;
-  z-index: 75;
-  min-width: 218px;
-  max-width: min(286px, calc(100vw - 16px));
-  max-height: min(72dvh, 560px);
-  overflow: auto;
+  z-index: 82;
+  min-width: 190px;
+  max-width: min(260px, calc(100vw - 16px));
   padding: 0.35rem;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
   box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(12px);
 }
 
-.context-menu-head {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
+.ks-attachment-menu-head {
   margin: 0.15rem 0.4rem 0.35rem;
   color: var(--muted-2);
   font-size: 0.66rem;
@@ -2451,16 +2433,10 @@ details.panel {
   text-transform: uppercase;
 }
 
-.context-menu-head .icon {
-  width: 13px;
-  height: 13px;
-}
-
-.context-menu-item {
+.ks-attachment-menu-item {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 0.45rem;
   width: 100%;
   min-height: 38px;
   padding: 0.4rem 0.55rem;
@@ -2473,21 +2449,9 @@ details.panel {
   white-space: nowrap;
 }
 
-.context-menu-item:hover,
-.context-menu-item:focus-visible {
+.ks-attachment-menu-item:hover,
+.ks-attachment-menu-item:focus-visible {
   background: var(--surface-2);
-}
-
-.context-menu-item .icon {
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
-}
-
-.context-menu-sep {
-  height: 1px;
-  margin: 0.3rem 0.4rem;
-  background: var(--line);
 }
 
 .reading-actions {
@@ -2784,21 +2748,84 @@ details.panel {
 }
 
 .paper-cover {
+  position: relative;
   display: block;
   overflow: hidden;
   width: calc(100% + var(--paper-pad) * 2);
   max-height: 430px;
+  aspect-ratio: 2.35;
   margin: calc(var(--paper-pad) * -1);
   margin-bottom: 1.7rem;
   border-radius: 22px 22px 0 0;
-  background: var(--surface-2);
+  background:
+    radial-gradient(120% 100% at 18% 10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%),
+    linear-gradient(135deg, var(--accent-softer), var(--surface-2));
 }
 
 .paper-cover img {
   display: block;
   width: 100%;
-  max-height: 430px;
+  height: 100%;
   object-fit: cover;
+  object-position: center;
+}
+
+.paper-cover::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 28%;
+  background: linear-gradient(transparent, rgb(20 30 22 / 14%));
+  content: "";
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .paper-cover::after {
+  background: linear-gradient(transparent, rgb(0 0 0 / 30%));
+}
+
+.paper-cover-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.2rem;
+  color: color-mix(in srgb, var(--accent) 48%, var(--muted));
+  text-align: center;
+}
+
+.paper-cover-fallback b {
+  font-size: clamp(1.3rem, 3vw, 2.1rem);
+  font-weight: 760;
+  letter-spacing: 0.04em;
+}
+
+.paper-cover-fallback small {
+  color: var(--muted-2);
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.22em;
+}
+
+.paper-cover.loading::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--surface) 55%, transparent) 38%,
+    transparent 56%
+  );
+  background-size: 260% 100%;
+  content: "";
+  animation: shimmer 1.5s infinite linear;
+}
+
+.paper-cover.failed .paper-cover-fallback {
+  color: color-mix(in srgb, var(--muted) 72%, var(--accent));
 }
 
 .sources {
@@ -3575,12 +3602,6 @@ dialog > .stack {
   .reader-layout {
     display: block;
   }
-  .hint-desktop {
-    display: none;
-  }
-  .hint-mobile {
-    display: inline;
-  }
   .reader-rail {
     display: none;
   }
@@ -3920,15 +3941,6 @@ dialog > .stack {
 }
 
 @media (max-width: 600px) {
-  .hint-desktop {
-    display: none;
-  }
-  .hint-mobile {
-    display: inline;
-  }
-  .reader-hint {
-    font-size: 0.66rem;
-  }
   .reader-back .btn-label {
     display: none;
   }
@@ -3945,7 +3957,7 @@ dialog > .stack {
     padding-inline: 0.55rem;
   }
   .reading-actions .reading-meter {
-    margin-right: auto;
+    display: none;
   }
   .paper {
     padding: 16px 14px;

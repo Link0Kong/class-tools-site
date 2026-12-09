@@ -276,6 +276,15 @@ const REPRESENTATIVE = {
   callout: "tabs",
 };
 
+const COVER_SVG_EXAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 480">
+  <rect width="1200" height="480" fill="#edf4ec"/>
+  <circle cx="986" cy="104" r="186" fill="#d9e9dc"/>
+  <path d="M110 356 C 350 356, 540 126, 1090 126" fill="none" stroke="#2f6b4f" stroke-width="14" stroke-linecap="round"/>
+  <path d="M118 218 C 390 218, 640 382, 1080 382" fill="none" stroke="#b86b3d" stroke-width="10" stroke-linecap="round"/>
+  <text x="94" y="154" fill="#23372b" font-family="sans-serif" font-size="58" font-weight="700">看得见的二次函数</text>
+  <text x="98" y="208" fill="#5e7265" font-family="sans-serif" font-size="26">用图形理解系数、顶点与开口</text>
+</svg>`;
+
 const DOCUMENT_EXAMPLE = {
   protocolVersion: 1,
   id: "example-linear-function",
@@ -609,6 +618,7 @@ function quickInstruction() {
       "你是知识工坊的文章生成器。请完整阅读并严格遵守《知识工坊 AI 文章格式规范》（KMD v1）。" +
         "只输出最终结果，不要解释，不要输出多个版本，不要用 Markdown 代码围栏包裹结果。" +
         "输出必须是完整 JSON 文档，或用户明确要求的单组件 JSON / KMD Markdown。" +
+        "如用户需要封面，请按第 3.2 节另生成 cover.svg；正文 JSON 可省略 cover/assets，封面文件单独交付。" +
         "所有内容块只能使用规范中已注册的类型和 version=1，props 必须符合对应 Schema。" +
         "图形和交互块要提供 alt 与 fallback。禁止脚本、外链图片、真实个人信息和未注册类型。" +
         "输出前按规范第 9 节逐项自检。",
@@ -618,6 +628,7 @@ function quickInstruction() {
     "",
     "- 输出范围：完整文章 / 单个组件",
     "- 输出格式：完整 JSON 文档（推荐）/ 单组件 JSON / KMD Markdown",
+    "- 是否需要封面 SVG（另存为 cover.svg，正文另存为 article.json）",
     "- 主题、学科、读者基础、篇幅、希望包含的组件",
     "- 必须说明的假设、单位和数据来源",
     "",
@@ -642,7 +653,7 @@ function documentLines() {
     "| references | 数组 | 否 | ≤ 128 项，每项为 `{title, url}` 或 URL 字符串。 |",
     "| collection | 字符串 | 否 | ≤ 160 字符。 |",
     "| metadata | 对象 | 否 | 自由元数据；AI 通常不需要输出。 |",
-    "| assets / cover | 数组 / 字符串 | 否 | 图片资源，必须由作者在资源库上传；AI 不要输出。 |",
+    "| assets / cover | 数组 / 字符串 | 否 | 作者上传封面和图片后由编辑器维护；AI 的 `article.json` 可省略。需要封面时另交 `cover.svg`，见 3.2 节。 |",
     "| author / releaseVersion / createdAt / updatedAt / minRendererVersion | — | 否 | 服务端或编辑器维护；AI 不要输出。 |",
     "| exchangeAssets | 数组 | 否 | 只在导出含图片的交换包时出现；AI 不要输出。 |",
     "",
@@ -695,6 +706,55 @@ function documentLines() {
         ],
       }),
     ),
+    "",
+    "### 3.2 封面 SVG",
+    "",
+    "封面图是文章的展示图，不是正文块，也不要求写进 `article.json`。建议单独生成一个 `cover.svg`：",
+    "",
+    "- 画布比例约 **2.4:1**，推荐 `viewBox=\"0 0 1200 480\"`；主体内容留出四周安全边距，缩到手机卡片时仍能看清。",
+    "- 使用白名单 SVG：`svg`、`g`、`rect`、`circle`、`ellipse`、`path`、`line`、`polyline`、`polygon`、`text`、`tspan`。",
+    "- 只写元素属性；不要 `<style>`、`class`、`script`、`foreignObject`、SMIL、滤镜、外链图片、字体或 CSS；颜色写十六进制或 `rgb()`/`hsl()`。",
+    "- 标题建议不超过 20 个汉字；正文说明不超过一行。避免真实姓名、照片、校名、学号和其它个人信息。",
+    "- 封面文件保存为 UTF-8 的 `cover.svg`，在知识工坊「资源管理」上传后，把文章信息里的封面设置为该资源 ID。",
+    "",
+    "安全封面示例（保存为 `cover.svg`）：",
+    "",
+    fenced("svg", COVER_SVG_EXAMPLE),
+    "",
+    "### 3.3 生成 JSON 文件",
+    "",
+    "正文优先输出一个可直接保存的 `article.json`，而不是只给 Markdown 片段。生成和交付时遵守：",
+    "",
+    "- 从第一个 `{` 开始到最后一个 `}` 结束；不要外层 Markdown 代码围栏、注释、尾随逗号、`...` 或截断内容。",
+    "- 顶层至少包含 `protocolVersion`、`id`、`title`、`blocks`；建议同时给出 `summary`、`category`、`tags`、`references`。",
+    "- 每个块都必须是完整对象：`id`、`type`、`version: 1`、`props`；全文块 id 唯一。",
+    "- 保存为 UTF-8 的 `article.json`，先通过 `JSON.parse` 再导入；文档上限 1 MiB。",
+    "- `cover` 和 `assets` 由作者上传资源后由编辑器维护；AI 生成的 JSON 可以省略它们。需要封面时另交 `cover.svg`，不要把 SVG 或 data URL 塞进正文块。",
+    "",
+    "最小 `article.json` 示例（可直接保存后导入）：",
+    "",
+    fenced(
+      "json",
+      json({
+        protocolVersion: 1,
+        id: "quadratic-cover-demo",
+        title: "看得见的二次函数",
+        summary: "用图形理解二次函数的系数、顶点与开口。",
+        category: "数学",
+        tags: ["二次函数", "图像"],
+        references: [],
+        blocks: [
+          {
+            id: "intro",
+            type: "markdown",
+            version: 1,
+            props: { source: "改变系数，观察抛物线的方向、对称轴和顶点。" },
+          },
+        ],
+      }),
+    ),
+    "",
+    "交付时建议同时给出两个文件：`cover.svg` 和 `article.json`。先导入 `article.json`，再上传封面并在文章信息中选择封面资源；不要把封面 SVG 作为普通内容块追加到正文。",
     "",
   ];
 }

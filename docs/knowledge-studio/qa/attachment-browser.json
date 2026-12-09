@@ -1,0 +1,26 @@
+{
+  "coverAspect": 2.35,
+  "figureMenu": [
+    "缩小图形",
+    "放大图形",
+    "全屏",
+    "下载 SVG",
+    "下载 PNG"
+  ],
+  "figureDownload": "知识图形.svg",
+  "tableWidth": 766,
+  "tableMenu": [
+    "下载 CSV"
+  ],
+  "tableDownload": "数据.csv",
+  "chartMenu": [
+    "下载图表"
+  ],
+  "longPressMenu": [
+    "缩小图形",
+    "放大图形",
+    "全屏",
+    "下载 SVG",
+    "下载 PNG"
+  ]
+}

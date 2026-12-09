@@ -120,7 +120,7 @@ export async function experiment(host, p, scope) {
     const label = el("label"),
       name = el("span", c.label);
     label.append(name);
-    let input, read, write;
+    let input, read, write, badge;
     if (c.kind === "button") {
       input = button(c.label, () => {
         state[c.key] = (Number(state[c.key]) || 0) + 1;
@@ -145,6 +145,7 @@ export async function experiment(host, p, scope) {
         input.max = Number.isFinite(c.max) ? c.max : 100;
         input.step = c.step > 0 ? c.step : 0.1;
       }
+      if (input.type === "range") badge = el("output", undefined, "ks-value");
       read = () =>
         input.type === "checkbox"
           ? input.checked
@@ -156,16 +157,19 @@ export async function experiment(host, p, scope) {
       write = (v) => {
         if (input.type === "checkbox") input.checked = !!v;
         else input.value = String(v);
+        if (badge) badge.textContent = input.value;
       };
     }
     write(state[c.key]);
     if (read)
       input.oninput = () => {
         state[c.key] = read();
+        if (badge) badge.textContent = input.value;
         change();
       };
     inputs.push(() => write(state[c.key]));
     label.append(input);
+    if (badge) label.append(badge);
     controls.append(label);
   }
   const outputNodes = (p.outputs ?? []).map((o) => {

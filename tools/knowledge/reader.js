@@ -1,4 +1,4 @@
-import { main, node, btn, dialog, toast, copy, route, dateLabel, safeLink, icon } from "./ui.js";
+import { main, node, btn, dialog, field, toast, copy, route, dateLabel, safeLink, download, icon } from "./ui.js";
 import { api, articlePath, loadArticle, forgetReading } from "./session.js";
 import { articleAssets, coverId } from "./assets.js";
 import { renderDocument } from "./core/index.js";
@@ -11,6 +11,25 @@ function readingMinutes(doc) {
     else chars += 180;
   }
   return Math.max(1, Math.round(chars / 320));
+}
+function iconAction(label, name, action, extra = "") {
+  return node(
+    "button",
+    {
+      type: "button",
+      class: "icon-button " + extra,
+      "aria-label": label,
+      title: label,
+      onclick: () => {
+        try {
+          action();
+        } catch (err) {
+          toast(err.message || String(err));
+        }
+      },
+    },
+    icon(name),
+  );
 }
 export async function reader(ctx) {
   const { aid, me, share, alive, navigate } = ctx;
@@ -62,20 +81,35 @@ export async function reader(ctx) {
     doc.summary ? node("p", { class: "paper-summary" }, doc.summary) : null,
   );
   const paper = node("article", { class: "paper" }, paperHead, body, refs);
-  if (coverId(doc.cover)) {
+  paper.dataset.attachMenu = "true";
+  const coverKey = coverId(doc.cover);
+  if (coverKey) {
+    const cover = node(
+      "figure",
+      { class: "paper-cover loading", "aria-busy": "true" },
+      node(
+        "span",
+        { class: "paper-cover-fallback", "aria-hidden": "true" },
+        node("b", {}, String(doc.category || "知识").slice(0, 6)),
+        node("small", {}, "知识工坊"),
+      ),
+    );
+    paper.prepend(cover);
     assets
-      .resolveAsset(coverId(doc.cover))
+      .resolveAsset(coverKey)
       .then((u) => {
         if (!alive()) return;
-        paper.prepend(
-          node(
-            "figure",
-            { class: "paper-cover" },
-            node("img", { src: u, alt: doc.title, loading: "eager" }),
-          ),
+        cover.classList.remove("loading");
+        cover.removeAttribute("aria-busy");
+        cover.replaceChildren(
+          node("img", { src: u, alt: doc.title, loading: "eager", decoding: "async" }),
         );
       })
-      .catch(() => {});
+      .catch(() => {
+        cover.classList.remove("loading");
+        cover.classList.add("failed");
+        cover.removeAttribute("aria-busy");
+      });
   }
   if (doc.references?.length) {
     refs.append(
@@ -100,7 +134,19 @@ export async function reader(ctx) {
   const rail = node("aside", { class: "reader-rail", "aria-label": "文章导航" });
   const readerMain = node("div", { class: "reader-main" }, paper, feedback);
   const layout = node("div", { class: "reader-layout" }, rail, readerMain);
-  main.replaceChildren(progress, actions, layout);
+  const toTop = node(
+    "button",
+    {
+      type: "button",
+      class: "to-top",
+      "aria-label": "回到顶部",
+      hidden: true,
+      onclick: () => window.scrollTo({ top: 0, behavior: "smooth" }),
+    },
+    icon("arrowUp"),
+    node("span", { class: "btn-label" }, "回到顶部"),
+  );
+  main.replaceChildren(progress, actions, layout, toTop);
   async function authorizeExport(format = "json") {
     const path = articlePath(aid, "/export") + "?" + new URLSearchParams({ format, ...(share ? { share } : {}) });
     const latest = await api(path);
@@ -112,13 +158,156 @@ export async function reader(ctx) {
     authorizeExport: () => authorizeExport("component"),
     theme: document.documentElement.dataset.theme,
   });
-  function toggleEngage(kind, key, on, off) {
-    return async () => {
-      const value = !response[key];
-      await api(endpoint("/" + kind), "PUT", { enabled: value });
-      response[key] = value;
-      toast(value ? on : off);
-    };
+  let attachMenu = null;
+  function closeAttachMenu(returnFocus = false) {
+    if (!attachMenu) return;
+    const restore = attachMenu._restore;
+    attachMenu.remove();
+    attachMenu = null;
+    if (returnFocus && restore?.isConnected) restore.focus();
+  }
+  function attachmentActions(target) {
+    const actions = [],
+      figure = target.closest(".ks-figure");
+    if (figure) {
+      const labels = { "−": "缩小图形", "＋": "放大图形", SVG: "下载 SVG", PNG: "下载 PNG" };
+      for (const control of figure.querySelectorAll(".ks-figure-tools button"))
+        actions.push([labels[control.textContent.trim()] || control.textContent.trim() || control.getAttribute("aria-label"), control]);
+    }
+    for (const kind of ["data-table", "chart"]) {
+      const block = target.closest('[data-type="' + kind + '"]');
+      if (!block) continue;
+      const control = block.querySelector(".ks-attachment-action");
+      if (control) actions.push([control.textContent.trim() || (kind === "chart" ? "下载图表" : "下载 CSV"), control]);
+    }
+    const code = target.closest('[data-type="code"]');
+    const copy = code?.querySelector(":scope > button");
+    if (copy) actions.push(["复制代码", copy]);
+    return actions;
+  }
+  function openAttachMenu(event) {
+    if (event.target.closest("button, input, select, textarea, summary, a, iframe")) return;
+    const actions = attachmentActions(event.target);
+    if (!actions.length) return;
+    event.preventDefault();
+    showAttachMenu(event.target, event.clientX, event.clientY, actions);
+  }
+  function showAttachMenu(target, x, y, actions = attachmentActions(target)) {
+    if (!actions.length) return false;
+    clearAttachPress();
+    closeAttachMenu();
+    const menu = node("div", {
+      class: "ks-attachment-menu",
+      role: "menu",
+      "aria-label": "附件操作",
+      tabindex: "-1",
+    });
+    menu._restore = document.activeElement;
+    menu.append(node("p", { class: "ks-attachment-menu-head" }, "附件操作"));
+    for (const [label, control] of actions) {
+      const item = btn(
+        label,
+        () => {
+          closeAttachMenu(true);
+          control.click();
+        },
+        "ks-attachment-menu-item",
+        label.includes("下载")
+          ? "download"
+          : label.includes("全屏")
+            ? "preview"
+            : label.includes("缩小")
+              ? "minus"
+              : label.includes("放大")
+                ? "plus"
+                : label.includes("复制")
+                  ? "copy"
+                  : "sliders",
+      );
+      item.setAttribute("role", "menuitem");
+      menu.append(item);
+    }
+    document.body.append(menu);
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(x, innerWidth - rect.width - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(y, innerHeight - rect.height - 8)) + "px";
+    attachMenu = menu;
+    menu.addEventListener("keydown", (key) => {
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const index = items.indexOf(document.activeElement);
+      if (key.key === "ArrowDown") {
+        key.preventDefault();
+        items[(index + 1) % items.length]?.focus();
+      } else if (key.key === "ArrowUp") {
+        key.preventDefault();
+        items[(index - 1 + items.length) % items.length]?.focus();
+      } else if (key.key === "Escape") {
+        key.preventDefault();
+        closeAttachMenu(true);
+      }
+    });
+    requestAnimationFrame(() => menu.querySelector('[role="menuitem"]')?.focus());
+    return true;
+  }
+  let attachPressTimer = null,
+    attachPressOrigin = null;
+  function clearAttachPress() {
+    clearTimeout(attachPressTimer);
+    attachPressTimer = null;
+    attachPressOrigin = null;
+  }
+  function onAttachPressStart(event) {
+    if (event.pointerType !== "touch" || event.target.closest("button, input, select, textarea, summary, a, iframe")) return;
+    if (!event.target.closest(".ks-figure, [data-type='data-table'], [data-type='chart'], [data-type='code']")) return;
+    attachPressOrigin = { x: event.clientX, y: event.clientY, target: event.target };
+    attachPressTimer = setTimeout(() => {
+      if (!attachPressOrigin) return;
+      showAttachMenu(attachPressOrigin.target, attachPressOrigin.x, attachPressOrigin.y);
+      attachPressOrigin = null;
+    }, 550);
+  }
+  function onAttachPressMove(event) {
+    if (!attachPressOrigin) return;
+    if (Math.abs(event.clientX - attachPressOrigin.x) > 10 || Math.abs(event.clientY - attachPressOrigin.y) > 10)
+      clearAttachPress();
+  }
+
+  function closeAttachOnScroll() {
+    closeAttachMenu();
+  }
+  function onAttachKey(event) {
+    if (event.key === "Escape" && attachMenu) {
+      event.preventDefault();
+      closeAttachMenu(true);
+    }
+  }
+  function onAttachPointer(event) {
+    if (attachMenu && !attachMenu.contains(event.target)) closeAttachMenu();
+  }
+  paper.addEventListener("contextmenu", openAttachMenu);
+  paper.addEventListener("pointerdown", onAttachPressStart);
+  paper.addEventListener("pointermove", onAttachPressMove);
+  paper.addEventListener("pointerup", clearAttachPress);
+  paper.addEventListener("pointercancel", clearAttachPress);
+  document.addEventListener("pointerdown", onAttachPointer, true);
+  window.addEventListener("scroll", closeAttachOnScroll, { passive: true });
+  window.addEventListener("resize", closeAttachOnScroll);
+  window.addEventListener("keydown", onAttachKey);
+  function engage(kind, key, off, on) {
+    const b = btn(response[key] ? on : off, async () => {
+      b.disabled = true;
+      try {
+        const value = !response[key];
+        await api(endpoint("/" + kind), "PUT", { enabled: value });
+        response[key] = value;
+        b.textContent = value ? on : off;
+        b.setAttribute("aria-pressed", String(value));
+      } finally {
+        b.disabled = false;
+      }
+    });
+    b.setAttribute("aria-pressed", String(response[key]));
+    return b;
   }
   function outline() {
     const headings = stop.headings();
@@ -203,16 +392,19 @@ export async function reader(ctx) {
     storedScale = Number(localStorage.getItem(scaleKey)) || 1;
   } catch {}
   let scale = Math.min(1.8, Math.max(0.9, storedScale));
+  const scaleLabel = node("output", { class: "reader-scale", "aria-live": "polite" });
   function applyScale(next) {
     scale = Math.min(1.8, Math.max(0.9, Math.round(next * 10) / 10));
     paper.style.setProperty("--reader-scale", scale);
     paper.dataset.scale = scale.toFixed(1);
+    scaleLabel.textContent = Math.round(scale * 100) + "%";
     try {
       localStorage.setItem(scaleKey, String(scale));
     } catch {}
   }
   applyScale(scale);
-  const initialProgress = Number(response.progress || 0);
+  const meterValue = node("span", { class: "meter-value" }, "0%");
+  const meterFill = node("span", { class: "meter-fill" });
   const backButton = btn("知识广场", () => navigate(route("square")), "ghost reader-back", "arrowLeft");
   backButton.setAttribute("aria-label", "返回知识广场");
   backButton.title = "返回知识广场";
@@ -234,176 +426,38 @@ export async function reader(ctx) {
     backButton,
     btn("目录", outline, "", "outline"),
     node("span", { class: "reader-divider", "aria-hidden": "true" }),
-    shareButton,
     node(
-      "span",
-      { class: "reader-hint", "aria-hidden": "true" },
-      node("span", { class: "hint-desktop" }, "右键或 Shift+F10 更多"),
-      node("span", { class: "hint-mobile" }, "长按更多"),
+      "div",
+      { class: "font-controls", role: "group", "aria-label": "字号" },
+      iconAction("缩小字号", "minus", () => applyScale(scale - 0.1)),
+      btn("字号", () => applyScale(scale >= 1.6 ? 1 : scale + 0.2)),
+      iconAction("放大字号", "plus", () => applyScale(scale + 0.1)),
+      scaleLabel,
+    ),
+    node("span", { class: "reader-divider", "aria-hidden": "true" }),
+    shareButton,
+    btn(
+      "导出",
+      async () => {
+        const mod = await import("./export.js");
+        mod.exportDialog({
+          authorizeExport,
+          assets,
+        });
+      },
+      "",
+      "download",
     ),
   );
-  actions.append(actionsMain);
-
-  let menuEl = null;
-  function closeMenu(returnFocus = false) {
-    if (!menuEl) return;
-    const restore = menuEl._restore;
-    menuEl.remove();
-    menuEl = null;
-    if (returnFocus && restore?.isConnected) restore.focus();
-  }
-  function menuItem(menu, label, iconName, action) {
-    const control = btn(
-      label,
-      async () => {
-        closeMenu(true);
-        await action();
-      },
-      "context-menu-item",
-      iconName,
-    );
-    control.setAttribute("role", "menuitem");
-    menu.append(control);
-  }
-  function menuSeparator(menu) {
-    menu.append(node("div", { class: "context-menu-sep", role: "separator" }));
-  }
-  function currentLink() {
-    const url = new URL(location.href);
-    url.hash = "";
-    return url.href;
-  }
-  function openMenu(x, y) {
-    closeMenu();
-    const menu = node("div", {
-      class: "context-menu",
-      role: "menu",
-      "aria-label": "阅读操作",
-      tabindex: "-1",
-    });
-    menu._restore = document.activeElement;
-    menu.append(node("p", { class: "context-menu-head" }, icon("menu"), "阅读操作"));
-    const selection = window.getSelection()?.toString().trim();
-    if (selection) menuItem(menu, "复制选中文本", "copy", () => copy(selection));
-    if (me) {
-      menuItem(menu, response.bookmarked ? "取消收藏" : "收藏", "bookmark", toggleEngage("bookmark", "bookmarked", "已收藏", "已取消收藏"));
-      menuItem(menu, response.liked ? "取消点赞" : "点赞", "heart", toggleEngage("like", "liked", "已点赞", "已取消点赞"));
-      menuSeparator(menu);
-    }
-    menuItem(menu, "增大字号", "plus", () => applyScale(scale + 0.1));
-    menuItem(menu, "减小字号", "minus", () => applyScale(scale - 0.1));
-    menuItem(menu, "导出", "download", async () => {
-      const mod = await import("./export.js");
-      mod.exportDialog({ authorizeExport, assets });
-    });
-    if (initialProgress > 0 && initialProgress < 0.99)
-      menuItem(menu, "继续上次阅读", "bookOpen", () =>
-        window.scrollTo({
-          top: initialProgress * (document.documentElement.scrollHeight - innerHeight),
-          behavior: "smooth",
-        }),
-      );
-    if (response.canEdit)
-      menuItem(menu, "编辑草稿", "pen", () => navigate(route("edit", aid)));
-    if (scrollY > 0)
-      menuItem(menu, "回到顶部", "arrowUp", () => window.scrollTo({ top: 0, behavior: "smooth" }));
-    menuItem(menu, "复制链接", "copy", () => copy(currentLink()));
-    document.body.append(menu);
-    const rect = menu.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(x, innerWidth - rect.width - 8)) + "px";
-    menu.style.top = Math.max(8, Math.min(y, innerHeight - rect.height - 8)) + "px";
-    menuEl = menu;
-    menu.addEventListener("keydown", (event) => {
-      const items = [...menu.querySelectorAll('[role="menuitem"]')];
-      const index = items.indexOf(document.activeElement);
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        items[(index + 1) % items.length]?.focus();
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        items[(index - 1 + items.length) % items.length]?.focus();
-      } else if (event.key === "Home") {
-        event.preventDefault();
-        items[0]?.focus();
-      } else if (event.key === "End") {
-        event.preventDefault();
-        items.at(-1)?.focus();
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        closeMenu(true);
-      } else if (event.key === "Tab") {
-        closeMenu(true);
-      }
-    });
-    requestAnimationFrame(() => menu.querySelector('[role="menuitem"]')?.focus());
-  }
-  function outsideMenu(event) {
-    if (menuEl && !menuEl.contains(event.target)) closeMenu();
-  }
-  function onContextMenu(event) {
-    if (event.target.closest("button, input, select, textarea, summary, a, label, iframe")) return;
-    event.preventDefault();
-    clearPress();
-    openMenu(event.clientX, event.clientY);
-  }
-  let pressTimer = null,
-    pressOrigin = null,
-    suppressClick = false;
-  function clearPress() {
-    clearTimeout(pressTimer);
-    pressTimer = null;
-    pressOrigin = null;
-  }
-  function suppressNextClick(event) {
-    if (!suppressClick) return;
-    suppressClick = false;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-  function onPointerDown(event) {
-    if (event.pointerType !== "touch" || event.target.closest("button, input, select, textarea, summary, a, label, iframe"))
-      return;
-    pressOrigin = { x: event.clientX, y: event.clientY };
-    pressTimer = setTimeout(() => {
-      pressTimer = null;
-      if (pressOrigin) {
-        suppressClick = true;
-        setTimeout(() => {
-          suppressClick = false;
-        }, 900);
-        openMenu(pressOrigin.x, pressOrigin.y);
-      }
-    }, 520);
-  }
-  function onPointerMove(event) {
-    if (!pressOrigin) return;
-    if (Math.abs(event.clientX - pressOrigin.x) > 10 || Math.abs(event.clientY - pressOrigin.y) > 10)
-      clearPress();
-  }
-  function onKeyboardMenu(event) {
-    if (!(event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) return;
-    if (document.querySelector("dialog[open]") || event.target.closest("input, textarea, select, [contenteditable]"))
-      return;
-    const rect = paper.getBoundingClientRect();
-    event.preventDefault();
-    openMenu(Math.max(12, rect.left + 48), Math.max(12, Math.min(innerHeight - 260, rect.top + 96)));
-  }
-  function closeOnScroll() {
-    closeMenu();
-  }
-  function closeOnResize() {
-    closeMenu();
-  }
-  document.addEventListener("pointerdown", outsideMenu, true);
-  window.addEventListener("scroll", closeOnScroll, { passive: true });
-  window.addEventListener("resize", closeOnResize);
-  window.addEventListener("keydown", onKeyboardMenu);
-  readerMain.addEventListener("contextmenu", onContextMenu);
-  readerMain.addEventListener("pointerdown", onPointerDown);
-  readerMain.addEventListener("pointermove", onPointerMove);
-  readerMain.addEventListener("pointerup", clearPress);
-  readerMain.addEventListener("pointercancel", clearPress);
-  readerMain.addEventListener("click", suppressNextClick, true);
+  const actionsAside = node(
+    "div",
+    { class: "reader-actions-aside" },
+    node("span", { class: "reading-meter", title: "阅读进度" }, meterFill, meterValue),
+    me ? engage("bookmark", "bookmarked", "收藏", "已收藏") : null,
+    me ? engage("like", "liked", "点赞", "已点赞") : null,
+    response.canEdit ? btn("编辑草稿", () => navigate(route("edit", aid)), "", "pen") : null,
+  );
+  actions.append(actionsMain, actionsAside);
   async function comments() {
     const result = await api(endpoint("/comments"));
     if (!alive()) return;
@@ -461,11 +515,13 @@ export async function reader(ctx) {
           btn("重试评论", comments, "", "refresh"),
         );
     });
+  const initialProgress = Number(response.progress || 0);
   let last = initialProgress,
     readTimer,
     tocFrame = 0,
     closed = false,
-    checking = false;  function paintToc() {
+    checking = false;
+  function paintToc() {
     if (!headings.length) return;
     const marks = [...paper.querySelectorAll("h1,h2,h3,h4,h5,h6")];
     let active = null;
@@ -483,6 +539,9 @@ export async function reader(ctx) {
     const max = document.documentElement.scrollHeight - innerHeight;
     const value = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 1;
     progress.value = value;
+    meterFill.style.width = value * 100 + "%";
+    meterValue.textContent = Math.round(value * 100) + "%";
+    toTop.hidden = scrollY < 520;
     if (event && me && Math.abs(value - last) > 0.025) {
       clearTimeout(readTimer);
       readTimer = setTimeout(() => {
@@ -500,6 +559,15 @@ export async function reader(ctx) {
   };
   if (me) {
     api(endpoint("/read"), "POST", { progress: initialProgress }).catch(() => {});
+    if (initialProgress > 0 && initialProgress < 0.99)
+      actionsAside.prepend(
+        btn(
+          "继续上次阅读",
+          () => window.scrollTo(0, initialProgress * (document.documentElement.scrollHeight - innerHeight)),
+          "",
+          "bookOpen",
+        ),
+      );
   }
   function dispose() {
     if (closed) return;
@@ -509,21 +577,21 @@ export async function reader(ctx) {
     cancelAnimationFrame(tocFrame);
     stop?.();
     assets.dispose();
-    closeMenu();
+    closeAttachMenu();
+    clearAttachPress();
+    paper.removeEventListener("contextmenu", openAttachMenu);
+    paper.removeEventListener("pointerdown", onAttachPressStart);
+    paper.removeEventListener("pointermove", onAttachPressMove);
+    paper.removeEventListener("pointerup", clearAttachPress);
+    paper.removeEventListener("pointercancel", clearAttachPress);
+    document.removeEventListener("pointerdown", onAttachPointer, true);
+    window.removeEventListener("scroll", closeAttachOnScroll);
+    window.removeEventListener("resize", closeAttachOnScroll);
+    window.removeEventListener("keydown", onAttachKey);
     window.removeEventListener("scroll", scroll);
-    window.removeEventListener("scroll", closeOnScroll);
     window.removeEventListener("resize", syncReaderTop);
-    window.removeEventListener("resize", closeOnResize);
-    window.removeEventListener("keydown", onKeyboardMenu);
-    document.removeEventListener("pointerdown", outsideMenu, true);
     document.removeEventListener("visibilitychange", verify);
     window.removeEventListener("online", verify);
-    readerMain.removeEventListener("contextmenu", onContextMenu);
-    readerMain.removeEventListener("pointerdown", onPointerDown);
-    readerMain.removeEventListener("pointermove", onPointerMove);
-    readerMain.removeEventListener("pointerup", clearPress);
-    readerMain.removeEventListener("pointercancel", clearPress);
-    readerMain.removeEventListener("click", suppressNextClick, true);
   }
   async function verify() {
     if (document.hidden || closed || checking || !alive()) return;

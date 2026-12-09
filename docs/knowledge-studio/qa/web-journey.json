@@ -6,32 +6,32 @@
     {
       "file": "c-pointers.json",
       "blocks": 5,
-      "mobile_title_ms": 186
+      "mobile_title_ms": 356
     },
     {
       "file": "database.json",
       "blocks": 12,
-      "mobile_title_ms": 155
+      "mobile_title_ms": 159
     },
     {
       "file": "electric-work.json",
       "blocks": 5,
-      "mobile_title_ms": 139
+      "mobile_title_ms": 131
     },
     {
       "file": "network-request.json",
       "blocks": 6,
-      "mobile_title_ms": 159
+      "mobile_title_ms": 144
     },
     {
       "file": "quadratic.json",
       "blocks": 5,
-      "mobile_title_ms": 151
+      "mobile_title_ms": 128
     },
     {
       "file": "sorting.json",
       "blocks": 5,
-      "mobile_title_ms": 158
+      "mobile_title_ms": 153
     }
   ],
   "page_errors": [],

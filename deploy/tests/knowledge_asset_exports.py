@@ -50,8 +50,7 @@ def run():
             reader.add_init_script("""if(window===top)localStorage.setItem('zq_class_identity','{"sid":"99990002","token":"test-reader"}')""")
             reader.goto(site + "/knowledge/?article=export-colours")
             expect(reader.locator("article.paper img")).to_have_count(2)
-            reader.locator("article.paper h1").click(button="right")
-            reader.get_by_role("menu").get_by_role("menuitem", name="导出", exact=True).click()
+            reader.get_by_role("button", name="导出", exact=True).click()
             modal = reader.get_by_role("dialog", name="导出文章")
             for label in ("文章长图", "静态 PDF", "离线 HTML"):
                 with reader.expect_download(timeout=25000) as downloaded:

@@ -34,6 +34,8 @@ export function exportButton(host, label, action) {
       control.disabled = false;
     }
   });
+  control.classList.add("ks-attachment-action");
+  control.dataset.attachment = "export";
   return control;
 }
 export function saveBlob(data, name, type) {

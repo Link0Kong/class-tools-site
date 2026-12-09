@@ -98,6 +98,9 @@ assert.deepEqual([...covered].sort(), [...expected].sort(), "组件示例未覆�
 assert.ok(spec.includes("规范版本：" + SPEC_VERSION), "规范版本缺失");
 assert.ok(spec.includes(SPEC_FILENAME), "规范文件名缺失");
 assert.ok(spec.includes("输出前自检"), "自检章节缺失");
+assert.ok(spec.includes("### 3.2 封面 SVG"), "封面 SVG 章节缺失");
+assert.ok(spec.includes("### 3.3 生成 JSON 文件"), "JSON 文件章节缺失");
+assert.ok(spec.includes("cover.svg") && spec.includes("article.json"), "封面/JSON 文件约定缺失");
 assert.ok(spec.includes("<!-- validate-document -->"), "文档示例标记缺失");
 
 // The importer tolerates one whole-answer fence, but a code example inside an
@@ -139,6 +142,7 @@ assert.ok(articlePrompt.includes("数据库查询"));
 assert.ok(articlePrompt.includes("知识测验"));
 assert.ok(articlePrompt.includes("protocolVersion"));
 assert.ok(articlePrompt.includes(SPEC_FILENAME));
+assert.ok(articlePrompt.includes("cover.svg") && articlePrompt.includes("article.json"));
 for (const type of availableTypes)
   assert.ok(articlePrompt.includes(type), "提示词缺少可用类型：" + type);
 assert.ok(!articlePrompt.includes("```json"), "JSON 提示词不应包含代码围栏");

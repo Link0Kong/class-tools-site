@@ -93,6 +93,11 @@ export function buildAiPrompt({
       "。",
     "解释结论、假设和单位，使用虚构教学数据；图形和交互块提供 alt 与 fallback；引用可核验的原始资料。",
   ];
+  if (!single)
+    part.push(
+      "封面与正文分开：如需要封面，按规范第 3.2 节另生成 cover.svg（安全 SVG，约 2.4:1，不要外链或脚本）；正文 JSON 或 KMD 中不要写 assets/cover，作者上传封面后再设置资源。",
+      "正文如使用 JSON，按规范第 3.3 节输出一个完整、可直接保存为 article.json 的对象。",
+    );
   if (kmd) {
     if (single) {
       part.push(
@@ -130,7 +135,7 @@ export function buildAiPrompt({
   } else {
     part.push(
       "只输出最终结果，不要解释、不要多个版本、不要用 Markdown 代码围栏包裹。JSON 从 { 开始到 } 结束。",
-      "只输出一个完整 JSON 文档：protocolVersion=1、id、title、summary、category、tags、references、blocks。不要输出 assets、cover、author、releaseVersion、createdAt、updatedAt、minRendererVersion、exchangeAssets。",
+      "只输出一个完整 JSON 文档：protocolVersion=1、id、title、summary、category、tags、references、blocks。不要输出 assets、cover、author、releaseVersion、createdAt、updatedAt、minRendererVersion、exchangeAssets。可直接保存为 article.json。",
       "每个块包含 id、type、version=1、props；图形、实验、步进、测验和绘图块必须有 alt 与 fallback。所有块 id 全文唯一，只能使用字母、数字、下划线和短横线。",
       "完整文档示例（结构与字段以此为准）：",
       JSON.stringify(articleExample(availableTypes), null, 2),
