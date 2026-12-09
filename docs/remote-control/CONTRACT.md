@@ -4,9 +4,30 @@
 
 ## 当前交付
 
-网页实现设备选择、授权目录浏览、文件任务、按需预览、键鼠与触摸输入、沉浸布局。仓内没有可列出绑定电脑并提供文件、遥测和桌面会话的被控端。正式设备列表在未配置引擎时显示接入状态。用户可以单独进入「体验演示设备」。演示画面、硬件读数和设备连接均为模拟，上传文件和编辑的示例文档只保存在当前演示实例中。退出演示或刷新页面会释放这些内容，下载的文件可留在本机。
+网页内置「共享这台电脑」。在电脑浏览器登录班级账号，展开共享设置，选择目录或指定文件并点击「开始共享」。另一台设备登录同一账号，在「我的电脑」选择设备。清单旁的「状态」直接读取最近采样。打开文件面板才建立文件通道，点击「开启预览」才向电脑端申请画面。
 
-真实引擎加载于工具站受控的同源网页代码。宿主在第一次进入工作台前提供同步工厂 window.ClassToolsRemoteEngineV1.create({headers})。调用 headers() 可取得当次已登录账号的 X-Device-Id 请求头，账号失效后返回空对象。引擎在本人设备服务的同源请求中使用这个头。每个实例属于一个登录会话，dispose 时释放它的订阅、连接和未提交资源。
+网页共享设备列明来源。共享目录默认只读；电脑端可勾选「允许向所选文件夹上传」并授予写权限。仅选择文件时只开放被选文件下载。发送前显示目标目录，电脑端确认写入后呈现成功。选择「临时云空间」进入原有的三天文件传输工具。
+
+电脑端可单独开放屏幕请求。每个请求均可拒绝，同意时由电脑端选择一个屏幕、窗口或标签页。观看者只有预览权限。电脑端可单独结束预览，正在传输的文件继续使用原文件通道。停止全部共享或离开工具会关闭连接并释放句柄。浏览器共享是当次主动授权，电脑休眠或关页后需重新开启。
+
+「体验演示设备」仍提供带标记的本地交互文档、模拟硬件和双显示器，供体验系统键鼠输入等原生适配能力。
+
+站点可在第一次打开工作台前提供原生设备引擎，覆盖内置网页共享适配器。原生设备引擎提供同步工厂 window.ClassToolsRemoteEngineV1.create({headers})。调用 headers() 可取得当次已登录账号的 X-Device-Id 请求头，账号失效后返回空对象。引擎在本人设备服务的同源请求中使用这个头。每个实例属于一个登录会话，dispose 时释放它的订阅、连接和未提交资源。
+
+## 网页共享协议
+
+电脑与访问端通过既有 drop 进程的同源 `POST /drop/remote/{action}` 交换 WebRTC 连接描述。每次请求沿用班级鉴权的 `X-Device-Id`。服务端从鉴权结果取得账号，只返回该账号的共享记录。电脑心跳和访问端协商使用独立的随机凭据，私有凭据只出现在请求体和响应体。设备清单包含 `source: "browser"`。服务仅在内存中保存共享记录和协商信息。
+
+| 操作 | 请求与结果 |
+| --- | --- |
+| `register`、`list` | 电脑提供 name、system、network 及 files、write、screen 三个布尔值。返回电脑 id、管理 key。list 返回当前账号的 devices。 |
+| `status`、`poll`、`stop` | status 按 device 读取带 sampledAt 的采样。电脑用 device、key、network 心跳并领取 offers。stop 撤回整台电脑的共享。心跳超出 90 秒标记离线，保留最近采样至六小时，过期后移除。 |
+| `ice`、`offer` | 两端可按 device 获取站点选择的 ICE 配置。访问端提交 device、kind（files 或 screen）和 sdp，返回 peer 和该请求专属的 key。 |
+| `answer`、`receive`、`close` | 电脑以管理 key、device、peer 提交应答 sdp 或 deny。访问端凭自己的 key、device、peer 读取接受、拒绝或等待结果，结束后回收。未完成的请求最长 90 秒。 |
+
+站点可配置 `DROP_REMOTE_STUN_URL`、`DROP_REMOTE_TURN_URL`、`DROP_REMOTE_TURN_SECRET`。服务按需签发一小时有效的 TURN REST 凭据。未配置时使用浏览器收集的本地候选。跨网络需要可用的 ICE 路径，直连或穿透失败时界面提示检查网络和中继。文件与视频在各自的 WebRTC 连接中流动，中继启用时存储目的地仍为所选电脑。后端重启后需在电脑端重新共享。
+
+文件通道使用不透明目录、文件和任务 ID，主机在授权根内重新解析句柄。单文件上限 64 MiB，同时接收上限 128 MiB，单目录最多 4096 项。上传以 11 KiB 分片并按最多六片一组发送，接收端确认偏移，收齐后检查同名冲突并提交写入，取消会释放缓存。暂停后可在两端标签页和同一文件连接内续传。恢复上传先查询接收端确认位置，下载验证源文件大小和修改时间。彻底断线或刷新后重新发起。网页主机按实际可用信息报告平台、最近在线及网络估计，CPU、内存、磁盘余量和 Windows 具体构建号留给能读取这些数据的原生被控端。
 
 ## 绑定与授权
 
@@ -35,7 +56,7 @@ listDirectory 返回 {id, path, breadcrumbs, entries}。breadcrumbs 按授权根
 | 方法 | 参数与结果 |
 | --- | --- |
 | beginTransfer(request) | 异步创建任务。request 含 deviceId、directoryId、direction、name、size、requestId、signal。upload 附浏览器 File，download 附 entryId。返回 {id, size, offset, resumable}。 |
-| runTransfer(id, {signal, onProgress}) | 执行或继续同一任务。onProgress(acknowledgedBytes, totalBytes) 表示已确认字节。上传成功时目标目录已完成提交。下载返回 {blob}，或在引擎已完成用户许可的本地写入时返回 {saved:true}。 |
+| runTransfer(id, {signal, onProgress, onCommitting}) | 执行或继续同一任务。onProgress(acknowledgedBytes, totalBytes) 表示已确认字节。onCommitting 可标记已进入最终写入，界面等待回执。上传成功时目标目录已完成提交。下载返回 {blob}，或在引擎已完成用户许可的本地写入时返回 {saved:true}。 |
 | cancelTransfer(id) | 异步、幂等，丢弃尚未完成的分片或临时文件。重复取消和已经移除的任务均可安全处理。 |
 
 调用方在同一适配器实例内保持 requestId 稳定。服务端按已验证账号、设备和任务去重。上传在所有字节验证后原子提交，名称冲突返回明确错误。引擎提供续传时，暂停会中止当前 runTransfer 的信号，保留任务 ID。恢复后由引擎查询已确认偏移，校验源文件、目标目录及下载源版本，再从该偏移继续。可恢复的传输错误设置 error.retryable=true。未提供续传能力的中断显示结果，允许用户重新发起。当次页面中的布局切换不会重新建任务。跨刷新续传需引擎另行提供持久任务与源文件再授权。
@@ -64,14 +85,29 @@ onState 可报告 connected、reconnecting、disconnected。引擎在连接关�
 
 ## 验收入口
 
-从 web 仓运行下列命令。浏览器脚本使用临时 Edge 配置、回环服务、官方测试身份和模拟设备。结果记录浏览器版本、容器实测宽度和运行通过的场景。
+从 web 仓运行下列命令。双端脚本使用两个独立的 Edge 配置、实际 drop 信令和官方测试身份夹具。单端脚本检查模拟双屏、输入和多尺寸布局。
 
 ~~~powershell
 python -X utf8 tools/build_static_assets.py --check
 python -B -X utf8 tools/tests/remote_workbench_check.py --evidence docs/remote-control/qa
+python -B -X utf8 tools/tests/remote_browser_peer_check.py --evidence docs/remote-control/qa
+python -B -m pytest -q -p no:cacheprovider drop/tests/test_drop_app.py drop/tests/test_remote_browser.py
 ~~~
 
-### 网页验收记录
+### 双浏览器联调
+
+Windows 上的两个隔离 Edge 浏览器通过实际 WebRTC 交换文件和视频。登录由官方测试账号夹具提供。目录写入使用电脑端浏览器的 OPFS 目录句柄，单文件只读回退使用操作系统临时目录中的磁盘文件。画面来自电脑端通过浏览器原生选择器授权的独立测试标签页，实测视频轨包含可解码的帧。测试启动参数只在本机隔离配置中允许可互达的本地 ICE 地址，并定向选择该测试标签页。
+
+| 场景 | 验证 |
+| --- | --- |
+| 独立取状态和文件 | 清单的状态入口创建零个文件或视频连接。390×844 进入子目录下载会议记录，磁盘字节一致，屏幕申请与捕获均为零。 |
+| 上传和续传 | 二进制文件写入后 SHA-256 一致。零字节文件、重名拒绝、传输中取消无残留均通过。暂停后从已确认偏移继续，上传分片无重复。 |
+| 桌面与文件同时使用 | 先拒绝后重新同意屏幕共享，接收端取得真实视频帧。另一份文件在同一预览会话中经页内、沉浸及旋转后完成，电脑端文件摘要一致。 |
+| 撤销与只读 | 停止共享后画面结束，清单移除设备。重新选择磁盘文件开启只读共享后，只能下载指定文件。 |
+
+[桌面同时预览和传文件](qa/peer-desktop-wide.png) · [手机竖屏取文件](qa/peer-phone-portrait.png) · [手机横屏沉浸预览](qa/peer-phone-landscape.png) · [双端实测数据和文件摘要](qa/peer-results.json)
+
+### 演示引擎与网页交互回归
 
 | 场景 | 已观测结果 |
 | --- | --- |
@@ -83,4 +119,4 @@ python -B -X utf8 tools/tests/remote_workbench_check.py --evidence docs/remote-c
 
 覆盖 360×800、390×844、844×390、768×1024、1366×768、1920×1080、2560×1080。手机与平板使用触摸和视口模拟。三张截图取自实际工具站页面。[桌面宽屏](qa/desktop-wide.png) · [手机竖屏](qa/phone-portrait.png) · [手机横屏](qa/phone-landscape.png) · [机器测试结果](qa/browser-results.json)
 
-真机联调还需要个人电脑绑定服务、授权目录代理、实际传输协议、遥测、桌面采集、双屏拓扑、系统输入与中文文本注入。移动端系统候选栏、刘海安全区以及弱网或系统休眠后的恢复需在实体设备上复验。
+待联调的原生能力包括持久绑定、操作系统级键鼠和中文输入、完整硬件遥测、远程切换 Windows 双屏、多 DPI 实机坐标。实体手机、平板、原生目录授权弹窗、跨公网 TURN 和系统休眠恢复仍需现场验证。

@@ -49,6 +49,11 @@
       this.detach();this.session=session;this.setMonitor(session.monitor);
       if(session.stream){
         const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;
+        if(session.frameGeometry)video.addEventListener("resize",()=>{
+          if(this.session!==session||!video.videoWidth||!video.videoHeight)return;
+          if(this.monitor.width===video.videoWidth&&this.monitor.height===video.videoHeight)return;
+          this.monitor={...this.monitor,width:video.videoWidth,height:video.videoHeight};this.layout();this.changed();
+        });
         video.srcObject=session.stream;this.frame.replaceChildren(video);
       }else session.attach(this.frame);
       this.layout();

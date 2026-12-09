@@ -42,6 +42,7 @@
 
 运行：`python3 /opt/class-tools/drop/app.py`（生产由 systemd class-tools-drop.service 管理）
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -980,6 +981,7 @@ def cleanup_once():
     """
     now = _now_ms()
     removed = 0
+    _REMOTE.expire()
     with _LOCK:
         index = _load_index()
         ppt_claims = {}
@@ -1097,6 +1099,160 @@ def _download_url(handler, file_id, session_id, exp_ms=None):
     sig = _sign(file_id, session_id, exp)
     query = urllib.parse.urlencode({"s": session_id, "exp": exp, "sig": sig})
     return "%s/file/%s?%s" % (_public_base(handler), file_id, query)
+
+
+
+class RemoteDirectory:
+    """Short-lived browser shares and WebRTC offers. Access only under self.lock."""
+
+    lease = 90
+    history = 6 * 3600
+    negotiation = 90
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.hosts = {}
+
+    def _expire(self, now):
+        for key, host in list(self.hosts.items()):
+            age = now - host["seen"]
+            if age >= self.history:
+                del self.hosts[key]
+            elif age >= self.lease:
+                host["offers"].clear()
+            else:
+                for peer, row in list(host["offers"].items()):
+                    if now - row["created"] >= self.negotiation:
+                        del host["offers"][peer]
+
+    def expire(self):
+        with self.lock:
+            self._expire(self.clock())
+
+    def _device(self, sid, key, host, now):
+        return dict(id=key, accountSid=sid, source="browser", name=host["name"], system=host["system"],
+                    availability="online" if now - host["seen"] < self.lease else "offline",
+                    permissions=host["permissions"], lastSeen=int(host["seen"] * 1000))
+
+    @staticmethod
+    def _text(body, key, maximum):
+        value = body.get(key, "")
+        if not isinstance(value, str) or len(value) > maximum or any(ord(c) < 32 for c in value):
+            raise HttpError(400, "共享信息格式错误")
+        return value.strip()
+
+    @staticmethod
+    def _sdp(body):
+        sdp = body.get("sdp")
+        if not isinstance(sdp, str) or len(sdp) > 32000 or not sdp.startswith("v=0"):
+            raise HttpError(400, "连接描述无效")
+        return sdp
+
+    @staticmethod
+    def _key(body, expected):
+        value = body.get("key")
+        if not isinstance(value, str) or not value.isascii() or not secrets.compare_digest(value, expected):
+            raise HttpError(403, "本次共享未授权")
+
+    def call(self, sid, action, body):
+        now = self.clock()
+        with self.lock:
+            self._expire(now)
+            if action == "list":
+                return {"devices": [self._device(sid, k, h, now) for k, h in self.hosts.items() if h["sid"] == sid]}
+            if action == "register":
+                owned = [h for h in self.hosts.values() if h["sid"] == sid]
+                if len(self.hosts) >= 512 or len(owned) >= 32 or sum(now-h["seen"] < self.lease for h in owned) >= 8:
+                    raise HttpError(429, "共享电脑过多，请先停止已有共享")
+                name = self._text(body, "name", 60)
+                system = self._text(body, "system", 80)
+                if not name:
+                    raise HttpError(400, "请输入设备名称")
+                permissions = ["status.read"]
+                if body.get("files") is True:
+                    permissions += ["files.list", "files.read"]
+                    if body.get("write") is True:
+                        permissions.append("files.write")
+                if body.get("screen") is True:
+                    permissions.append("screen.view")
+                key = secrets.token_hex(16)
+                secret = secrets.token_urlsafe(32)
+                self.hosts[key] = dict(sid=sid, name=name, system=system, permissions=permissions,
+                                       key=secret, seen=now, offers={}, network=self._text(body, "network", 80))
+                return {"id": key, "key": secret}
+            key = self._text(body, "device", 64)
+            host = self.hosts.get(key)
+            if not host or host["sid"] != sid:
+                raise HttpError(404, "找不到已授权的共享电脑")
+            if action in ("poll", "stop", "answer"):
+                self._key(body, host["key"])
+            if action == "stop":
+                del self.hosts[key]
+                return {}
+            if action == "status":
+                sample = {"sampledAt": int(host["seen"] * 1000)}
+                if host["network"]:
+                    sample["network"] = host["network"]
+                return {"sample": sample}
+            if now - host["seen"] >= self.lease:
+                raise HttpError(410, "电脑共享已离线，请在电脑上重新开启")
+            offers = host["offers"]
+            if action == "poll":
+                host["network"] = self._text(body, "network", 80)
+                host["seen"] = now
+                return {"offers": [dict(peer=p, kind=r["kind"], sdp=r["sdp"]) for p, r in offers.items() if r["state"] == "pending"]}
+            if action == "offer":
+                kind = body.get("kind")
+                grant = {"files": "files.list", "screen": "screen.view"}.get(kind) if isinstance(kind, str) else None
+                if grant not in host["permissions"]:
+                    raise HttpError(403, "电脑未授权这项操作")
+                if len(offers) >= 12:
+                    raise HttpError(429, "电脑正在处理其他连接")
+                peer = secrets.token_hex(16)
+                secret = secrets.token_urlsafe(32)
+                offers[peer] = dict(key=secret, sdp=self._sdp(body), created=now, state="pending", kind=kind)
+                return {"peer": peer, "key": secret}
+            if action == "ice":
+                return {"iceServers": _remote_ice()}
+            peer = self._text(body, "peer", 64)
+            row = offers.get(peer)
+            if not row:
+                raise HttpError(410, "连接请求已结束")
+            if action == "answer":
+                if row["state"] == "pending":
+                    if body.get("deny") is True:
+                        row["state"] = "denied"
+                    else:
+                        row["answer"] = self._sdp(body)
+                        row["state"] = "accepted"
+                    row.pop("sdp")
+                return {}
+            self._key(body, row["key"])
+            if action == "receive":
+                return {"state": row["state"], "sdp": row.get("answer")}
+            if action == "close":
+                del offers[peer]
+                return {}
+            raise HttpError(404, "接口不存在")
+
+
+def _remote_ice():
+    """Only administrator-configured infrastructure; TURN REST credentials expire."""
+    servers = []
+    stun = os.environ.get("DROP_REMOTE_STUN_URL", "").strip()
+    if stun.startswith(("stun:", "stuns:")):
+        servers.append({"urls": stun})
+    turn = os.environ.get("DROP_REMOTE_TURN_URL", "").strip()
+    secret = os.environ.get("DROP_REMOTE_TURN_SECRET", "")
+    if turn.startswith(("turn:", "turns:")) and secret:
+        user = "%d:%s" % (int(time.time()) + 3600, secrets.token_hex(12))
+        password = base64.b64encode(hmac.digest(secret.encode(), user.encode(), "sha1")).decode("ascii")
+        servers.append(dict(urls=turn, username=user, credential=password))
+    return servers
+
+
+_REMOTE = RemoteDirectory()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1278,6 +1434,13 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/ppt-worker/"):
                 return self._route_ppt_worker(path[len("/ppt-worker/"):])
 
+            if path.startswith("/remote/"):
+                if method != "POST":
+                    raise HttpError(405, "方法不支持")
+                auth = self._auth()
+                body = self._read_json(limit=48 * 1024)
+                result = _REMOTE.call(auth["sid"], path[len("/remote/"):], body)
+                return self._send_json(200, dict(ok=True, **result))
             if path == "/open":
                 if method != "POST":
                     raise HttpError(405, "方法不支持")

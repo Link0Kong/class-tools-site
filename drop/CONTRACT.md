@@ -388,3 +388,7 @@ python deploy\ecs_drop.py selftest   # 测试身份真实 E2E（登录/open/20MB
 第一条走模拟转换机，第二条用真实移动宽度的 Web 文件选择器上传、提交，第二个独立浏览器存储读取并逐字节校验原件和两项产物，PowerPoint COM 走部署使用的 run_drop_job/convert_compat。第三条在打印 READY 后保留服务，供原生端用同台主机的 loopback 访问；模拟器应使用对应平台的本机端口映射。服务没有向外网开放端口。假 worker 需 requests、python-pptx、pypdf，Web 回归需 Edge、websocket-client、Pillow；Office 路径另需仓内转换机的依赖与已安装的 PowerPoint。
 
 fixture.json 提供本轮 base、sessionId、fileId、同账号的两张本地测试票、另一账号测试票和该次实际签发的响应。responses 包含 v2.5 文件列表、v2.6 文件列表及 queued、processing、failed、ready 四态详情。每次启动重新生成会话和下载链接。原件和产物分别与 sha256 内同名文件比对。预览 PDF 应有两页；兼容 PPTX 可重新打开且两页标题均保留。样例不含媒体，media_files 为空。下载产物需要带所属账号票，失效重新取详情再下载，原件从 files 行重签。下载原件的有效签名链接属于持有即能下载的能力，切号后服务禁止另一账号列出该会话或获取新的链接。释放夹具时删除原件验证已签产物与原件链接随即失效，并模拟 72 小时到期。
+
+## 网页远程控制的设备发现与信令
+
+同一进程提供 `POST /drop/remote/*`，沿用 class_whoami 验证当前账号。电脑主动授权共享后，服务保存有时限的设备清单、采样和 WebRTC 协商信息。文件正文由两端的文件通道传输；三天文件存储使用原有的 `/drop/upload/*` 与 `/drop/file/*`。接口、会话有效期、可选中继配置及双浏览器验证见[网页远程控制接入契约](../docs/remote-control/CONTRACT.md)。

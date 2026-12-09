@@ -32,6 +32,7 @@
   const root=by("remoteRoot"),section=by("s-remote");
   let host,identity,engine,unwatch,tick,surface,mounted=false,active=false,demo=false,inventory=[],device=null,invSeq=0,dirSeq=0,statSeq=0,providerEpoch=0;
   let tab="files",side="files",sideOpen=true,full=false,savedLayout=null,fold=false,wantDirectory=null,dir=null,dirError="",staged=null,pickTarget=null;
+  let browserHost=null;
   let session=null,opening=null,phase="idle",deskError="",monitorSeq=0,monitorBusy=false;
   let tasks=[],taskSerial=0,samples=new Map(),sampleError="",queryStatus=false;
   const has=p=>!!device?.permissions.includes(p);
@@ -46,6 +47,7 @@
         <div id="rdDevices" class="rd-devices" aria-live="polite"></div>
         <div class="rd-demo-entry"><span id="rdDemoHint"></span><button type="button" class="rd-text" id="rdDemoSwitch"></button></div>
       </div>
+      <div id="rdHost" hidden></div>
       <div id="rdWork" hidden>
         <div class="rd-head"><div class="rd-heading"><button class="rd-crumb" id="rdBack" type="button">${icon("back")} 远程控制 <span>/</span> 我的设备</button>
           <div class="rd-title"><h2 id="rdName"></h2><span id="rdOnline" class="rd-pill"></span><span id="rdDemoBadge" class="rd-demo">本地演示</span></div></div>
@@ -96,11 +98,18 @@
   function notice(text){const el=by("rdFeedback");el.textContent=text;el.hidden=!text;clearTimeout(notice.timer);if(text)notice.timer=setTimeout(()=>el.hidden=true,4500);}
   function setProvider(isDemo){
     const epoch=++providerEpoch;
-    clearSelected();discardTasks();unwatch?.();unwatch=null;engine?.dispose?.();engine=null;demo=isDemo;
+    clearSelected();discardTasks();unwatch?.();unwatch=null;engine?.dispose?.();engine=null;browserHost=null;by("rdHost").hidden=true;demo=isDemo;
     samples.clear();inventory=[];showList();
     try{
       if(isDemo)engine=window.CTRemoteDemo.create(identity.sid);
-      else if(window.ClassToolsRemoteEngineV1)engine=window.ClassToolsRemoteEngineV1.create({headers:()=>alive()?host.headers():{}});
+      else {
+        const provider=window.ClassToolsRemoteEngineV1||window.CTRemoteBrowser;
+        engine=provider.create({headers:()=>alive()?host.headers():{}});
+        if(engine.mountHost){
+          browserHost=engine.mountHost(by("rdHost"),()=>{if(epoch===providerEpoch&&alive()){paintHost();refreshDevices();}});
+          paintHost();
+        }
+      }
       if(engine?.subscribeDevices)unwatch=engine.subscribeDevices(items=>{if(providerEpoch===epoch&&alive()){invSeq++;applyDevices(items);}});
       refreshDevices();
     }catch(err){paintList(err.message);}
@@ -142,26 +151,28 @@
     by("rdListTitle").textContent=demo?"演示电脑":"我的电脑";
     by("rdListHint").textContent=demo?"下列设备与读数均为模拟，文件仅保存在当前页面。":"选择一台已授权的电脑进入设备工作台。";
     by("rdDevices").innerHTML=(error?'<p class="rd-empty">'+esc(error)+'</p>':"")+(inventory.length?inventory.map(d=>
-      '<button type="button" class="rd-device" data-device="'+esc(d.id)+'"><i class="rd-device-icon">'+icon("monitor")+'</i><span><b>'+esc(d.name)+'</b><small>'+esc(d.permissions.includes("status.read")?(d.system||"系统未提供"):"已绑定")+'</small></span><em class="rd-pill" data-state="'+d.availability+'">'+label[d.availability]+'</em>'+icon("chev")+'</button>').join(""):
-      '<div class="rd-list-empty"><i>'+icon("monitor")+'</i><h3>'+(!engine?"远控服务尚未接入":"暂无已授权的电脑")+'</h3><p>'+(!engine?"可进入本地演示，体验桌面操控和文件直传。":"绑定并授权后，电脑会出现在这里。")+'</p></div>');
+      '<div class="rd-device-row"><button type="button" class="rd-device" data-device="'+esc(d.id)+'"><i class="rd-device-icon">'+icon("monitor")+'</i><span><b>'+esc(d.name)+'</b><small>'+esc(d.permissions.includes("status.read")?(d.system||"系统未提供"):"已绑定")+'</small></span><em class="rd-pill" data-state="'+d.availability+'">'+label[d.availability]+'</em>'+icon("chev")+'</button>'+
+      (d.permissions.includes("status.read")?'<button type="button" class="rd-text rd-device-status" data-device-status="'+esc(d.id)+'" aria-label="'+esc("查看 "+d.name+" 的状态")+'">状态</button>':'')+'</div>').join(""):
+      '<div class="rd-list-empty"><i>'+icon("monitor")+'</i><h3>'+(!engine?"远控服务尚未接入":"暂无已授权的电脑")+'</h3><p>'+(!engine?"可进入本地演示，体验桌面操控和文件直传。":(browserHost?"在要访问的电脑上打开本页，展开「共享这台电脑」。":"绑定并授权后，电脑会出现在这里。"))+'</p></div>');
     by("rdDemoHint").textContent=demo?"返回查看账号已授权的设备":"本地演示使用独立的模拟设备";
     by("rdDemoSwitch").textContent=demo?"返回我的电脑":"体验演示设备";
     by("rdRefresh").disabled=!engine;
   }
+  function paintHost(){by("rdHost").hidden=!browserHost||!!device&&!browserHost.active;}
   function showList(){
-    clearSelected();by("rdList").hidden=false;by("rdWork").hidden=true;paintList();
+    clearSelected();by("rdList").hidden=false;by("rdWork").hidden=true;paintList();paintHost();
   }
   function clearSelected(){
     exitImmersive();stopDesktop();dirSeq++;statSeq++;device=null;dir=null;wantDirectory=null;dirError="";staged=null;pickTarget=null;sampleError="";queryStatus=false;
     if(mounted){by("rdSearch").value="";by("rdFeedback").hidden=true;}
   }
-  function selectDevice(id){
+  function selectDevice(id,initialPane){
     clearSelected();device=inventory.find(d=>d.id===id);if(!device)return;
-    side=has("files.list")||has("files.write")?"files":"status";
+    side=initialPane==="status"?"status":has("files.list")||has("files.write")?"files":"status";
     const landscape=root.clientWidth>window.innerHeight&&window.innerHeight<=560;
-    tab=landscape?"desktop":side;sideOpen=!landscape;fold=false;phase="idle";deskError="";
-    by("rdList").hidden=true;by("rdWork").hidden=false;paintDevice();
-    if(available("files.list"))loadDirectory(null);
+    tab=landscape&&!initialPane?"desktop":side;sideOpen=!landscape||!!initialPane;fold=false;phase="idle";deskError="";
+    by("rdList").hidden=true;by("rdWork").hidden=false;paintHost();paintDevice();
+    if(side==="files"&&sideOpen&&available("files.list"))loadDirectory(null);
     if(side==="status"&&has("status.read"))loadStatus();
   }
   function layout(){
@@ -190,7 +201,7 @@
   function paintDevice(){
     if(!device)return;
     by("rdName").textContent=device.name;by("rdOnline").textContent=label[device.availability];
-    by("rdOnline").dataset.state=device.availability;by("rdDemoBadge").hidden=!demo;
+    by("rdOnline").dataset.state=device.availability;by("rdDemoBadge").hidden=!demo&&device.source!=="browser";by("rdDemoBadge").textContent=demo?"本地演示":"网页共享";
     paintDesktop();paintFiles();paintStatus();layout();
   }
   async function loadDirectory(key){
@@ -251,7 +262,7 @@
     const el=by("rdStaging");
     el.innerHTML=staged?'<div class="rd-stage"><b>'+esc(staged.files.length===1?staged.files[0].name:"已选 "+staged.files.length+" 个文件")+'</b><small>'+size(staged.files.reduce((sum,f)=>sum+f.size,0))+' → '+esc(device.name+" · "+staged.path)+'</small>'+(demo?'<small>本地演示文件仅保存在当前页面，退出演示即清空。</small>':"")+'<div><button type="button" class="rd-btn rd-primary" data-send>发送到此电脑</button><button type="button" class="rd-text" data-discard>取消</button></div></div>':"";
   }
-  const words={running:"传输中",paused:"已暂停",interrupted:"传输中断",cancelled:"已取消",failed:"失败",done:"已完成"};
+  const words={committing:"正在写入电脑",running:"传输中",paused:"已暂停",interrupted:"传输中断",cancelled:"已取消",failed:"失败",done:"已完成"};
   const taskDestination=t=>(t.direction==="upload"?"上传至 "+t.path:"从 "+t.path+" 下载至本机")+" · "+size(t.offset)+" / "+size(t.total);
   function paintTasks(){
     const jobs=tasks.filter(t=>t.deviceId===device?.id);
@@ -295,7 +306,7 @@
         if(!current()){await t.engine.cancelTransfer(h.id);return;}t.handle=h;t.total=h.size;t.offset=h.offset||0;
       }
       paintTasks();
-      const result=await t.engine.runTransfer(t.handle.id,{signal,onProgress(offset,total){
+      const result=await t.engine.runTransfer(t.handle.id,{signal,onCommitting(){if(current()){t.state="committing";paintTasks();}},onProgress(offset,total){
         if(!current())return;t.offset=offset;t.total=total;updateProgress(t);
       }});
       if(!current())return;
@@ -364,15 +375,16 @@
   function paintDesktop(){
     if(!surface||!device)return;
     const connected=!!session&&phase==="connected",armed=connected&&surface.armed;
-    const modes={idle:"按需开启",connecting:"连接中",reconnecting:"重连中",connected:armed?(surface.focused()?"正在操控":"操控已就绪 · 点击画面"):"仅查看"};
+    const modes={idle:!has("screen.view")?"屏幕未授权":!has("input.send")?"仅可预览":"按需开启",connecting:"连接中",reconnecting:"重连中",connected:armed?(surface.focused()?"正在操控":"操控已就绪 · 点击画面"):"仅查看"};
     by("rdMode").textContent=modes[phase];by("rdMode").dataset.active=String(connected);
     by("rdControl").querySelector("span").textContent=armed?"结束操控":"开始操控";
     by("rdControl").setAttribute("aria-label",armed?"结束操控":"开始操控");
+    by("rdControl").hidden=!has("input.send");
     by("rdControl").disabled=!(available("input.send")&&available("screen.view"))||monitorBusy||["connecting","reconnecting"].includes(phase);
     by("rdStop").hidden=phase==="idle";by("rdPreview").hidden=!available("screen.view")||phase!=="idle";
     by("rdBlank").hidden=connected;by("rdFrame").hidden=!connected;
     by("rdBlankTitle").textContent=phase==="reconnecting"?"正在重新连接":phase==="connecting"?"正在连接桌面":device.availability==="offline"?"设备已离线":device.availability==="pending"?"等待设备授权":!has("screen.view")?"未获授权查看屏幕":"桌面预览未开启";
-    by("rdBlankHint").textContent=deskError||(phase==="reconnecting"?"连接恢复后可重新开始操控":"文件和设备状态可独立使用");
+    by("rdBlankHint").textContent=deskError||(device.source==="browser"&&phase==="connecting"?"请在电脑端选择共享屏幕，或拒绝本次请求":phase==="reconnecting"?"连接恢复后可重新开始操控":"文件和设备状态可独立使用");
     by("rdView").dataset.focus=String(!!(armed&&surface.focused()));
     const opts=has("screen.view")?(session?.monitors||device.monitors||[]):[],select=by("rdMonitor");
     const optHTML=opts.map((m,i)=>'<option value="'+esc(m.id)+'">'+esc(m.name||"显示器 "+(i+1))+'</option>').join("");
@@ -433,6 +445,7 @@
     by("rdStatusRefresh").onclick=loadStatus;by("rdDisconnect").onclick=()=>{if(demo)engine.reconnectDemo();};
     root.addEventListener("click",e=>{
       const b=e.target.closest("button");if(!b||b.disabled)return;
+      if(b.dataset.deviceStatus){selectDevice(b.dataset.deviceStatus,"status");return;}
       if(b.dataset.device){selectDevice(b.dataset.device);return;}
       if(b.dataset.pane){pane(b.dataset.pane);return;}
       if(b.dataset.dir){loadDirectory(b.dataset.dir);return;}
@@ -461,12 +474,12 @@
     window.addEventListener("pagehide",reset);
   }
   function leave(){
-    if(!active)return;active=false;clearInterval(tick);tick=0;exitImmersive();stopDesktop();
+    if(!active)return;active=false;if(browserHost?.active)browserHost.stop();clearInterval(tick);tick=0;exitImmersive();stopDesktop();
   }
   function reset(){
     if(!mounted)return;
     leave();++providerEpoch;++invSeq;clearSelected();discardTasks();unwatch?.();unwatch=null;
-    engine?.dispose?.();engine=null;identity=null;inventory=[];samples.clear();demo=false;
+    engine?.dispose?.();engine=null;browserHost=null;by("rdHost").hidden=true;identity=null;inventory=[];samples.clear();demo=false;
     by("rdWork").hidden=true;by("rdList").hidden=true;by("rdPicker").value="";
     for(const id of ["rdDevices","rdName","rdOnline","rdPath","rdCrumbs","rdEntries","rdStats","rdStaging","rdTasks","rdResolution","rdSampleState","rdMonitor","rdFoldIdentity"])by(id).replaceChildren();
   }

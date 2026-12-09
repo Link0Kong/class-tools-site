@@ -74,13 +74,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def browser(downloads):
+def browser(downloads, *, handler=Handler, init=INIT, site=None, flags=()):
     assert_test_identity(TEST_SID, TEST_NAME)
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, open(Path(profile)/"edge.log", "wb") as log:
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, open(Path(profile)/"edge.log", "wb") as log:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         process = subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--disable-background-networking", "--disable-sync",
             "--no-first-run", "--remote-debugging-port=0", "--user-data-dir="+profile,
-            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost", "about:blank"],
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost", *flags, "about:blank"],
             stdin=subprocess.PIPE, stdout=log, stderr=log)
         try:
             portfile = Path(profile) / "DevToolsActivePort"
@@ -97,9 +97,9 @@ def browser(downloads):
             page.evaluate("document.readyState")
             page.send("Page.enable")
             page.send("Browser.setDownloadBehavior", {"behavior":"allow","downloadPath":str(downloads)})
-            page.send("Page.addScriptToEvaluateOnNewDocument", {"source":INIT.replace("IDENTITY",json.dumps(
+            page.send("Page.addScriptToEvaluateOnNewDocument", {"source":init.replace("IDENTITY",json.dumps(
                 {"sid":TEST_SID,"name":TEST_NAME,"token":"remote-loopback-only","is_admin":False}))})
-            page.send("Page.navigate", {"url":f"http://127.0.0.1:{server.server_port}/"})
+            page.send("Page.navigate", {"url":site or f"http://127.0.0.1:{server.server_port}/"})
             yield page
         finally:
             try:

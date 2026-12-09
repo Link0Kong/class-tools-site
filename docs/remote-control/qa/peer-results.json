@@ -1,0 +1,38 @@
+{
+  "browser": "Edg/158.0.4370.61",
+  "environment": "Windows / two isolated Edge profiles / loopback / test identity / native tab capture",
+  "uploadBytes": 262914,
+  "uploadSHA256": "7bb97232e5bdd36d9a695cf693b828bb2dc62dc5724cbe110b2746d2ed8d7bac",
+  "resumedBytes": 7168000,
+  "resumedSHA256": "429b7847a93f4ad1c003ed465db753cbcb057d489e015a6dd56a41d7281c4ead",
+  "captureSize": [
+    800,
+    420
+  ],
+  "screenshots": {
+    "peer-desktop-wide": [
+      1920,
+      1080
+    ],
+    "peer-phone-portrait": [
+      390,
+      844
+    ],
+    "peer-phone-landscape": [
+      844,
+      390
+    ]
+  },
+  "passed": [
+    "从设备清单单独查看状态，文件通道和屏幕会话均未创建",
+    "390×844 查看状态、进入授权子目录并下载，磁盘字节一致，屏幕申请及捕获均为零",
+    "跨浏览器分片上传至真实目录句柄，SHA-256 一致",
+    "独立预览请求可拒绝；同意后通过 WebRTC 观看隔离浏览器测试标签页，系统输入禁用",
+    "同连接暂停续传，分片偏移无重复，沉浸与横竖屏切换继续传输，最终 SHA-256 一致",
+    "已确认部分字节后取消上传，目标目录没有残留文件",
+    "同名上传被拒绝，保留原文件",
+    "零字节文件完成落盘",
+    "电脑端停止共享会终止画面并移除设备",
+    "只读回退通过原生文件输入共享磁盘文件，两端字节一致，读端无法上传或预览"
+  ]
+}
