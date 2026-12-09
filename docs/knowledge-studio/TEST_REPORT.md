@@ -108,4 +108,20 @@ python -X utf8 web/deploy/tests/test_knowledge_ai_format.py
 
 证据见[封面展示](qa/reader-cover.png)、[附件操作菜单](qa/attachment-menu.png)、[手机长按附件菜单](qa/attachment-menu-mobile.png)、[函数实验控件](qa/function-controls.png)、[表格控件](qa/table-attachment.png)、[文章阅读页](qa/reader-share.png)、[分享面板](qa/share-panel.png)、[手机分享面板](qa/share-panel-mobile.png)、[结构图](qa/mermaid-reader.png)、[附件回执](qa/attachment-browser.json)和[分享回执](qa/share-browser.json)。本轮 Playwright 临时环境放在 `work/share-verify`（约 43 MB），使用本机 Edge 158.0.4370.61；验收后删除。未执行生产部署、版本号变更、签名或客户端发包。
 
+## 2026-12-09 五端原生适配复验
+
+本轮按「五端知识工坊」推进，保留共享 KMD 协议，重点补原生外壳、系统能力和窗口/安全区适配。Android 和 HarmonyOS 的阅读内核仍是共享网页，不能把本轮表述为原生重写正文渲染器；小程序继续使用原生子集渲染，Windows 继续使用系统浏览器登录。
+
+| 端 | 实测结果 |
+| --- | --- |
+| Web | 手动浅/深外观会同步 `theme-color`，系统状态栏颜色不再只跟系统；阅读器保留安全区、系统分享和右键附件菜单。`session.js`、`reader.js` 通过 Node 语法检查；此前 60 组宽度/主题适配复核仍是基线。 |
+| Android | 知识广场改为 Material 3 卡片、骨架、下拉刷新、搜索清除、空态/错误态、滚动自动加载；WebView 使用主题背景、禁用多窗口和过滚动条。`:app:testDebugUnitTest --offline` 为 **192 suite、2152 项、0 失败、2 跳过**；`:app:compileDebugKotlin` 成功。beta3（versionCode 202）源码和更新记录已就绪，但本地工作区发布门禁拒绝打包，需受保护版本管理候选构建后上传。 |
+| 微信 | 广场/阅读增加骨架、安全区底距、卡片列表和返回滚动恢复；阅读页补 `onAddToFavorites` 与书签轻触反馈。官方 `knowledge_test.cjs` 通过；开发者工具逐篇打开六篇文章、收藏、私有插图授权/离线/撤回链路通过；`unit.js` **620 通过、1 个既有电费断言失败**，未改电费实现。 |
+| HarmonyOS | 知识页顶栏加入系统分享，Share Kit 分享当前正文链接；主题、系统字体缩放、品牌强调色和系统栏图标通过原生桥接。SDK 26 `default@CompileArkTS` 成功，未签名 HAP **3,668,750 B**；`scripts/test.ps1` **527 通过、0 失败**。真机手势和系统分享面板仍待设备验收。 |
+| Windows | 知识页升级为原生启动台：系统浏览器打开、复制链接、二维码手机接力，以及 760 px 断点下的两栏/单栏切换。WinUI x64 Debug 编译成功；`ClassTools.Tests` **252 通过**；`knowledge_ui_check.ps1` 在真实窗口 UI Automation 树中找到两个入口并生成截图。 |
+
+证据见[微信广场](evidence/wechat-plaza.png)和[Windows 原生启动台](qa/windows-knowledge.png)。Android 未生成可用设备截图；HarmonyOS 无设备。Android 的本地 beta 发布因仓内 `requireManagedBuild` 门禁被拒绝，未绕过该门禁，待受保护版本管理节点构建和确认。
+
 数据库测试对 PostgreSQL 主机和数据库名有专门限制，环境设置见 [API](API.md)。各端编译、开发工具和设备用例见[多端兼容矩阵](PLATFORM_COMPATIBILITY.md)。
+
+

@@ -8,6 +8,22 @@
 4. HarmonyOS ArkWeb 接入共享页面。Windows 与本机 WPF 控制端复用系统浏览器和网页班级登录，控制端身份不映射为知识管理员。
 5. 在各端运行本地回归、构建和可用的设备验收。仅本地测试环境可发布验收文章。
 
+## 2026-12-09 原生适配增强
+
+本轮不改 KMD 协议或服务端权限，只把知识工坊的原生外壳、系统能力和不同窗口尺寸接好。网页仍是完整 KMD 渲染器；Android/HarmonyOS 的阅读内核仍是共享网页，但原生侧负责会话、主题、字体缩放、分享、返回和窗口安全。
+
+| 客户端 | 本轮原生变化 | 验证 |
+| --- | --- | --- |
+| Web | 手动浅/深外观同步浏览器 `theme-color`，状态栏颜色不再只跟系统；保留安全区、系统分享和单手阅读操作。 | `session.js`/`reader.js` 语法检查；此前 60 组适配回归继续有效。 |
+| Android | 知识广场改为 Material 3 卡片、骨架、下拉刷新、搜索清除、空态/错误态和滚动自动加载；封面按卡片尺寸解码，只在可见且前台时读取。阅读 WebView 使用主题背景、禁用多窗口弹出和过滚动条，减少暗色首帧。 | `:app:testDebugUnitTest --offline`：192 个 suite、2152 项、0 失败、2 跳过；`:app:compileDebugKotlin` 成功；beta3（versionCode 202）源码和版本号已就绪，但本地工作区发布门禁拒绝打包，需走受保护版本管理候选构建。 |
+| 微信 | 广场/阅读加载骨架、安全区底距和卡片化文章列表；打开文章返回后恢复广场滚动位置；补充收藏菜单 `onAddToFavorites`、书签轻触反馈和文章分享卡。 | `knowledge_test.cjs` 通过；官方开发者工具六篇发布文章、收藏、媒体授权/离线和撤回链路通过；`unit.js` 620 通过，1 个既有电费断言失败，未改电费实现。 |
+| HarmonyOS | 知识页顶栏加入系统「分享」，通过 Share Kit 分享当前正文链接；原生主题、系统字体缩放和品牌强调色通过消息桥传给阅读器；系统栏图标随深色切换。 | SDK 26 `default@CompileArkTS` 成功；`scripts/test.ps1` 527 通过、0 失败；HAP 未签名产物 3,668,750 B；设备手势/分享面板仍待真机。 |
+| Windows | 知识页改为原生启动台：系统浏览器按钮、复制链接、二维码手机接力，以及宽屏两栏/窄屏单栏自适应。 | WinUI x64 Debug 编译成功；`ClassTools.Tests` 252 通过；`knowledge_ui_check.ps1` 在真实窗口的 UI Automation 树中找到两个入口并生成截图。 |
+
+原生边界仍然明确：Android/HarmonyOS 的 KMD 正文显示复用共享网页内核，不能把本轮描述为「原生重写渲染器」；小程序继续使用原生 KMD 子集渲染；Windows 保持系统浏览器登录。这样避免五套渲染器对同一文章产生不同排版和兼容性漂移。
+
+微信广场、Windows 真实窗口截图分别见 [wechat-plaza.png](evidence/wechat-plaza.png)、[windows-knowledge.png](qa/windows-knowledge.png)。
+
 ## 依据与边界
 
 Android Developers 说明传统 JavaScriptInterface 会在所有 frame 暴露对象。知识页用内存消息、HTTPS 目标来源限制与顶层地址检查。[Android WebView 安全指南](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)
@@ -18,10 +34,10 @@ Android Developers 说明传统 JavaScriptInterface 会在所有 frame 暴露对
 
 | 客户端 | 实际交付 | 本地证据 | 待验 |
 | --- | --- | --- | --- |
-| Android 枫丹工具箱 | Compose 原生知识广场、实时搜索、最新/推荐/热门/收藏/历史、分页、授权创作入口；阅读和编辑使用受限 WebView；站点分享链接解析、系统分享、系统文件选择器导入与 8 MiB 以内 Blob 导出。按返回键先退出当前网页历史，再返回广场和原工具导航。 | JDK 17，Gradle offline `:app:testDebugUnitTest`，192 个 suite 共 **2151 项，2149 通过，2 跳过，0 失败**。两项跳过用例需显式开启 staging，分别为在线登录读取和 PPT 在线媒体。已验证可信分享地址、会话请求头、搜索参数、六篇原生封面解码及像素结果。 | API 37 的 ct-a37-tall 分别用只读冷启动、旧快照和关闭加速尝试，ADB 始终显示 offline，已停止测试进程。未取得新原生界面、真实 WebView 消息投递、SAF 文件保存、系统返回或设备截图；待经独立授权的候选构建运行该链路。 |
+| Android 枫丹工具箱 | Compose 原生知识广场、实时搜索、最新/推荐/热门/收藏/历史、分页、授权创作入口；阅读和编辑使用受限 WebView；站点分享链接解析、系统分享、系统文件选择器导入与 8 MiB 以内 Blob 导出。按返回键先退出当前网页历史，再返回广场和原工具导航。 | JDK 17，Gradle offline `:app:testDebugUnitTest`，192 个 suite 共 **2152 项，2150 通过，2 跳过，0 失败**。两项跳过用例需显式开启 staging，分别为在线登录读取和 PPT 在线媒体。已验证可信分享地址、会话请求头、搜索参数、六篇原生封面解码及像素结果。 | API 37 的 ct-a37-tall 分别用只读冷启动、旧快照和关闭加速尝试，ADB 始终显示 offline，已停止测试进程。未取得新原生界面、真实 WebView 消息投递、SAF 文件保存、系统返回或设备截图；待经独立授权的候选构建运行该链路。 |
 | 微信 | 原生分包广场与阅读器，查询、收藏、阅读进度、朋友/朋友圈分享、受限 MathML 图形、静态 SVG、表格、图表数据、声明式函数与实验、测验、分步及播放。逐批向 WXML 传递内容；隐藏时清除文章和播放计时器，重新打开需重新判权。 | 官方 WCC、WCSC 编译通过；`tests/knowledge_test.cjs` 对六篇协议文档通过。`tests/knowledge_devtools.cjs` 在官方开发者工具内逐篇打开六篇服务端发布的文章，验证二次函数从初值改变至 −2，重置、自测正确反馈、收藏、返回广场、撤回后的旧链接 404 与清除正文均通过。[广场](evidence/wechat-plaza.png) · [二次函数](evidence/wechat-quadratic.png) | 工具环境使用虚构凭据、单独项目和 loopback API；正式 request 域名配置、截图在真机上的贴合程度、分享发送到真实群聊、平台主体类型尚待人工核验。 |
-| HarmonyOS | 工具目录、精确匹配 `/knowledge/` 的 App Linking、受限 ArkWeb、进度与重试、返回历史、仅在主窗口加载受信地址时发送同源会话。 | SDK 26，`default@CompileArkTS` 成功；`hdc list targets` 显示空。 | 未生成 HAP，尚待在设备验证消息投递、手势/返回、主题、上传与导出；外部 HTTPS 参考链接交给浏览器。 |
-| Windows 班级客户端 | WinUI 导航与搜索目录注册，页面通过系统浏览器进入知识广场或创作工作台。 | WinUI Debug 编译成功，`ClassTools.Tests` **209 项通过**。隔离源码副本按正常 `--tab=knowledge` 启动真实窗口，独立目录恢复虚构读者 DPAPI 会话，测试注入的 HttpClient 拒绝网络请求，UI Automation 找到两处操作入口。[实际窗口](evidence/windows-knowledge.png) | 操作系统默认浏览器需要另行通过网页身份校验；共享阅读器的内容流程见网页验收。 |
+| HarmonyOS | 工具目录、精确匹配 `/knowledge/` 的 App Linking、受限 ArkWeb、进度与重试、返回历史、系统分享、主题/字体桥接，仅在主窗口加载受信地址时发送同源会话。 | SDK 26，`default@CompileArkTS` 成功；未签名 HAP 3,668,750 B；`scripts/test.ps1` **527 通过、0 失败**；`hdc list targets` 显示空。 | 尚待在设备验证消息投递、手势/返回、系统分享面板、上传与导出；外部 HTTPS 参考链接交给浏览器。 |
+| Windows 班级客户端 | WinUI 导航与搜索目录注册，页面通过系统浏览器进入知识广场或创作工作台。 | WinUI x64 Debug 编译成功，`ClassTools.Tests` **252 项通过**。隔离源码副本按正常 `--tab=knowledge` 启动真实窗口，独立目录恢复虚构读者 DPAPI 会话，测试注入的 HttpClient 拒绝网络请求，UI Automation 找到两处操作入口并生成二维码启动台截图。[实际窗口](qa/windows-knowledge.png) | 操作系统默认浏览器需要另行通过网页身份校验；共享阅读器的内容流程见网页验收。 |
 | 电脑服务控制端 | WPF「知识工坊」导航及内容管理、创作与草稿、知识广场三处入口，打开共享页面对应路由。 | .NET Debug 编译成功。离屏创建真实 MainWindow 并触发左侧导航，核对三个按钮，未触发窗口 Loaded 的在线监控。[实际面板](evidence/console-knowledge.png) | 管理员权限由知识服务认定；二次登录及三种路由的正式环境跳转，待获准部署后核验。 |
 
 微信全仓 `node tests/unit.js` 首次返回 **619 通过，2 失败**。两项均在原有电费页测试中：`power 页增量 43：13/16 隐藏 24h（自动 7 天）+ 自然周期同期比较 + 切回实时房恢复 24h` 读取空比较结果的 basis，`power 页 v2：75 天历史 → 30d 同期比较显示（70d 分片请求 3 次）+ 徽标带本月基准` 未产生期望的 30 天比较值。本任务没有改动电费实现或上述断言。12 月 3 日 00:09 的复跑结果为 **620 通过，1 失败**。该次电费增量 43 的「24h 今日 0.20 vs 昨日 0.10 → +100%」断言失败，75 天比较通过。知识目录、页面主题和既有合规扫描均通过。

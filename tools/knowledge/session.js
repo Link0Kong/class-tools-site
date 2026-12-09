@@ -5,12 +5,16 @@ let embeddedReady;
 const nativeReady = new Promise((resolve) => (embeddedReady = resolve));
 function theme(value) {
   const preference = value || localStorage.getItem("zq_appearance_v1") || "system";
-  document.documentElement.dataset.theme =
+  const resolved =
     preference === "system"
       ? matchMedia("(prefers-color-scheme: dark)").matches
         ? "dark"
         : "light"
       : preference;
+  document.documentElement.dataset.theme = resolved;
+  const chrome = resolved === "dark" ? "#111614" : "#f4f0e6";
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
+    meta.setAttribute("content", chrome);
 }
 export function identity() {
   if (nativeMode) return embedded;
