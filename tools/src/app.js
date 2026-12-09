@@ -3564,7 +3564,7 @@ var TOOLS=[
  {k:"settings",n:"设置",d:"外观、备份与协议"},
  {k:"workbench",n:"工作台",d:"今日课程、个人任务和最新通知"},
  {k:"map",n:"地图",d:"校园 2.5D 地图与道路导航"},
- {k:"knowledge",n:"知识工坊",d:"阅读、创作与分享可交互的知识讲解",url:"/knowledge/"},
+ {k:"knowledge",n:"知识工坊",d:"阅读班级文章与互动讲解"},
  {k:"jw",n:"教务",d:"成绩、选课与考试",url:"http://210.34.74.77/sso.jsp"},
  {k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位；官方入口卡"}];
 
@@ -3686,6 +3686,7 @@ function gotoTab(k,noScroll){
   if(k==="draw"||k==="group"){try{if(typeof renderGroupUI==="function"&&k==="group")groupEnter();}catch(e){}}
   if(k==="hw"){renderHW();HW.pull();marksPull(false);try{if(typeof TK!=="undefined"&&TK&&TK.enter)TK.enter();}catch(e){}}
   if(k==="nt"){renderNT();renderNoticeFrame();NT.pull();marksPull(false);}
+  if(k==="knowledge"){try{KNOWLEDGE.ensure();}catch(e){}}
   if(k==="ntadmin"){try{if(typeof NTADMIN!=="undefined"&&NTADMIN&&NTADMIN.enter)NTADMIN.enter();}catch(e){}}
   if(k==="roll"){renderRoll();marksPull(false);}
   if(k==="committee") renderCommittee();
@@ -11090,7 +11091,7 @@ function enterClass(r){
   if(r.sid!==AUTH.sid){CM_LEAGUE=null;CM_LEAGUE_ERR="";CM_LEAGUE_P=null;CM_EDIT=false;rosterChoiceVersion++;resetRosterSearch("cmSearch");}
   AUTH.acc=r.sid; AUTH.sid=r.sid; AUTH.name=r.name||""; AUTH.role=r.role||""; AUTH.badge=r.badge||""; AUTH.is_admin=!!r.is_admin; AUTH.token=r.token; AUTH.ready=true;
   identityStore({token:r.token,sid:r.sid,name:r.name,role:r.role||"",badge:r.badge||"",is_admin:!!r.is_admin,ts:Date.now()});
-  if(!nativeTool && location.hash==="#tab=knowledge"){openKnowledgeStudio();return;}
+  if(!nativeTool && location.hash==="#tab=knowledge"){setTimeout(function(){try{gotoTab("knowledge");}catch(e){}},0);return;}
   if(!nativeTool)try{localStorage.setItem("zq_last_identity",JSON.stringify({sid:r.sid,name:r.name}));}catch(e){}
   document.body.classList.remove("id-locked");
   var g=$("#idgate"); if(g)g.style.display="none";
@@ -19358,19 +19359,68 @@ var UG=(function(){
    回退：链接型工具没有页面，不写 CURTAB / history / POS；恢复路径（POS / popstate / renderTabs）
         也不会落到链接型工具，避免无手势自动打开外站。 */
 var JW_URL="http://210.34.74.77/sso.jsp";
-function openKnowledgeStudio(){
-  if(!AUTH.ready)return;
-  var path="/knowledge/";
-  try{
-    var pending=sessionStorage.getItem("knowledge.return");
-    sessionStorage.removeItem("knowledge.return");
-    var target=new URL(pending||path,location.origin);
-    if(target.origin===location.origin&&target.pathname===path)path=target.pathname+target.search+target.hash;
-  }catch(e){}
-  if(location.protocol==="file:"){location.assign("https://tool.furina.fun"+path);return;}
-  if(location.hash==="#tab=knowledge")history.replaceState(null,"",location.pathname+location.search+"#tab=workbench");
-  location.assign(path);
-}
+/* 知识工坊作为普通工具内嵌在 #s-knowledge；只在首次进入时加载 iframe，切 tab 不重建。
+   独立 /knowledge/ 页面仍保留给分享链接和管理控制台，但普通入口不再跳转。 */
+var KNOWLEDGE=(function(){
+  var frame=null,wait=null,retry=null,loaded=false,timer=0;
+  function target(){
+    var src="/knowledge/?embed=1";
+    try{
+      var pending=sessionStorage.getItem("knowledge.return");
+      sessionStorage.removeItem("knowledge.return");
+      if(pending){
+        var u=new URL(pending,location.origin);
+        if(u.origin===location.origin&&u.pathname==="/knowledge/"){
+          /* 管理控制台的创作/管理入口仍在独立页打开，普通阅读则回到内嵌工具。 */
+          if(/^#(studio|admin|edit|new|import|recover)/.test(u.hash)){
+            location.assign(u.pathname+u.search+u.hash);
+            return null;
+          }
+          ["article","share","slot"].forEach(function(k){
+            var v=u.searchParams.get(k);
+            if(v)src+="&"+k+"="+encodeURIComponent(v);
+          });
+          if(u.hash)src+=u.hash;
+        }
+      }
+    }catch(e){}
+    return src;
+  }
+  function ensure(){
+    if(frame)return frame;
+    frame=$("#knowledgeFrame");wait=$("#knowledgeWait");retry=$("#knowledgeRetry");
+    if(!frame)return null;
+    function settle(ok){
+      loaded=!!ok;clearTimeout(timer);
+      if(wait)wait.hidden=true;
+      if(retry)retry.hidden=!!ok;
+    }
+    frame.addEventListener("load",function(){settle(true);});
+    frame.addEventListener("error",function(){settle(false);});
+    if(retry)retry.addEventListener("click",reload);
+    var refresh=$("#khRefresh");
+    if(refresh)refresh.addEventListener("click",reload);
+    if(wait)wait.hidden=false;
+    timer=setTimeout(function(){if(!loaded){if(wait)wait.hidden=false;if(retry)retry.hidden=false;}},10000);
+    var src=target();
+    if(!src)return null;
+    frame.src=src;
+    return frame;
+  }
+  function reload(){
+    if(!frame){ensure();return;}
+    loaded=false;
+    if(wait)wait.hidden=false;
+    if(retry)retry.hidden=true;
+    try{frame.contentWindow.location.reload();}catch(e){frame.src="/knowledge/?embed=1&r="+Date.now();}
+  }
+  return {ensure:ensure,reload:reload,hasFrame:function(){return !!frame;}};
+})();
+window.addEventListener("message",function(e){
+  if(e.origin!==location.origin||!e.data||e.data.type!=="ct-knowledge-login")return;
+  try{identityClear();}catch(err){}
+  location.reload();
+});
 /* 链接型工具判定：目前只有 jw；今后任何带 url 的 TOOLS 条目都按同一规则处理 */
 function isLinkTool(k){
   if(k==null||k==="")return false;
@@ -19408,7 +19458,6 @@ function firstPageTab(home){
 (function(){
   var _gotoTab=gotoTab;
   gotoTab=function(k,noScroll){
-    if(k==="knowledge"){openKnowledgeStudio();return;}
     if(isLinkTool(k)){try{openJwDirect();}catch(e){}return;}
     /* 大屏是覆盖层而不是 #s- 页面：卡片/工具栏入口统一在这里打开，不切 CURTAB/history */
     if(k==="stage"){try{if(window.__openStage)window.__openStage();}catch(e){}return;}

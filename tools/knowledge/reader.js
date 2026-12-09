@@ -455,7 +455,6 @@ export async function reader(ctx) {
     node("span", { class: "reading-meter", title: "阅读进度" }, meterFill, meterValue),
     me ? engage("bookmark", "bookmarked", "收藏", "已收藏") : null,
     me ? engage("like", "liked", "点赞", "已点赞") : null,
-    response.canEdit ? btn("编辑草稿", () => navigate(route("edit", aid)), "", "pen") : null,
   );
   actions.append(actionsMain, actionsAside);
   async function comments() {

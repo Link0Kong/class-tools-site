@@ -327,6 +327,18 @@ nav a[aria-current="page"] {
   color: var(--ink);
 }
 
+/* 内嵌到班级工具的知识工坊：去掉独立页头，只保留广场/阅读内容 */
+html[data-knowledge-embed] {
+  --header-h: 0px;
+}
+html[data-knowledge-embed] body > header,
+html[data-knowledge-embed] .skip {
+  display: none;
+}
+html[data-knowledge-embed] main {
+  padding-top: clamp(10px, 2vw, 24px);
+}
+
 /* ── 版心与页头 ───────────────────────────────────────────── */
 
 main {

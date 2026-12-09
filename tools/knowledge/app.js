@@ -1,5 +1,5 @@
 import { main, node, btn, select, route, toast, dateLabel, icon } from "./ui.js";
-import { api, identity, waitSession, nativeMode, recoverAll, activeToken, loadArticle } from "./session.js";
+import { api, identity, waitSession, nativeMode, embedMode, recoverAll, activeToken, loadArticle } from "./session.js";
 import { articleAssets, coverId } from "./assets.js";
 
 const statusLabels = {
@@ -10,6 +10,7 @@ const statusLabels = {
   withdrawn: "已撤回",
   archived: "已归档",
 };
+if (embedMode) document.documentElement.dataset.knowledgeEmbed = "";
 let cleanup = () => {},
   serial = 0,
   navigation = 0;
@@ -27,6 +28,10 @@ function recoveryChoices(records) {
   });
 }
 function login() {
+  if (embedMode) {
+    parent.postMessage({ type: "ct-knowledge-login" }, location.origin);
+    return;
+  }
   if (nativeMode) {
     toast("请返回客户端重新登录");
     return;
@@ -181,7 +186,7 @@ async function plaza(ctx, studio = false) {
       node("h1", {}, title),
       node("p", { class: "lede" }, lede),
     ),
-    ctx.me?.canCreate
+    ctx.me?.canCreate && studio
       ? node(
           "div",
           { class: "hero-actions" },
@@ -489,8 +494,6 @@ async function openPage(to, replace = false) {
       }
     }
     if (!alive()) return;
-    document.querySelector("#studioLink").hidden = !me?.canCreate;
-    document.querySelector("#adminLink").hidden = !me?.isAdmin;
     for (const a of document.querySelectorAll("nav a")) {
       a.removeAttribute("aria-current");
       const target =

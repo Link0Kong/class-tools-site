@@ -1,5 +1,6 @@
 import { id } from "./ui.js";
 export const nativeMode = new URL(location.href).searchParams.get("native") === "1";
+export const embedMode = new URL(location.href).searchParams.get("embed") === "1";
 let embedded = null;
 let embeddedReady;
 const nativeReady = new Promise((resolve) => (embeddedReady = resolve));
