@@ -16,6 +16,9 @@ tools/tests/**/*.png
 tools/tests/**/*.jpg
 tools/tests/**/*.log
 !tools/tests/**/*.py
+!tools/tests/_qa_v2/
+tools/tests/_qa_v2/*
+!tools/tests/_qa_v2/_cdp.py
 _audit/_tmp/
 *.zip
 *.7z
