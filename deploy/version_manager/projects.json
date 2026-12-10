@@ -1,6 +1,6 @@
 {
   "web": {
-    "name": "网页端",
+    "name": "网页版",
     "channels": [
       "ecs",
       "oss"
@@ -29,6 +29,7 @@
   },
   "server": {
     "name": "共享服务端",
+    "retired": true,
     "channels": [
       "ecs",
       "cloud-functions"
@@ -68,7 +69,7 @@
     "adapter": "server"
   },
   "android": {
-    "name": "Android",
+    "name": "Android 版",
     "channels": [
       "ecs",
       "oss"
@@ -103,7 +104,7 @@
     "adapter": "android"
   },
   "harmony": {
-    "name": "HarmonyOS",
+    "name": "鸿蒙版",
     "channels": [
       "delivery",
       "appgallery"
@@ -141,7 +142,7 @@
     "adapter": "mp"
   },
   "windows": {
-    "name": "Windows",
+    "name": "Windows 客户端",
     "channels": [
       "delivery",
       "platform"
@@ -161,7 +162,7 @@
     "adapter": "windows"
   },
   "console": {
-    "name": "枫丹工具箱",
+    "name": "服务控制台",
     "channels": [
       "delivery"
     ],
@@ -216,6 +217,7 @@
   },
   "showcase": {
     "name": "展示官网",
+    "retired": true,
     "channels": [
       "ecs"
     ],
@@ -241,6 +243,7 @@
   },
   "collector": {
     "name": "本机采集与云端通知服务",
+    "retired": true,
     "channels": [
       "local",
       "ecs"

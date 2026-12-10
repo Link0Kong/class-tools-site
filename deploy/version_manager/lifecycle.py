@@ -223,6 +223,9 @@ class Lifecycle:
 
     def target(self,key,action,channel=""):
         if action in ("release","review"):
+            if self.projects[key].get("retired"):
+                from workspace import RETIRED_MESSAGE
+                raise ValueError(RETIRED_MESSAGE)
             if self.active(key): raise ValueError("已有锁定快照")
             report=self.report(key,manual=action=="release")
             if report["errors"]: raise ValueError("；".join(report["errors"]))

@@ -4,6 +4,7 @@ import contextlib
 import getpass
 import json
 import os
+import re
 import sqlite3
 import sys
 import urllib.error
@@ -78,6 +79,17 @@ def request(action, project="", data=None, ident=None):
     return {"schema_version":1,"action":action,"project":project,"data":data or {},"request_id":ident or uid()}
 
 
+def project_config():
+    return json.loads((HERE/"projects.json").read_text("utf8"))
+
+
+def visible_projects(rows):
+    # The installed desktop and protected node may be upgraded independently.
+    config = project_config()
+    return [{**row, "name":config.get(row["project"],{}).get("name",row["name"])}
+            for row in rows if not config.get(row["project"],{}).get("retired")]
+
+
 def connect():
     # Run once when commissioning the manual-release host. Preserve the source ledger and its history.
     config = CONFIG if CONFIG.is_file() else ENROLLED
@@ -90,7 +102,9 @@ def connect():
         if any((LOCAL/"outbox").glob("*.json")):
             raise ValueError("本机有尚未确认的登记，请先重放再接入")
         units = {}
-        for key in json.loads((HERE/"projects.json").read_text("utf8")):
+        for key, config in project_config().items():
+            if config.get("retired"):
+                continue
             entries = pool(db,key)
             doc = workspace.document(db,key)
             if entries or doc["revision"]:
@@ -133,7 +147,7 @@ def call(req, *, compact=False):
             raise ValueError("请先接入新版受保护执行节点，当前更新说明已保存在本机")
         from manager import Manager
         with contextlib.closing(db_open(LOCAL)) as db:
-            return Manager(db,ROOT,LOCAL,json.loads((HERE/"projects.json").read_text("utf8"))).dispatch(
+            return Manager(db,ROOT,LOCAL,project_config()).dispatch(
                 req,actor=getpass.getuser(),role="editor")
     # A configured pre-upgrade client may still point at an automatic service. Probe its protocol first.
     if not paired and req["action"]!="catalog":
@@ -158,9 +172,8 @@ def call(req, *, compact=False):
                 if packs:
                     req = {**req, "data":{**req["data"],"source_packs":packs}}
     result = remote(req,config)
-    if req["action"]=="catalog":
-        for unit in result:
-            unit["name"]=workspace.NAMES.get(unit["project"],unit["name"])
+    if req["action"] in ("catalog","overview"):
+        result = visible_projects(result)
     if req["action"]=="page" and not compact and "channel_status" not in result:
         # A desktop can be upgraded independently of a commissioned service.
         manifests = remote(request("manifest",req["project"]),config)
@@ -174,6 +187,23 @@ def call(req, *, compact=False):
         elif not result["current"]:
             result["current"] = next((r for r in records if not r["component"]),{})
     return result
+
+
+def platform_candidate(key):
+    # Early nodes only return the filename and checksum in the job receipt.
+    channel = {"mp":"wechat","harmony":"appgallery"}.get(key)
+    if not channel:
+        return {}
+    active = call(request("project",key)).get("active")
+    if not active or active["state"] != "awaiting_operator":
+        return {}
+    for job in call(request("jobs",key)):
+        if job["snapshot"] == active["id"] and job["channel"] == channel and job["state"] == "awaiting_operator":
+            result = json.loads(job["details"]).get("result",{})
+            filename, checksum = result.get("file",""), result.get("sha256","")
+            if filename and Path(filename).name == filename and filename not in (".","..") and re.fullmatch(r"[0-9a-f]{64}",checksum):
+                return {channel:{"file":filename,"sha256":checksum}}
+    return {}
 
 
 def submit(req):
@@ -205,6 +235,11 @@ def submit(req):
             name = row.get("file","")
             if channel and name and Path(name).name == name and name not in (".",".."):
                 files[channel] = {"file":name, "sha256":row.get("sha256","")}
+        if page["active"] == "awaiting_operator" and not files:
+            try:
+                files = platform_candidate(key)
+            except (ValueError,OSError,KeyError):
+                pass  # The delivery folder remains available if an older node cannot supply a receipt.
         result.update(project=key, stage=stage, issue=issue,
                       suggestion=suggestion,
                       internal=len(page.get("internal") or []),
@@ -225,10 +260,9 @@ def submit(req):
             result["projects"] = catalog
         return result
     path = None
-    if req["action"]=="append" and req["project"]=="collector" and not req["data"].get("links") and (ROOT/"briefdesk/release-source/.git").is_dir():
-        from collector_cloud import capture
-        req={**req,"data":{**req["data"],"links":[{"repo":"briefdesk","sha":capture(ROOT)}]}}
     if req["action"] in ("append","register","organize"):
+        if project_config().get(req["project"],{}).get("retired"):
+            raise ValueError(workspace.RETIRED_MESSAGE)
         if CREDENTIAL.search(canonical(req.get("data",{}))) or not req.get("request_id"):
             raise ValueError("登记需要稳定编号和脱敏的说明")
         folder = LOCAL/"outbox"

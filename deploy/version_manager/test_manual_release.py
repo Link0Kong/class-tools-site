@@ -38,6 +38,29 @@ class ManualRelease(unittest.TestCase):
         self.assertTrue(manual_release.tick(self.life))
         self.assertTrue(self.life.run_one())
 
+    def test_retired_units_keep_history_but_accept_no_new_releases(self):
+        self.note()
+        self.f.manager.projects["android"]["retired"] = True
+        self.assertNotIn("android", [row["project"] for row in self.req("catalog")])
+        self.assertNotIn("android", [row["project"] for row in self.req("overview")])
+        self.assertTrue(self.req("project")["entries"])
+        self.assertEqual(self.req("release_history"), [])
+        for action in ("register","append","edit","prepare_windows"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError,"已移出版本管理"):
+                self.f.manager.dispatch(client.request(action,"android",{"operation":"release"}), role="operator")
+        for action in ("review","release"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError,"已移出版本管理"):
+                self.life.target("android",action)
+
+    def test_desktop_can_hide_retired_units_on_an_older_node(self):
+        old = [{"project":key,"name":unit["name"]} for key, unit in client.project_config().items() if unit["channels"]]
+        old[0]["name"] = "旧名称"
+        with patch.object(client,"remote",return_value=old), patch.object(client,"paired_ledger",return_value=True):
+            self.assertEqual(client.call(client.request("catalog")),[
+                {"project":"web","name":"网页版"}, {"project":"android","name":"Android 版"},
+                {"project":"harmony","name":"鸿蒙版"}, {"project":"mp","name":"微信小程序"},
+                {"project":"windows","name":"Windows 客户端"}, {"project":"console","name":"服务控制台"}])
+
     def test_page_and_form_expose_the_manual_candidate_file(self):
         # The platform button selects one exact file; both projections must retain it.
         ident="a"*64
@@ -57,6 +80,15 @@ class ManualRelease(unittest.TestCase):
         with patch.object(client,"call",side_effect=lambda req: page if req["action"]=="page" else []):
             result=client.submit(client.request("form","android"))
         self.assertEqual(result["channels"][0]["file"],"")
+
+    def test_candidate_fallback_only_uses_the_active_platform_snapshot(self):
+        def job(snapshot, file):
+            return {"snapshot":snapshot,"channel":"wechat","state":"awaiting_operator",
+                    "details":json.dumps({"result":{"file":file,"sha256":"b"*64}})}
+        responses = {"project":{"active":{"id":"new","state":"awaiting_operator"}},
+                     "jobs":[job("old","old.zip"),job("new","new.zip")]}
+        with patch.object(client,"call",side_effect=lambda req: responses[req["action"]]):
+            self.assertEqual(client.platform_candidate("mp"),{"wechat":{"file":"new.zip","sha256":"b"*64}})
 
     def test_source_checkout_prefers_configured_git_tree(self):
         source=self.f.root/"source"
@@ -465,7 +497,7 @@ class ManualRelease(unittest.TestCase):
 
     def test_network_outbox_replays_after_ack_loss_and_survives_other_bad_request(self):
         f=self.f
-        req=client.request("append","server",{"id":"outage","note":"网络恢复后的更新"},"stable-outage")
+        req=client.request("append","android",{"id":"outage","note":"网络恢复后的更新"},"stable-outage")
         def deliver(request):
             return f.manager.dispatch(request, "fixture", "operator")
         with patch.object(client,"LOCAL",f.state),patch.object(client,"call",side_effect=OSError("offline")):
@@ -478,7 +510,7 @@ class ManualRelease(unittest.TestCase):
                 patch.object(sys,"argv",["client","replay"]):
             with self.assertRaisesRegex(ValueError,"已重放 1 条"): client.main()
         self.assertEqual([p.name for p in folder.iterdir()],["0-bad.json"])
-        self.assertEqual(self.req("page",key="server")["notes"],"网络恢复后的更新")
+        self.assertEqual(self.req("page",key="android")["notes"],"网络恢复后的更新")
 
     def test_paired_desktop_can_read_its_receipt_without_wal_write_access(self):
         with patch.object(client,"LOCAL",self.f.state):

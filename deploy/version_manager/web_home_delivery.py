@@ -9,6 +9,7 @@ import posixpath
 import re
 import sys
 from types import ModuleType
+from urllib.error import HTTPError
 import uuid
 from pathlib import Path
 from channel_store import public_digest
@@ -252,7 +253,17 @@ class Homepage:
             if len(before)>4*1024*1024:
                 raise ValueError("线上入口超过可备份范围")
             preserve(artifact,channel,before,old)
-        # Same-name knowledge assets must still be uploaded even when index.html is unchanged.
+        if marker==new:
+            try:
+                complete = all(public_digest(site+name)==checksum for name,checksum in snap["tests"].items()
+                               if name!="index.html")
+            except HTTPError as exc:
+                if exc.code!=404:
+                    raise
+                complete = False
+            if complete:
+                return {"sha256":file_hash(artifact),"marker":marker,"url":site}
+        # Mutable knowledge assets may still need publishing when the entry page is unchanged.
         with transports(root/"web") as (oss,ecs):
             if channel=="oss":
                 import oss2

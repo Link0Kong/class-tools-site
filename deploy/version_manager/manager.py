@@ -40,6 +40,10 @@ class Manager:
                 raise ValueError("未知项目")
             if key and key not in self.projects: raise ValueError("未知项目")
             data=req.get("data",{})
+            if (self.projects.get(key,{}).get("retired") and
+                    (action in DEVELOPER|EDITOR|{"readiness","source_plan","channel_preview"} or
+                     action=="prepare_windows" and data.get("operation")=="release")):
+                raise ValueError(workspace.RETIRED_MESSAGE)
             if action=="backup":
                 from ledger import copy_database, uid
                 return copy_database(self.life.state/"versions.sqlite3",self.life.state/"backups"/(uid()+".sqlite3"))
@@ -80,6 +84,8 @@ class Manager:
         return self.life.scan(key)
 
     def register(self,key,data,actor):
+        if self.projects[key].get("retired"):
+            raise ValueError(workspace.RETIRED_MESSAGE)
         links=[]
         for link in data.get("links",[]):
             if self.life.policy.get("authority"):
@@ -109,7 +115,7 @@ class Manager:
         if action=="adopt_pending":
             return workspace.adopt(self,data,actor)
         if action=="catalog":
-            return [{"project":k,"name":workspace.NAMES.get(k,v["name"])} for k,v in self.projects.items() if v.get("channels")]
+            return [{"project":k,"name":v["name"]} for k,v in self.projects.items() if v.get("channels") and not v.get("retired")]
         if action=="page": return workspace.page(self.life,key,compact=data.get("form") is True)
         if action=="readiness":
             from windows_approval import enabled
@@ -127,7 +133,7 @@ class Manager:
                           "evidence":data.get("evidence","")}},actor)
         if action=="overview":
             return [{"project":k,"name":v["name"],"pending":sum(e["fields"]["disposition"]=="pending" for e in pool(db,k))}
-                    for k,v in self.projects.items()]
+                    for k,v in self.projects.items() if not v.get("retired")]
         if action=="project":
             from windows_approval import enabled
             active=self.life.active(key)

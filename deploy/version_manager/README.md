@@ -1,6 +1,6 @@
 # 版本管理
 
-控制台左侧打开「版本管理」。页面沿用版本号、更新说明和发布按钮三项操作，并就地展示当前正式版、建议版本、发布流程、渠道状态和最近发布，便于判断这一步能不能发。按钮显示当前项目，右侧箭头（或 Alt+↓）可切换九个项目；按钮按可发布、进行中、等待或需核对、失败和未开通五种状态换色，并汇总本次目标渠道。整段说明支持复制、粘贴和排序，停笔、切换项目和关闭窗口时都会保存。窗口变窄时右侧解读区自动收起，页头保留五步进度提示；深色系统主题下页面使用深色调色板。点击按钮主体核对当前草稿和源码，随后在 Windows 确认窗口决定是否发布。取消会保留草稿。正式记录、渠道回执和操作日志继续存入原账本。
+控制台左侧打开「版本管理」。页面显示版本号、更新说明、发布进度和渠道回执。点发布按钮右侧的「切换」（或按 Alt+↓）可选择六个端。停笔、切换和关闭窗口时会自动保存草稿。点击按钮主体核对草稿和源码，在 Windows 确认窗口提交发布。取消会保留草稿。
 
 ## 日常开发
 
@@ -14,12 +14,11 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 | 项目键 | 发布单元 |
 | --- | --- |
-| android / harmony / mp / windows | Android、HarmonyOS、微信小程序、Windows 客户端 |
-| web / showcase | 网页端、展示官网 |
-| server / collector | 共享服务端、本机采集与云端通知服务 |
-| console | 枫丹工具箱，包括本模块及 WPF 页面 |
+| web | 网页版 |
+| android / harmony / mp | Android 版、鸿蒙版、微信小程序 |
+| windows / console | Windows 客户端、服务控制台 |
 
-上游 BriefDesk 依赖沿用其自己的流程。服务端变更单独累计。开发规范文档变动不要求客户端重新发包。
+展示官网、共享服务端、本机采集与云端通知服务已移出版本管理，原账本的历史和回执可查询。以上项目有改动时，按实际组件使用各自的部署流程。展示官网和共享服务见 [ECS 部署说明](../ECS_DEPLOY.md)，采集与通知按 [运行面布局](../../../docs/desktop-layout-and-update.md) 和各任务配置更新。上游 BriefDesk 依赖沿用自己的流程。
 
 ## 正式发布
 
@@ -43,11 +42,11 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 预检和发布确认按仓库准备源码。仓库没有登记提交，或只登记了节点当前锁定的提交时，直接复用节点上的源码。传输新登记的提交前，仍须核对该仓库的双远端及提交范围。
 
-## 九个项目的发布入口
+## 六个端的发布入口
 
 在版本管理页用发布按钮右侧的箭头选项目，编辑版本号和更新说明，点击按钮主体确认。每次确认只授权这一个项目的当前快照。Windows 客户端的正式 ZIP 交付到本机 `C:\Program Files\ClassTools Control\Release\windows-delivery`。控制端沿用同级的 `console-delivery`。
 
-网页、展示官网、共享服务、Android 下载源及通知服务在本机服务验证候选后，由当前登录的桌面账号调用已有部署工具。桌面会话中断后，再点同一按钮会核对原任务和已发生的写入。服务在收到与快照匹配的渠道回执后归档。通知任务还需等待原定时任务成功运行。桌面操作按次启动。
+网页和 Android 下载源在本机服务验证候选后，由当前登录的桌面账号调用已有部署工具。桌面会话中断后，再点同一按钮会核对原任务和已发生的写入。服务在收到与快照匹配的渠道回执后归档。桌面操作按次启动。
 
 微信与鸿蒙生成的候选分别在 `mp-platform` 和 `harmony-platform`。微信还会用桌面上已登录的开发者工具上传开发版并核对回执。点击“待平台确认”打开交付目录，在对应平台提交审核并手工发布。正式版本对用户开放后，用管理员身份运行已安装的 `runtime\python.exe -I -B deploy\version_manager\record_platform.py 项目键 快照编号 正式版本 平台记录号`，工作目录为上述安装目录。核对窗口显示文件名和 SHA-256，服务只接受与这一候选绑定的记录。
 
@@ -71,4 +70,4 @@ python -X utf8 -m unittest discover -s web/deploy/version_manager -p "test_*.py"
 dotnet build service-console/ServiceConsole.csproj -c Debug
 ```
 
-桌面验收使用 Windows 仓中 `service-console/versions/tests/VersionUiCheck.csproj`。独立工作区需要本模块、空的 ui-fixture 标记。write 和 reopen 依次验证三个控件、九项目切换、自动保存、重开、长文本和深浅主题。channels 使用九个项目的隔离页面核对渠道数量、已取得回执的渠道计数、五种按钮状态和逐项发布确认。flow 使用隔离的确认窗口与节点替身验证点击去重、取消和失败后编辑。带此标记的 CLI 只使用本地隔离账本。
+桌面验收使用 Windows 仓中 `service-console/versions/tests/VersionUiCheck.csproj`。独立工作区需要本模块和空的 ui-fixture 标记。write 和 reopen 验证六项切换、自动保存、重开、长文本和主题。channels 核对六个端的渠道和逐项提交。flow 验证点击去重、取消和失败后编辑。带此标记的 CLI 只使用本地隔离账本。

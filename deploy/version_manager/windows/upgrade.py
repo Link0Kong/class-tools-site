@@ -76,7 +76,8 @@ def install(stage):
     # Keep any previously commissioned project definitions, adding native platform channels.
     for key,previous in old.items():
         current=new.get(key,previous)
-        new[key]={**current,**previous,"channels":list(dict.fromkeys(previous["channels"]+current["channels"]))}
+        new[key]={**current,**previous,"name":current["name"],"retired":current.get("retired",False),
+                  "channels":list(dict.fromkeys(previous["channels"]+current["channels"]))}
     with closing(sqlite3.connect(DB,timeout=30)) as guard:
         if guard.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
             raise ValueError("存在正在交付的快照，请完成后再升级")
