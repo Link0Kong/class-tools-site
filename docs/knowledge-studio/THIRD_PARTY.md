@@ -17,6 +17,10 @@
 | qrcode-generator 2.0.4、html-to-image 1.11.13 | [二维码](https://github.com/kazuhikoarase/qrcode-generator)、[图像导出](https://github.com/bubkoo/html-to-image)，MIT | 分享卡和静态导出分别本地加载，版本完整性及研究见 RESEARCH.md；独立许可证随 tools/knowledge/vendor 分发。 |
 | jsPDF 4.2.1 | [上游源码与 MIT 许可](https://github.com/parallax/jsPDF)、[安全公告](https://github.com/parallax/jsPDF/security/advisories) | 本地按需加载官方 UMD 发行文件。export.js 将已授权、已净化的文章快照分成 A4 页面，使用 addImage 写入。该 PDF 为图像页。锁文件与第三方声明分别在 knowledge-export-build/package-lock.json 和 tools/knowledge/vendor/THIRD-PARTY-NOTICES.txt。 |
 
+## 原生客户端
+
+Android 使用 Rhino 1.8.1 解释随包模型，Windows 与控制台使用 Jint 4.17.0，HarmonyOS 直接加载随包模块。模型的 PDF 导出使用 fflate 0.8.2 解码已授权的 PNG，并使用 svgpath 2.6.0 规范化图元路径。构建时使用 TypeScript 5.9.3 为 Android 生成兼容语法。各个生成文件附带实际打入包的 JS 依赖许可。[Rhino](https://github.com/mozilla/rhino) · [Jint](https://github.com/sebastienros/jint) · [fflate](https://github.com/101arrowz/fflate) · [svgpath](https://github.com/fontello/svgpath)
+
 ## 传递依赖与分发
 
 build.mjs 从锁文件收集生产包的 LICENSE、COPYING、NOTICE 和 THIRD_PARTY_NOTICES，加上字体版权/保留名与 OFL 正文。分发目录 `tools/knowledge/core/vendor/THIRD-PARTY-NOTICES.txt` 保留这些文本。锁定树还包含 ISC、MIT、PSF-2.0、BSD-2-Clause、BSD-3-Clause、Unlicense、0BSD 等声明。DOMPurify 选 Apache-2.0。Mermaid 的布局依赖 elkjs 0.12.2 提供 EPL-2.0 或 GPL-3.0-or-later，此处选 EPL-2.0，保留许可，并在分发通告提供该版本可取得的完整源代码。没有修改 elkjs。正式分发时应包括通告、字体和源代码取得方式。[elkjs 对应源码 4ef2a1d](https://github.com/kieler/elkjs/tree/4ef2a1def157aab8a5ba6ae0807f888c982f8f7d)

@@ -28,7 +28,7 @@
 2. 在独立模块实现 `(host, props, scope)` 阅读接口，使用 DOM 文本与受限属性。将计时器、监听器、观察器和图表实例通过 `scope.add()` 注册清理；异步加载后先检查 `scope.closed`。
 3. 在 index.js 注册分发，并把重型组件加入按可见性加载集合。登记编辑方式。通用属性编辑可直接工作，需要专用 UI 时追加可逆编辑适配。渲染错误由单个区块隔离。
 4. 若接受 SVG、表达式、嵌套块、文件或网络资源，扩展服务端递归校验、限额和权限验证。图片只通过宿主提供的授权 blob URL 显示。组件下载使用 exportButton 和阅读器的 authorizeExport 回调。
-5. 重新生成 `registry.json` 和 AI 规范。微信原生未实现的组件必须可显示作者的 fallback，可逐步补充原生映射。Android 等承载共享核心的客户端可使用服务器已发布的兼容渲染器。
+5. 重新生成 `registry.json` 和 AI 规范。微信原生未实现的组件必须可显示作者的 fallback，可逐步补充原生映射。同步更新 Compose、ArkUI、WinUI 和 WPF 的随包文章模型，验证真实控件和静态导出。
 6. 运行 `python -B web/tools/tests/knowledge_renderer_check.py`、`node web/tools/tests/knowledge_ai_spec_check.mjs`、`python -X utf8 web/deploy/tests/test_knowledge_ai_format.py` 和后端协议测试，增加针对该组件的参数变更、失败、重置、主题、静态降级与导出用例。需要真实发布时按版本管理流程执行。
 
 新增基于已有组件的文章/组件模板可直接通过管理后台修改。更换渲染库时应更新锁文件、许可证记录、公告检查与浏览器用例。

@@ -181,6 +181,7 @@
           "*.xaml",
           "*.csproj",
           "CloudProvider.py",
+          "KnowledgeStudio.js",
           "*.ps1",
           "*.manifest",
           "assets/*",
@@ -207,6 +208,7 @@
         "repo": "windows-class-tools",
         "paths": [
           "src/ClassTools.Core/Visits",
+          "src/ClassTools.Core/Knowledge",
           "service-console/versions"
         ],
         "start": "0a145d71bd02dbee290b6b8e844da6815ee37a88"

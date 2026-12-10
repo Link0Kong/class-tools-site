@@ -3682,6 +3682,7 @@ function gotoTab(k,noScroll){
      all/fb/ug 不是 TOOLS 里的工具页，保持原行为放行。 */
   if(k!=="all"&&k!=="fb"&&k!=="ug"&&k!=="power"){var _t=toolOf(k);if(!_t||!toolShown(_t))return;}
   /* 诊断页：所有已登录班级成员可见；门禁通过前不发任何请求（下方 DIAG.enter 内还有一层守卫） */
+  if(k==="knowledge"){if(AUTH.ready)openKnowledgePage();return;}
   if(k==="diag"&&!AUTH.token)return;
   if(k==="remote"&&!remoteIdentity())return;
   /* 体测：敏感个人信息，首次进入前单独同意（2026-11-23 合规修复） */
@@ -3720,7 +3721,6 @@ function gotoTab(k,noScroll){
   if(k==="draw"||k==="group"){try{if(typeof renderGroupUI==="function"&&k==="group")groupEnter();}catch(e){}}
   if(k==="hw"){renderHW();HW.pull();marksPull(false);try{if(typeof TK!=="undefined"&&TK&&TK.enter)TK.enter();}catch(e){}}
   if(k==="nt"){renderNT();renderNoticeFrame();NT.pull();marksPull(false);}
-  if(k==="knowledge"){try{KNOWLEDGE.ensure();}catch(e){}}
   if(k==="remote")remoteEnter();
   if(k==="ntadmin"){try{if(typeof NTADMIN!=="undefined"&&NTADMIN&&NTADMIN.enter)NTADMIN.enter();}catch(e){}}
   if(k==="roll"){renderRoll();marksPull(false);}
@@ -11144,8 +11144,7 @@ function enterClass(r){
     LANDING=false;
   }else if(location.hash==="#tab=knowledge"){
     CURTAB="knowledge";LANDING=false;
-    // A cached login can run before the embedded reader has initialized.
-    setTimeout(function(){if(AUTH.ready&&CURTAB==="knowledge")KNOWLEDGE.ensure();},0);
+    setTimeout(function(){if(AUTH.ready&&CURTAB==="knowledge")openKnowledgePage();},0);
   }else{try{POS.begin();}catch(e){}}
   bucketInit(); accUi(); applyMode();
   try{if(window.NTADMIN&&window.NTADMIN.syncEntry)window.NTADMIN.syncEntry();}catch(e){}
@@ -19438,68 +19437,27 @@ var UG=(function(){
    回退：链接型工具没有页面，不写 CURTAB / history / POS；恢复路径（POS / popstate / renderTabs）
         也不会落到链接型工具，避免无手势自动打开外站。 */
 var JW_URL="http://210.34.74.77/sso.jsp";
-/* 知识工坊作为普通工具内嵌在 #s-knowledge；只在首次进入时加载 iframe，切 tab 不重建。
-   独立 /knowledge/ 页面仍保留给分享链接和管理控制台，但普通入口不再跳转。 */
-var KNOWLEDGE=(function(){
-  var frame=null,wait=null,retry=null,loaded=false,timer=0;
-  function target(){
-    var src="/knowledge/?embed=1";
-    try{
-      var pending=sessionStorage.getItem("knowledge.return");
-      sessionStorage.removeItem("knowledge.return");
-      if(pending){
-        var u=new URL(pending,location.origin);
-        if(u.origin===location.origin&&u.pathname==="/knowledge/"){
-          /* 管理控制台的创作/管理入口仍在独立页打开，普通阅读则回到内嵌工具。 */
-          if(/^#(studio|admin|edit|new|import|recover)/.test(u.hash)){
-            location.assign(u.pathname+u.search+u.hash);
-            return null;
-          }
-          ["article","share","slot"].forEach(function(k){
-            var v=u.searchParams.get(k);
-            if(v)src+="&"+k+"="+encodeURIComponent(v);
-          });
-          if(u.hash)src+=u.hash;
-        }
+/* 网页知识工坊拥有自己的文档、标题和历史，登录后回到同源阅读链接。 */
+var knowledgeOpening;
+window.addEventListener("pageshow",function(){knowledgeOpening=false;});
+function openKnowledgePage(){
+  if(knowledgeOpening)return;
+  knowledgeOpening=true;
+  var target="/knowledge/";
+  try{
+    var pending=sessionStorage.getItem("knowledge.return");
+    sessionStorage.removeItem("knowledge.return");
+    if(pending){
+      var url=new URL(pending,location.origin);
+      if(url.origin===location.origin&&url.pathname==="/knowledge/"){
+        url.searchParams.delete("embed");
+        target=url.pathname+url.search+url.hash;
       }
-    }catch(e){}
-    return src;
-  }
-  function ensure(){
-    if(frame)return frame;
-    frame=$("#knowledgeFrame");wait=$("#knowledgeWait");retry=$("#knowledgeRetry");
-    if(!frame)return null;
-    function settle(ok){
-      loaded=!!ok;clearTimeout(timer);
-      if(wait)wait.hidden=true;
-      if(retry)retry.hidden=!!ok;
     }
-    frame.addEventListener("load",function(){settle(true);});
-    frame.addEventListener("error",function(){settle(false);});
-    if(retry)retry.addEventListener("click",reload);
-    var refresh=$("#khRefresh");
-    if(refresh)refresh.addEventListener("click",reload);
-    if(wait)wait.hidden=false;
-    timer=setTimeout(function(){if(!loaded){if(wait)wait.hidden=false;if(retry)retry.hidden=false;}},10000);
-    var src=target();
-    if(!src)return null;
-    frame.src=src;
-    return frame;
-  }
-  function reload(){
-    if(!frame){ensure();return;}
-    loaded=false;
-    if(wait)wait.hidden=false;
-    if(retry)retry.hidden=true;
-    try{frame.contentWindow.location.reload();}catch(e){frame.src="/knowledge/?embed=1&r="+Date.now();}
-  }
-  return {ensure:ensure,reload:reload,hasFrame:function(){return !!frame;}};
-})();
-window.addEventListener("message",function(e){
-  if(e.origin!==location.origin||!e.data||e.data.type!=="ct-knowledge-login")return;
-  try{identityClear();}catch(err){}
-  location.reload();
-});
+    if(location.hash==="#tab=knowledge")history.replaceState(null,"",location.pathname+location.search+"#tab=all");
+  }catch(e){}
+  location.assign(target);
+}
 /* 链接型工具判定：目前只有 jw；今后任何带 url 的 TOOLS 条目都按同一规则处理 */
 function isLinkTool(k){
   if(k==null||k==="")return false;

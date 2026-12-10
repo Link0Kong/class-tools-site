@@ -2825,15 +2825,6 @@ html[data-appearance="dark"] .nt-admin-fab{background:rgba(255,255,255,.14);bord
 #s-map .mapwait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;background:var(--card);color:var(--ink2);padding:16px}
 #s-map .mapwait[hidden]{display:none}
 /* 知识工坊：作为普通工具内嵌，不再跳转独立页面 */
-#s-knowledge .khhead{display:flex;align-items:baseline;gap:8px 12px;flex-wrap:wrap;margin:0 0 8px}
-#s-knowledge .khhead b{font-size:17px;color:var(--ink)}
-#s-knowledge .khhead span{font-size:12px;color:var(--ink3)}
-#s-knowledge .khhead button{margin-left:auto}
-#s-knowledge .khframe{position:relative;width:100%;height:max(360px,calc(100vh - 160px));height:max(360px,calc(100dvh - 160px));border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
-#s-knowledge iframe{width:100%;height:100%;border:0;display:block;background:var(--bg)}
-#s-knowledge .khwait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;background:var(--card);color:var(--ink2);padding:16px}
-#s-knowledge .khwait[hidden]{display:none}
-@media (max-height:480px){#s-knowledge .khframe{height:max(300px,calc(100dvh - 124px))}}
 .nmap{flex:none;align-self:center;display:inline-grid;place-items:center;width:42px;height:42px;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--ink);cursor:pointer}
 .nmap[hidden]{display:none}
 .ttc-map{min-height:40px;display:block;margin-top:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer}

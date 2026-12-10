@@ -58,7 +58,11 @@ def check_routes(open_page, admin):
         assert not set(("ntadmin", "stats", "stage")).intersection(cards)
     for key in cards:
         open_tool(page, key)
-        if key == "jw":
+        if key == "knowledge":
+            wait(page, "location.pathname==='/knowledge/'")
+            page.evaluate("history.back()")
+            wait(page, "!!document.querySelector('#tabsBar [data-tab=all]')")
+        elif key == "jw":
             wait(page, "!!window.externalTarget && document.querySelector('#s-all').classList.contains('on')")
         elif key == "stage":
             wait(page, "document.querySelector('#opt2Stage')?.getBoundingClientRect().width > 0")
@@ -149,8 +153,11 @@ if __name__ == "__main__":
     parser.add_argument("--shots", type=Path)
     args = parser.parse_args()
     with browser_fixture(SmokeService()) as open_page:
-        deep_link = open_page(seed="history.replaceState(null,'','#tab=knowledge')")
-        wait(deep_link, "!!document.querySelector('#s-knowledge.on iframe[src]') && !!document.querySelector('#tabsBar [data-tab=all]')")
+        deep_link = open_page()
+        deep_link.evaluate("location.hash='tab=knowledge'")
+        wait(deep_link, "location.pathname==='/knowledge/'")
+        deep_link.evaluate("history.back()")
+        wait(deep_link, "!!document.querySelector('#tabsBar [data-tab=all]')")
         click(deep_link, "#tabsBar [data-tab=all]")
         wait(deep_link, "!!document.querySelector('#s-all.on #allCards [data-card=knowledge]')")
         deep_link.close()
