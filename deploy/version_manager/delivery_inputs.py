@@ -8,6 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from ledger import failed_before_delivery
 from sources import SHA, git, trusted_checkout
 
 CONSOLE_REPOS = ("web", "windows-class-tools", "service-console")
@@ -47,7 +48,8 @@ def source_plan(life, key):
     names = [n for n in PROJECT_REPOS.get(key, ()) if tracks_registered(life, key, n)]
     if not names:
         return {}
-    if life.active(key):
+    active = life.active(key)
+    if active and not failed_before_delivery(life.db,active):
         raise ValueError("已有锁定快照")
     plan = {}
     for name in names:

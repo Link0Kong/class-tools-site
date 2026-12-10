@@ -323,6 +323,26 @@ class ManualRelease(unittest.TestCase):
         for _ in range(3): self.step()
         self.assertEqual(self.req("release_history")[0]["notes"],"修订说明")
 
+    def test_failed_build_can_be_replaced_without_edit_only_after_new_confirmation(self):
+        from windows.check_handoffs import inspect_handoffs
+        self.note(); self.edit(); self.f.approve("release")
+        self.f.adapter.fail_build=True
+        self.step()
+        old = self.life.active("android")["id"]
+        self.assertNotIn("channel",inspect_handoffs(self.life)[old])
+        msg = self.req("challenge",{"operation":"release"})
+        self.assertNotEqual(old,msg["snapshot"])
+        self.assertEqual(self.life.active("android")["id"],old)
+        # Even a failed job may not replace a snapshot that has reached a channel.
+        self.f.db.execute("INSERT INTO jobs VALUES(?,?, 'publish','one','failed',0,0,'{}')",("guard",old))
+        with self.assertRaisesRegex(ValueError,"锁定"):
+            self.req("challenge",{"operation":"release"})
+        self.f.db.execute("DELETE FROM jobs WHERE id='guard'")
+        self.req("authorize",self.f.envelope(msg))
+        self.assertEqual(self.life.active("android")["id"],msg["snapshot"])
+        self.assertEqual(self.f.db.execute("SELECT state FROM snapshots WHERE id=?",(old,)).fetchone()[0],"cancelled")
+        self.assertEqual(self.req("release_history"),[])
+
     def test_desktop_handoff_allows_one_write_then_only_readback(self):
         from desktop_cloud import DesktopCloud, exchange
         from ledger import canonical
@@ -367,6 +387,62 @@ class ManualRelease(unittest.TestCase):
                 unit.verify_channel(self.f.root,snap,artifact,channel,{})
             file.write_text(json.dumps(record),"utf8")
             self.assertEqual(unit.verify_channel(self.f.root,snap,artifact,channel,{})["status"],"published")
+
+    def test_node_upgrade_retains_only_readback_of_the_signed_handoff(self):
+        from adapters import file_hash
+        from ledger import canonical
+        from release_units import Platform
+        from windows.check_handoffs import inspect_handoffs
+        key,channel = "mp","wechat"
+        folder = self.f.state/"wechat"
+        folder.mkdir()
+        config = {"channels":{channel:{"directory":str(folder),"confirmations":str(folder),"mode":"manual"}}}
+        self.life.policy.setdefault("adapters",{})[key] = config
+        self.life.policy["keys"]["tester"]["projects"].append(key)
+        self.life.projects[key] = {"adapter":key}
+        unit = self.life.adapters[key] = Platform(key,config,{})
+        draft = {"version":"2.2.0","number":22,"channels":[channel],"notes":"测试"}
+        body = {"project":key,"draft":draft,"environment":{"implementation":"prior node"},"adapter":unit.id,
+                "channel_bases":{channel:"a"*64}}
+        ident = digest(body)
+        candidate = self.f.state/"candidates"/uid()
+        candidate.parent.mkdir(exist_ok=True)
+        candidate.write_bytes(b"isolated test package")
+        sha = file_hash(candidate)
+        info = {"file":candidate.name,"sha256":sha,"size":candidate.stat().st_size}
+        db = self.life.db
+        db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?)",(ident,key,draft["version"],canonical(body),"awaiting_operator",now()))
+        db.execute("INSERT INTO jobs VALUES(?,?, 'build','','done',0,0,?)",(candidate.name,ident,canonical({"artifact":info})))
+        original = self.life.message(key,"release","",(ident,body,""))
+        grant = self.f.envelope(original)
+        db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(original["nonce"],"tester",canonical(original),grant["signature"],now()))
+        msg = self.life.message(key,"publish",channel,(ident,body,sha))
+        db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(msg["nonce"],manual_release.ACTOR,canonical(msg),original["nonce"],now()))
+        handoff = unit.publish(folder,body,candidate,channel)
+        db.execute("INSERT INTO jobs VALUES(?,?, 'publish',?,'awaiting_operator',0,0,?)",
+                   (uid(),ident,channel,canonical({"result":handoff,"receipt":msg["nonce"]})))
+        with self.assertRaisesRegex(ValueError,"环境"):
+            self.life.target(key,"verify_channel",channel)
+        retained = inspect_handoffs(self.life)
+        self.life.policy["retained_platform_handoffs"] = retained
+        self.life.target(key,"verify_channel",channel)
+        for action in ("publish","resume_release","build"):
+            with self.assertRaisesRegex(ValueError,"环境"):
+                self.life.target(key,action,channel)
+        with patch.object(self.life,"environment",return_value={"implementation":"changed again"}), self.assertRaisesRegex(ValueError,"环境"):
+            self.life.target(key,"verify_channel",channel)
+        self.assertFalse(manual_release.advance(self.life,key))
+        delivery = folder/handoff["file"]
+        delivery.write_bytes(b"wrong candidate")
+        with self.assertRaisesRegex(ValueError,"候选"):
+            inspect_handoffs(self.life)
+        delivery.write_bytes(candidate.read_bytes())
+        record = unit.request(body,candidate,channel) | {"status":"published","platform_record":"fixture-42"}
+        (folder/(ident+".json")).write_text(json.dumps(record),"utf8")
+        self.assertTrue(manual_release.advance(self.life,key))
+        with patch.object(unit,"publish",side_effect=AssertionError("unexpected channel write")):
+            self.assertTrue(self.life.run_one())
+        self.assertEqual(db.execute("SELECT state FROM snapshots WHERE id=?",(ident,)).fetchone()[0],"published")
 
     def test_wechat_upload_uses_the_official_size_receipt(self):
         from platform_channels import wechat_upload

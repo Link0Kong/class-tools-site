@@ -36,9 +36,11 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 升级工具源码位于 `windows/assemble_upgrade.py`。它保留原镜像、已开通的项目权限和渠道范围，移除旧自动交付策略。每个项目仍需真实基线、可复现源码、签名或上传环境和独立渠道观察器。首页可设置 `adapters.web.homepage=true` 和 `release_channels.web=["oss","ecs"]`，沿用已有首页哈希资源校验、OSS 与 ECS 云助手。可用旧 route.json 的提交及入口摘要核对源码与两个渠道的现状，再登记正式基线。其他网页和服务使用原先配置的组件适配器。详见[渠道配置](ADAPTERS.md)。
 
-已配置原生构建并保留控制台历史快照的节点，可在维护窗口通过 `windows/assemble_upgrade.py <输出目录> --refresh-console-sources` 组装本机升级工具，再运行生成的 `ClassTools.ManualReleaseSetup.exe`。先处理完现有平台候选和正式回执。升级工具保留账本和授权，同步桌面 Python 工具与节点，向标准离线源补入经摘要核验的 Jint 和 Acornima，并用上次正式快照的输入演练构建。安装后，控制台自身、Windows 共享组件和 Web 发布工具均按各自已登记且双远端一致的提交准备增量。节点核对 Git 对象、快进关系和完整提交范围，预检后恢复原引用。未启用该选项的旧节点继续使用原固定快照。单次增量超过 48 MiB 时需维护者同步快照。
+已配置原生构建并保留控制台历史快照的节点，可在维护窗口通过 `windows/assemble_upgrade.py <输出目录> --refresh-console-sources` 组装本机升级工具，再运行生成的 `ClassTools.ManualReleaseSetup.exe`。如果只有微信或鸿蒙的已交付候选在等待人工确认，可追加 `--preserve-platform-handoffs`。升级工具在停服前、停服后和替换模块后逐份核对原授权、账本候选、交付目录中的文件和回执位置。每份候选只可在本次核验过的环境中回读原渠道。队列有任务、文件或授权不一致时停止升级。升级工具保留账本和授权，同步桌面 Python 工具与节点，向标准离线源补入经摘要核验的 Jint 和 Acornima，并用上次正式快照的输入演练构建。安装后，控制台自身、Windows 共享组件和 Web 发布工具均按各自已登记且双远端一致的提交准备增量。节点核对 Git 对象、快进关系和完整提交范围，预检后恢复原引用。未启用该选项的旧节点继续使用原固定快照。单次增量超过 48 MiB 时需维护者同步快照。
 
 安装态的 `tools\web` 是运行副本，不包含 Git 历史；发布页准备增量时优先使用源码工作区 `G:\ClassTools`（也可用环境变量 `CLASS_TOOLS_SOURCE` 或 `C:\ProgramData\ClassTools Control\service-console\source-root.txt` 指定其他 Git 工作区），找不到 Git 工作区时改由受保护节点使用已锁定的源码。源码工作区只用于本机准备与验证，不参与已安装服务运行。
+
+Android 节点可通过 `--gradle-modules <Gradle缓存>/modules-2` 同时生成 `gradle-dependencies.zip`，与维护程序放在同一目录。维护程序校验摘要，将模块文件和仓库元数据复制到构建账户可读的独立离线源。维护窗口中若有 Android 或 Windows 的失败构建，它会用原快照重新编译，在临时目录核验产物。只有失败构建且没有渠道操作的快照可原样保留。用户点击重试时会看到重新核对的发布确认，确认成功才用新快照替换原失败记录。
 
 预检和发布确认按仓库准备源码。仓库没有登记提交，或只登记了节点当前锁定的提交时，直接复用节点上的源码。传输新登记的提交前，仍须核对该仓库的双远端及提交范围。
 

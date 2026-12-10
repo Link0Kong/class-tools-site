@@ -120,25 +120,11 @@ def source_access(state, project):
                    check=True,capture_output=True)
 
 
-def android_cache(root, policy, spec):
-    modules=Path(spec["tools"]["build"]["environment"]["GRADLE_RO_DEP_CACHE"])/"modules-2"
-    if (modules.resolve()!=modules or modules.parts[-3:]!=(".gradle","caches","modules-2") or
-            not (modules/"files-2.1").is_dir()):
-        raise ValueError("找不到现用的 Gradle 模块缓存")
-    parent=root/"console-tools/gradle-readonly"
-    parent.mkdir(exist_ok=True)
-    link=parent/"modules-2"
-    if not link.exists():
-        ps=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
-        subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",
-            "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:CT_CACHE_LINK -Target $env:CT_MODULE_CACHE | Out-Null"],
-            env={**os.environ,"CT_CACHE_LINK":str(link),"CT_MODULE_CACHE":str(modules)},check=True,capture_output=True)
-    if link.resolve()!=modules:
-        raise ValueError("只读 Gradle 模块缓存目标不一致")
-    # Only dependencies are shared with the existing build identity. User settings stay private.
-    subprocess.run([str(Path(os.environ["SystemRoot"])/"System32/icacls.exe"),str(modules),
-                    "/grant:r","*S-1-5-19:(OI)(CI)RX"],check=True,capture_output=True)
-    policy["adapters"]["android"]["build"]["environment"]["GRADLE_RO_DEP_CACHE"]=str(parent)
+def android_cache(root, policy, cache):
+    if (not cache or cache.resolve().parent != (root/"console-tools").resolve() or
+            not (cache/".complete").is_file() or not (cache/"modules-2/files-2.1").is_dir()):
+        raise ValueError("缺少已校验的本机 Gradle 离线依赖")
+    policy["adapters"]["android"]["build"]["environment"]["GRADLE_RO_DEP_CACHE"]=str(cache)
 
 
 def windows_delivery(root, policy, spec):
@@ -177,7 +163,7 @@ def windows_delivery(root, policy, spec):
         "evidence":"原交付 ZIP、程序内嵌源码提交和版本一致，已校验 SHA-256。"}
 
 
-def configure(root, state, policy, plan):
+def configure(root, state, policy, plan, *, gradle_cache=None):
     # A baseline observation never changes a running component or creates publication history.
     observed = plan.get("components",{})
     for project, proofs in plan.get("uncommitted_inputs",{}).items():
@@ -214,7 +200,7 @@ def configure(root, state, policy, plan):
                 existing["development_upload"]=spec["development_upload"]
                 policy.setdefault("desktop_cloud",{})[project]=existing["channels"]["wechat"]["directory"]
             if project=="android":
-                android_cache(root,policy,spec)
+                android_cache(root,policy,gradle_cache)
             if project=="server" and spec.get("reviewed_files"):
                 existing["source_only"]["web"]=sorted(set(existing["source_only"]["web"])-set(spec["reviewed_files"]))
                 existing["deployed_files"]["web"].update(spec["reviewed_files"])
@@ -234,7 +220,7 @@ def configure(root, state, policy, plan):
                 existing["deployed_files"]={"web":{**spec["deployed_files"],**spec["reviewed_files"]}}
             elif project=="android":
                 policy["adapters"][project]=copy.deepcopy(spec["tools"])
-                android_cache(root,policy,spec)
+                android_cache(root,policy,gradle_cache)
             elif project=="collector":
                 policy.setdefault("mirror_starts",{})["briefdesk"]=spec["sources"]["briefdesk"]["head"]
                 policy["adapters"][project]={"files":{"briefdesk":["scripts/push_tick_all.py","scripts/notice_push_routes.py","cloud/server.py"]}}

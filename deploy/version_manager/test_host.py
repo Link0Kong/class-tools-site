@@ -1,5 +1,7 @@
 """Regression checks for scope, replay and integrity of the Windows approval path."""
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,49 @@ from ledger import canonical, digest, now, uid
 
 
 class WindowsApproval(unittest.TestCase):
+    @unittest.skipUnless(os.name=="nt","Windows file permissions required")
+    def test_replace_and_rollback_keep_original_private_dacl(self):
+        from windows.upgrade import file_dacl, put_file
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/"private.json"
+            target.write_bytes(b"original")
+            user = subprocess.check_output(["whoami"], text=True).strip()
+            subprocess.run(["icacls",str(target),"/inheritance:r","/grant:r",user+":F"], check=True,capture_output=True)
+            before = file_dacl(target)
+            self.assertEqual(before[1],0x80000004)
+            for data in (b"replacement",b"original"):
+                put_file(target,data,before)
+                after = file_dacl(target)
+                # Windows may clear AUTO_INHERITED on a protected DACL. Compare its ACEs and protection.
+                import ctypes
+                def acl_bytes(security):
+                    present, defaulted, acl = ctypes.c_int(), ctypes.c_int(), ctypes.c_void_p()
+                    self.assertTrue(ctypes.windll.advapi32.GetSecurityDescriptorDacl(
+                        security[0],ctypes.byref(present),ctypes.byref(acl),ctypes.byref(defaulted)))
+                    self.assertTrue(present.value and acl.value)
+                    return ctypes.string_at(acl.value,ctypes.c_ushort.from_address(acl.value+2).value)
+                self.assertEqual((acl_bytes(after),after[1]),(acl_bytes(before),before[1]))
+                self.assertEqual(target.read_bytes(),data)
+
+    def test_gradle_cache_pins_content_and_copies_files_independently(self):
+        from windows.gradle_cache import assemble_cache, install_cache
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp).resolve()
+            modules = base/"source/modules-2"
+            jar = modules/"files-2.1/org.mozilla/rhino/1.8.1/hash/rhino.jar"
+            jar.parent.mkdir(parents=True)
+            jar.write_bytes(b"test dependency")
+            (modules/"modules-2.lock").touch()
+            archive = base/"gradle.zip"
+            checksum = assemble_cache(modules,archive)
+            with self.assertRaisesRegex(ValueError,"摘要"):
+                install_cache(base,archive,"0"*64)
+            target = install_cache(base,archive,checksum)
+            jar.unlink()
+            self.assertEqual((target/"modules-2"/jar.relative_to(modules)).read_bytes(),b"test dependency")
+            self.assertFalse((target/"modules-2/modules-2.lock").exists())
+            self.assertEqual(install_cache(base,archive,checksum),target)
+
     def test_upgrade_keeps_pending_snapshots_and_rolls_back_both_copies(self):
         import os
         import sqlite3

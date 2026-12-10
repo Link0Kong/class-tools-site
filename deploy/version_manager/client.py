@@ -160,6 +160,9 @@ def call(req, *, compact=False):
             reason = ("当前节点在点击发布时检查源码、工具和渠道；新版节点支持单独预检。"
                       if page["enabled"] else "此节点尚未开通该项目的正式发布权限。")
             return {"errors":[reason],"heads":{}}
+    if req["action"]=="prepare_windows" and req["data"].get("operation")=="resume_release":
+        if remote(request("page",req["project"]),config)["active"]=="build_failed":
+            req = {**req,"data":{**req["data"],"operation":"release"}}
     if req["action"]=="channel_preview" or req["action"]=="prepare_windows" and req["data"].get("operation")=="release":
         if req["project"]=="mp":
             try:
@@ -302,7 +305,7 @@ def preflight(project=None, version=None):
         try:
             page = call(request("page",key), compact=True)
             row["version"] = version or page["version"] or page.get("suggestion","")
-            if page["active"]:
+            if page["active"] and page["active"]!="build_failed":
                 row.update(state=page["active"], channels=page.get("channel_status",[]))
             elif not page["enabled"]:
                 raise ValueError("项目尚未接入发布节点")

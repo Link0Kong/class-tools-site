@@ -6,7 +6,7 @@ import sys
 import re
 from pathlib import Path
 from adapters import file_hash
-from ledger import CREDENTIAL, audit, canonical, digest, now, pool, public_text_ok, read_draft, rows, uid, writing
+from ledger import CREDENTIAL, audit, canonical, digest, failed_before_delivery, now, pool, public_text_ok, read_draft, rows, uid, writing
 from sources import commits, follows_release, git, observe, uncommitted_internal
 
 def version_key(value):
@@ -82,6 +82,19 @@ class Lifecycle:
                     "harmony_sign.py","service_channel.py","apk_entries.py","windows_approval.py","card_evidence.py","card_cloud.py","android_cloud.py","collector_cloud.py","manual_release.py","workspace.py","delivery_inputs.py","web_home_delivery.py","native_build.py","desktop_cloud.py")}
         return {"implementation":checksums,"registration":digest(self.projects[key]),"python":sys.version.split()[0],
                 "profile":digest(self.policy.get("adapters",{}).get(key,{}))}
+
+    def environment_matches(self, key, body, action, channel):
+        current = self.environment(key)
+        ident = digest(body)
+        handoff = self.policy.get("retained_platform_handoffs", {}).get(ident)
+        if handoff is None:
+            return current == body["environment"]
+        config = self.policy.get("adapters", {}).get(key, {}).get("channels", {}).get(channel, {})
+        return (action == "verify_channel" and handoff["environment"] == digest(current) and
+                key == body["project"] == handoff["project"] and body["draft"]["channels"] == [channel] and
+                channel == handoff["channel"] == {"mp":"wechat","harmony":"appgallery"}.get(key) and
+                config.get("mode") == "manual" and config.get("confirmations") and not config.get("observe") and
+                self.artifact(ident)["sha256"] == handoff["sha256"])
 
     def report(self,key,manual=False,preview_version=None):
         db=self.db
@@ -217,6 +230,10 @@ class Lifecycle:
             except (ValueError,OSError,KeyError,TypeError) as exc: errors.append(str(exc))
         snapshot={"schema_version":1,"project":key,"draft_revision":draft["revision"],"draft":fields,"heads":heads,
                   "bases":bases,"channel_bases":channel_bases,"environment":self.environment(key),"changes":entries,"tests":tests,"adapter":adapter.id if adapter else ""}
+        if manual:
+            active = self.active(key)
+            if failed_before_delivery(db,active):
+                snapshot["retry_of"] = active["id"]
         if risk_evidence: snapshot["risk_evidence"]=risk_evidence
         if deferred:
             snapshot["pending_next_commit"] = list(deferred)
@@ -232,7 +249,9 @@ class Lifecycle:
             if self.projects[key].get("retired"):
                 from workspace import RETIRED_MESSAGE
                 raise ValueError(RETIRED_MESSAGE)
-            if self.active(key): raise ValueError("已有锁定快照")
+            active = self.active(key)
+            if active and not (action=="release" and failed_before_delivery(self.db,active)):
+                raise ValueError("已有锁定快照")
             report=self.report(key,manual=action=="release")
             if report["errors"]: raise ValueError("；".join(report["errors"]))
             return report["hash"],report["snapshot"],""
@@ -240,7 +259,7 @@ class Lifecycle:
         if not snap: raise ValueError("没有可操作的活动快照")
         body=json.loads(snap["body"])
         if digest(body)!=snap["id"]: raise ValueError("快照校验失败")
-        if action!="cancel" and self.environment(key)!=body["environment"]:
+        if action!="cancel" and not self.environment_matches(key,body,action,channel):
             raise ValueError("执行环境或发布配置已改变，请重新审核")
         artifact=""
         if action=="resume_release":
@@ -335,6 +354,8 @@ class Lifecycle:
             if final_report["errors"]: raise ValueError("审核复检失败")
             body=final_report["snapshot"]
             if digest(body)!=ident: raise ValueError("审核期间源码或记录发生变化")
+            if action=="release" and body.get("retry_of"):
+                db.execute("UPDATE snapshots SET state='cancelled' WHERE id=? AND state='build_failed'",(body["retry_of"],))
             db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?)",(ident,key,msg["version"],canonical(body),"reviewed",now()))
             db.executemany("INSERT INTO members VALUES(?,?)",[(ident,e["id"]) for e in body["changes"]])
         elif action=="resume_release":
@@ -378,7 +399,7 @@ class Lifecycle:
                 msg["action"]!=action or msg["channel"]!=job["channel"]):
                 raise ValueError("执行授权已失效")
             adapter=self.adapters[self.projects[snap["project"]]["adapter"]]
-            if self.environment(snap["project"])!=body["environment"]: raise ValueError("排队期间执行环境改变")
+            if not self.environment_matches(snap["project"],body,action,job["channel"]): raise ValueError("排队期间执行环境改变")
             if adapter.id!=body["adapter"]: raise ValueError("适配器版本已改变")
             directory=self.state/"candidates"
             directory.mkdir(exist_ok=True)

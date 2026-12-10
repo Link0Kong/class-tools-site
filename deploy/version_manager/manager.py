@@ -3,7 +3,7 @@ from contextlib import nullcontext
 import json
 import sqlite3
 import workspace
-from ledger import audit, canonical, digest, event, pool, read_draft, rows, save_draft, writing
+from ledger import audit, canonical, digest, event, failed_before_delivery, pool, read_draft, rows, save_draft, writing
 from sources import validate_link
 from lifecycle import Lifecycle
 from release_units import registry
@@ -171,7 +171,8 @@ class Manager:
             from delivery_inputs import prepared_sources
             if not enabled(self.life,key):
                 return {"errors":["项目尚未接入发布节点"]}
-            if self.life.active(key):
+            active = self.life.active(key)
+            if active and not failed_before_delivery(db,active):
                 raise ValueError("已有进行中的正式发布")
             db.execute("SAVEPOINT preview_channel")
             try:
@@ -187,7 +188,8 @@ class Manager:
                 db.execute("RELEASE preview_channel")
         if action=="prepare_windows":
             from windows_approval import prepare
-            if data["operation"]=="release":
+            if (data["operation"]=="release" or data["operation"]=="resume_release" and
+                    failed_before_delivery(db,self.life.active(key))):
                 from windows_approval import enabled
                 if not enabled(self.life,key): raise PermissionError("此项目尚未接入人工确认发布的执行节点")
                 if data.get("document")!=workspace.document(db,key): raise ValueError("待发布记录已变化，请核对后再发布")

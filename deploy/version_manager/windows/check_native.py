@@ -41,8 +41,21 @@ def check(stage):
             with zipfile.ZipFile(candidate) as archive:
                 if archive.testzip() or "ClassTools.ServiceConsole.exe" not in archive.namelist():
                     raise ValueError("本机工具构建的控制端未通过回读")
-            (stage/"native-check.json").write_text(json.dumps({"heads":heads,"candidate_bytes":candidate.stat().st_size,
-                    "identity":"LOCAL SERVICE","channel_writes":0,"verified":True}),"utf8")
+            checks = {"heads":heads,"candidate_bytes":candidate.stat().st_size,
+                      "identity":"LOCAL SERVICE","channel_writes":0,"verified":True,"failed_builds":{}}
+            if (stage/"gradle.sha256").exists():
+                for key, ident, raw in db.execute("SELECT project,id,body FROM snapshots WHERE state='build_failed' AND project IN ('android','windows')"):
+                    failed = json.loads(raw)
+                    if digest(failed) != ident:
+                        raise ValueError("失败构建的源码快照摘要不符")
+                    out = Path(tmp)/key
+                    manager.life.adapters[key].builder.build(manager.life.workspace(key),failed,out)
+                    with zipfile.ZipFile(out) as archive:
+                        required = "AndroidManifest.xml" if key=="android" else "ClassTools.exe"
+                        if archive.testzip() or required not in archive.namelist():
+                            raise ValueError(key+" 的隔离构建产物未通过回读")
+                    checks["failed_builds"][key] = {"snapshot":ident,"bytes":out.stat().st_size}
+            (stage/"native-check.json").write_text(json.dumps(checks),"utf8")
 
 
 if __name__=="__main__":

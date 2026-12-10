@@ -41,6 +41,15 @@ CREATE TABLE IF NOT EXISTS history(project TEXT,channel TEXT,snapshot TEXT,body 
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at INTEGER,actor TEXT,action TEXT,project TEXT,detail TEXT);
 CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,digest TEXT,result TEXT);
 """
+def failed_before_delivery(db, snapshot):
+    if not snapshot or snapshot["state"] != "build_failed":
+        return False
+    ident = snapshot["id"]
+    return (db.execute("SELECT 1 FROM jobs WHERE snapshot=? AND action='build' AND state='failed'", (ident,)).fetchone() is not None
+            and not db.execute("SELECT 1 FROM jobs WHERE snapshot=? AND (action!='build' OR state!='failed')", (ident,)).fetchone()
+            and not db.execute("SELECT 1 FROM history WHERE snapshot=?", (ident,)).fetchone())
+
+
 def now():
     return int(time.time())
 

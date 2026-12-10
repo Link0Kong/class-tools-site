@@ -73,7 +73,8 @@ internal static class HostRecovery
             ((attributes.Value & FileAttributes.Directory) != 0) != directory)
             throw new IOException("节点材料缺失、类型不符或路径已重定向：" + path);
         FileSystemSecurity acl = directory ? (FileSystemSecurity)Directory.GetAccessControl(path) : File.GetAccessControl(path);
-        CheckAcl(acl, area, operatorSid);
+        try { CheckAcl(acl, area, operatorSid); }
+        catch (IOException ex) { throw new IOException(path + " · " + ex.Message, ex); }
         if (!directory && new FileInfo(path).Length == 0 && area == Area.Vault)
             throw new IOException("原操作员授权文件为空。");
     }
@@ -121,14 +122,14 @@ internal static class HostRecovery
         if (Attributes(updates).HasValue) CheckPath(updates, true, Area.Program, null);
     }
 
-    internal static Mode Inspect()
+    internal static Mode Inspect(bool repairLegacyImage = false)
     {
         foreach (string anchor in new [] {@"C:\", @"C:\Program Files", @"C:\ProgramData"}) {
             var attr = File.GetAttributes(anchor);
             if ((attr & FileAttributes.ReparsePoint) != 0 || (attr & FileAttributes.Directory) == 0)
                 throw new IOException("节点的系统目录已重定向或不可用。");
         }
-        bool registered = HasOriginalService();
+        bool registered = HasOriginalService(repairLegacyImage);
         var mode = Classify(Attributes(Root).HasValue, Attributes(State).HasValue, registered);
         if (mode != Mode.Fresh) CheckMaterials();
         return mode;
@@ -183,14 +184,17 @@ internal static class HostRecovery
         uint error, string binary, string group, IntPtr tag, string dependencies, string account, string password);
     [DllImport("advapi32", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern bool ChangeServiceConfig2(ScHandle svc, uint level, ref uint value);
+    [DllImport("advapi32", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern bool ChangeServiceConfig(ScHandle svc, uint type, uint start, uint error, string image,
+        string group, IntPtr tag, string dependencies, string account, string password, string display);
     [DllImport("advapi32", SetLastError=true)] static extern bool DeleteService(ScHandle svc);
     [DllImport("advapi32")] static extern bool CloseServiceHandle(IntPtr handle);
 
-    static bool HasOriginalService()
+    static bool HasOriginalService(bool repairLegacyImage)
     {
         using (var scm = OpenSCManager(null, null, 1)) {
             if (scm.IsInvalid) throw new Win32Exception();
-            using (var svc = OpenService(scm, Name, 0x20001)) {
+            using (var svc = OpenService(scm, Name, repairLegacyImage ? 0x20003u : 0x20001u)) {
                 if (svc.IsInvalid) {
                     int error = Marshal.GetLastWin32Error();
                     if (error == 1060) return false;
@@ -205,12 +209,21 @@ internal static class HostRecovery
                     if (!QueryServiceConfig(svc, buffer, size, out used) || !QueryServiceConfig2(svc, 5, ref sid, 4, out used))
                         throw new Win32Exception();
                     var c = (Config)Marshal.PtrToStructure(buffer, typeof(Config));
-                    MatchService(Marshal.PtrToStringUni(c.Image), Marshal.PtrToStringUni(c.Account), c.Type, sid);
+                    string image=Marshal.PtrToStringUni(c.Image);
+                    bool legacy=repairLegacyImage && String.Equals(image, Root + @"\ClassTools.Worker.exe", StringComparison.OrdinalIgnoreCase);
+                    MatchService(legacy ? Image : image, Marshal.PtrToStringUni(c.Account), c.Type, sid);
                     QueryServiceObjectSecurity(svc, 5, null, 0, out used);
                     if (Marshal.GetLastWin32Error() != 122 || used == 0) throw new Win32Exception();
                     byte[] descriptor = new byte[used];
                     if (!QueryServiceObjectSecurity(svc, 5, descriptor, (uint)descriptor.Length, out used)) throw new Win32Exception();
                     CheckServiceAcl(new RawSecurityDescriptor(descriptor, 0));
+                    if (legacy) {
+                        CheckMaterials();
+                        const uint keep = 0xffffffff;
+                        if (!ChangeServiceConfig(svc,keep,keep,keep,Image,null,IntPtr.Zero,null,null,null,null))
+                            throw new Win32Exception();
+                        return HasOriginalService(false);
+                    }
                     return true;
                 } finally { Marshal.FreeHGlobal(buffer); }
             }

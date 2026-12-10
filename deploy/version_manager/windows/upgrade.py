@@ -31,6 +31,38 @@ def replace_file(source, target):
     else:
         os.replace(source,target)
 
+
+def file_dacl(path):
+    if os.name != "nt":
+        return None
+    api = ctypes.windll.advapi32
+    size = ctypes.c_ulong()
+    api.GetFileSecurityW(str(path),4,None,0,ctypes.byref(size))
+    descriptor = ctypes.create_string_buffer(size.value)
+    if not api.GetFileSecurityW(str(path),4,descriptor,size.value,ctypes.byref(size)):
+        raise ctypes.WinError()
+    control, revision = ctypes.c_ushort(), ctypes.c_ulong()
+    if not api.GetSecurityDescriptorControl(descriptor,ctypes.byref(control),ctypes.byref(revision)):
+        raise ctypes.WinError()
+    return descriptor, (0x80000004 if control.value & 0x1000 else 4)
+
+
+def put_file(target, data, security):
+    # Stage in the target's directory. A file moved from the private ledger backup can retain
+    # inherited ledger permissions, including write access for the release service.
+    def protect(path):
+        if security and not ctypes.windll.advapi32.SetFileSecurityW(str(path),security[1],security[0]):
+            raise ctypes.WinError()
+    with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as output:
+        tmp=Path(output.name)
+    try:
+        protect(tmp)
+        tmp.write_bytes(data)
+        replace_file(tmp,target)
+        protect(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
 def install_native_console(policy, stage):
     # Only change the builder of an already commissioned delivery channel. Keep all authority scopes.
     console = policy.get("adapters", {}).get("console", {})
@@ -72,6 +104,16 @@ def ready():
         time.sleep(.4)
     raise OSError("正式执行服务启动检查失败")
 
+def pending_handoffs(db, stage, preserve):
+    if not db.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
+        return {}
+    if not preserve:
+        raise ValueError("存在正在交付的快照，请完成后再升级")
+    process = subprocess.run([str(ROOT/"runtime/python.exe"),"-I","-B","-X","utf8",str(stage/"check_handoffs.py")],
+                             stdout=subprocess.PIPE, check=True)
+    return json.loads(process.stdout)
+
+
 def install(stage):
     if stage.parent.parent!=ROOT or not DB.is_file(): raise OSError("需要现有受保护的发布服务")
     new=json.loads((stage/"catalog.json").read_text("utf8"))
@@ -84,18 +126,20 @@ def install(stage):
         current=new.get(key,previous)
         new[key]={**current,**previous,"name":current["name"],"retired":current.get("retired",False),
                   "channels":list(dict.fromkeys(previous["channels"]+current["channels"]))}
+    preserve = manifest.get("preserve_platform_handoffs") is True
     with closing(sqlite3.connect(DB,timeout=30)) as guard:
-        if guard.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
-            raise ValueError("存在正在交付的快照，请完成后再升级")
+        pending_before = pending_handoffs(guard, stage, preserve)
     service("stop")
     backup=DB.parent/"backups"/("host-"+stage.name)
     changes=[]
+    originals={}
+    created_cache=None
     created_task=False
     try:
         backup.mkdir(parents=True)
         with closing(sqlite3.connect(DB)) as db:
-            if db.execute("SELECT 1 FROM snapshots WHERE state NOT IN ('published','cancelled','withdrawn') LIMIT 1").fetchone():
-                raise ValueError("存在正在交付的快照，请完成后再升级")
+            if pending_handoffs(db, stage, preserve) != pending_before:
+                raise ValueError("停服期间候选状态已变化，请重新核对")
             with closing(sqlite3.connect(backup/"versions.sqlite3")) as dest:
                 db.backup(dest)
                 if dest.execute("PRAGMA integrity_check").fetchall()!=[("ok",)] or dest.execute("PRAGMA foreign_key_check").fetchone():
@@ -110,18 +154,17 @@ def install(stage):
         def replace(name,content,base=VM):
             target=base/name
             previous=backup/target.relative_to(ROOT.parent)
+            first = (target,previous) not in changes
             if target.exists():
-                if target.read_bytes()==content: return
-                previous.parent.mkdir(parents=True,exist_ok=True)
-                shutil.copy2(target,previous)
-            with tempfile.NamedTemporaryFile(dir=base, delete=False) as output:
-                tmp=Path(output.name)
-                output.write(content)
-            try:
-                replace_file(tmp,target)
+                old_content=target.read_bytes()
+                if old_content==content: return
+                if first:
+                    previous.parent.mkdir(parents=True,exist_ok=True)
+                    previous.write_bytes(old_content)
+                    originals[target]=(hashlib.sha256(old_content).digest(),file_dacl(target))
+            if first:
                 changes.append((target,previous))
-            finally:
-                tmp.unlink(missing_ok=True)
+            put_file(target,content,originals.get(target,(None,None))[1])
         for src in sorted((stage/"modules").glob("*.py")): replace(src.name,src.read_bytes())
         if (manifest.get("refresh_console_sources") and "console" in policy.get("admin_mirrors",[]) and
                 "console" in policy.get("windows_admin",{}).get("projects",[])):
@@ -149,19 +192,44 @@ def install(stage):
                         raise ValueError("升级包中的离线依赖摘要不符：" + name)
                     replace(name, data, feed)
         created_task=install_native_console(policy,stage)
+        cache=None
+        if (stage/"gradle.sha256").is_file():
+            import runpy
+            checksum = (stage/"gradle.sha256").read_text("ascii")
+            tools = ROOT/"console-tools"
+            existing = (tools/("gradle-"+checksum)).exists()
+            cache = runpy.run_path(str(stage/"gradle_cache.py"))["install_cache"](tools,stage/"gradle-dependencies.zip",checksum)
+            if not existing:
+                created_cache = cache
         if (stage/"channel-plan.json").is_file():
             import runpy
             configure = runpy.run_path(str(stage/"channel_setup.py"))["configure"]
-            configure(ROOT,DB.parent,policy,json.loads((stage/"channel-plan.json").read_bytes()))
+            configure(ROOT,DB.parent,policy,json.loads((stage/"channel-plan.json").read_bytes()),gradle_cache=cache)
             replace("record_platform.py",(stage/"record_platform.py").read_bytes())
+        if cache:
+            android = policy.get("adapters",{}).get("android",{}).get("build",{})
+            if android.get("engine")!="native" or not android.get("environment",{}).get("GRADLE_RO_DEP_CACHE"):
+                raise ValueError("原节点未配置 Android 离线构建源")
+            android["environment"]["GRADLE_RO_DEP_CACHE"]=str(cache)
         replace("ClassTools.Approval.exe",(stage/"ClassTools.Approval.exe").read_bytes(),ROOT)
         replace("policy.json",json.dumps(policy,ensure_ascii=False).encode())
         replace("projects.json",json.dumps(new,ensure_ascii=False).encode())
+        if pending_before:
+            with closing(sqlite3.connect(DB)) as db:
+                retained = pending_handoffs(db, stage, preserve)
+            if (retained.keys() != pending_before.keys() or
+                    any(item["binding"] != pending_before[ident]["binding"] for ident,item in retained.items())):
+                raise ValueError("升级前后的候选授权、交付文件或回执位置不一致")
+            policy["retained_platform_handoffs"] = {ident:item for ident,item in retained.items() if "channel" in item}
+            replace("policy.json",json.dumps(policy,ensure_ascii=False).encode())
         for name in ("autodelivery.py","plans.py"):
             target=VM/name
             if target.exists():
-                os.replace(target,backup/name)
+                data=target.read_bytes()
+                originals[target]=(hashlib.sha256(data).digest(),file_dacl(target))
+                (backup/name).write_bytes(data)
                 changes.append((target,backup/name))
+                target.unlink()
         subprocess.run([str(ROOT/"runtime/python.exe"),"-I","-B","-c","import executor,manager,manual_release,delivery_inputs"],check=True)
         if policy.get("adapters",{}).get("console",{}).get("build",{}).get("engine")=="native":
             (stage/"previous-projects.json").write_text(json.dumps(old,ensure_ascii=False),"utf8")
@@ -173,8 +241,16 @@ def install(stage):
         status=subprocess.check_output([str(SC),"query","ClassToolsRelease"])
         if b"STOPPED" not in status: service("stop")
         for target,previous in reversed(changes):
-            if previous.exists(): replace_file(previous,target)
-            else: target.unlink(missing_ok=True)
+            if target in originals:
+                checksum,security=originals[target]
+                data=previous.read_bytes()
+                if hashlib.sha256(data).digest()!=checksum:
+                    raise ValueError("节点程序回滚文件的摘要不符")
+                put_file(target,data,security)
+            else:
+                target.unlink(missing_ok=True)
+        if created_cache and created_cache.resolve().parent == (ROOT/"console-tools").resolve():
+            shutil.rmtree(created_cache)
         if created_task:
             subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-File", str(stage/"native-task.ps1"), "-Undo"],check=True)
         service("start")
