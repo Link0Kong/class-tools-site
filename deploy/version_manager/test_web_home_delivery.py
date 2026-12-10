@@ -53,6 +53,79 @@ class StaticDelivery(unittest.TestCase):
         git(self.repo,"commit","-qm",title)
         return git(self.repo,"rev-parse","HEAD")
 
+    def test_remote_assets_are_frozen_and_immutable_on_both_channels(self):
+        tools=self.repo/"tools"
+        entry=(tools/"index.html").read_text()
+        lazy={}
+        for ext in ("js","css"):
+            data=("remote "+ext).encode()
+            path="assets/remote-"+w.sha(data)[:8]+"."+ext
+            (tools/path).write_bytes(data)
+            entry+=' data-remote-'+ext+'="'+path+'"'
+            lazy[path]=data
+        (tools/"index.html").write_text(entry)
+        git(self.repo,"add","tools");git(self.repo,"commit","-qm","remote workbench")
+        head=git(self.repo,"rev-parse","HEAD")
+        adapter=w.Homepage({"sources":[{"repo":"web","paths":["."]}]})
+        adapter.check_scope(self.repo.parent,{"web":head},{"web":self.start})
+        files=w.candidate(self.repo,head)
+        self.assertEqual({p:files[p] for p in lazy},lazy)
+        objects=self.online[0]
+        writes=[]
+        class Bucket:
+            def object_exists(self,path): return path in objects
+            def put_object(self,path,blob,headers):
+                objects[path]=blob;writes.append((path,headers))
+        old=w.sha(objects["index.html"])
+        w.publish_oss(files,old,Bucket())
+        self.assertEqual(writes[-1][0],"index.html")
+        for path,headers in writes[:-1]:
+            self.assertIn(path,lazy)
+            self.assertIn("immutable",headers["Cache-Control"])
+        staging=w.assets_script(lazy,old,include_index=False)
+        self.assertTrue(all(path in staging for path in lazy))
+        self.assertNotIn("fetch index.html",staging)
+        (tools/next(iter(lazy))).write_bytes(b"corrupt")
+        git(self.repo,"commit","-qam","bad build")
+        with self.assertRaisesRegex(ValueError,"哈希"):
+            w.candidate(self.repo,git(self.repo,"rev-parse","HEAD"))
+
+    def test_ecs_entry_waits_for_all_asset_chunks(self):
+        knowledge=self.repo/"tools/knowledge"
+        knowledge.mkdir()
+        for i in range(22): (knowledge/f"page{i}.js").write_text(str(i))
+        git(self.repo,"add","tools");git(self.repo,"commit","-qm","multiple batches")
+        head=self.commit("new entry")
+        adapter=w.Homepage({"sources":[{"repo":"web","paths":["."]}]})
+        snap={"heads":{"web":head},"bases":{"web":self.start}}
+        snap["tests"]=adapter.check(self.repo.parent,snap["heads"])
+        old=w.sha(self.online[1]["index.html"])
+        snap["channel_bases"]={"oss":old,"ecs":old}
+        artifact=self.state/"two-batches.zip"
+        adapter.build(self.repo.parent,snap,artifact)
+        files=w.candidate(self.repo,head)
+        self.online[0]=files.copy()
+        destination=self.online[1]
+        writes=[]
+        class Ecs:
+            def run_script(self,script,**kw):
+                if 'fetch index.html ' in script:
+                    if set(files)-{"index.html"}-set(writes):
+                        raise AssertionError("entry switched before all dependencies")
+                    destination["index.html"]=files["index.html"]
+                    writes.append("index.html")
+                else:
+                    for path,blob in files.items():
+                        if ("fetch "+path+" ") in script:
+                            destination[path]=blob
+                            writes.append(path)
+                return "Success",0,""
+        from contextlib import nullcontext
+        with patch.object(w,"transports",return_value=nullcontext((None,Ecs()))):
+            adapter.publish(self.repo.parent,snap,artifact,"ecs")
+        self.assertEqual(writes[-1],"index.html")
+        self.assertEqual(set(writes),set(files))
+
     def test_frozen_homepage_recovery_and_scope(self):
         adapter=w.Homepage({"sources":[{"repo":"web","paths":["."]}]})
         head=self.commit("homepage")

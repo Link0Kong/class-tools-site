@@ -34,6 +34,8 @@ SRC = HERE / "src"
 ASSETS = HERE / "assets"
 APP_CSS = SRC / "app.css"
 APP_JS = SRC / "app.js"
+REMOTE_SCRIPTS = ("desktop", "demo", "peer", "files", "host", "window", "browser", "workbench")
+REMOTE_BUILD = re.compile(r"remote-[a-f0-9]{8}\.(css|js)$")
 
 # 内联块上限：外观首帧 / file:// 基址修正这类极小启动脚本允许保留；超过该值说明又有大块回填到 HTML。
 INLINE_SCRIPT_LIMIT = 8192
@@ -68,6 +70,13 @@ def _sha8(data):
 
 def names_for(css_bytes, js_bytes):
     return ("app-%s.css" % _sha8(css_bytes), "app-%s.js" % _sha8(js_bytes))
+
+
+def remote_assets():
+    scripts = [ASSETS / ("remote-%s-v1.js" % name) for name in REMOTE_SCRIPTS]
+    sources = {"js": b"\n;\n".join(path.read_bytes() for path in scripts),
+               "css": (ASSETS / "remote-workbench-v1.css").read_bytes()}
+    return {"remote-%s.%s" % (_sha8(data), ext): data for ext, data in sources.items()}
 
 
 def _gzip_len(data):
@@ -156,6 +165,15 @@ def build(check_only=False):
     new_index = JS_REF_RE.sub('src="assets/%s"' % js_name, index_text)
     new_index = re.sub(r'href="assets/app-[0-9a-f]{8}\.css"',
                        'href="assets/%s"' % css_name, new_index)
+    outputs = {css_name: css_bytes, js_name: js_bytes}
+    for name, data in remote_assets().items():
+        ext = name.rsplit(".", 1)[1]
+        ref = 'data-remote-%s="assets/%s"' % (ext, name)
+        new_index, count = re.subn(r'data-remote-%s="assets/remote-[0-9a-f]{8}\.%s"' % (ext, ext), ref, new_index)
+        if count != 1:
+            print("[错误] 远程控制缺少唯一的按需资源声明：" + ext)
+            return 1
+        outputs[name] = data
     refs_stale = new_index != index_text
 
     # 硬错误：内联大块残留、产物与源文件不一致；缺产物只在 --check 下算错（构建会生成）。
@@ -168,7 +186,7 @@ def build(check_only=False):
                             % (len(block.encode("utf-8")), INLINE_SCRIPT_LIMIT))
             break
 
-    for name, data in ((css_name, css_bytes), (js_name, js_bytes)):
+    for name, data in outputs.items():
         path = ASSETS / name
         if not path.exists():
             if check_only:
@@ -198,7 +216,7 @@ def build(check_only=False):
         return 1
 
     ASSETS.mkdir(parents=True, exist_ok=True)
-    for name, data in ((css_name, css_bytes), (js_name, js_bytes)):
+    for name, data in outputs.items():
         path = ASSETS / name
         if not path.exists() or path.read_bytes() != data:
             path.write_bytes(data)
@@ -225,8 +243,9 @@ def clean():
     if APP_CSS.exists() and APP_JS.exists():
         keep = set(names_for(APP_CSS.read_bytes(), APP_JS.read_bytes()))
     removed = 0
-    for path in sorted(ASSETS.glob("app-*")):
-        if path.name not in keep and path.is_file():
+    keep.update(remote_assets())
+    for path in sorted(ASSETS.iterdir()):
+        if (path.name.startswith("app-") or REMOTE_BUILD.fullmatch(path.name)) and path.name not in keep and path.is_file():
             path.unlink()
             removed += 1
             print("[clean] 删除过期产物 assets/%s" % path.name)

@@ -3638,7 +3638,7 @@ function remoteAsset(name){
   if(remoteAssets.has(name))return remoteAssets.get(name);
   var ready=new Promise(function(resolve,reject){
     var css=name.endsWith(".css"),el=document.createElement(css?"link":"script");
-    var url="assets/"+name+"?rev=browser-share-1";
+    var url=name;
     if(css){el.rel="stylesheet";el.href=url;}else el.src=url;
     el.onload=resolve;
     el.onerror=function(){remoteAssets.delete(name);el.remove();reject(new Error("远控资源加载失败"));};
@@ -3652,7 +3652,8 @@ function remoteIdentity(){
 }
 function remoteEnter(){
   var msg=$("#remoteLoad");
-  Promise.all(["remote-workbench-v1.css","remote-desktop-v1.js","remote-demo-v1.js","remote-peer-v1.js","remote-files-v1.js","remote-host-v1.js","remote-browser-v1.js","remote-workbench-v1.js"].map(remoteAsset)).then(function(){
+  var assets=$("#remoteRoot").dataset;
+  Promise.all([assets.remoteCss,assets.remoteJs].map(remoteAsset)).then(function(){
     if(CURTAB!=="remote"||!remoteIdentity())return;
     window.CTRemote.enter({identity:remoteIdentity,headers:authHdr,openCloud:function(){gotoTab("file");}});
     if(msg)msg.hidden=true;

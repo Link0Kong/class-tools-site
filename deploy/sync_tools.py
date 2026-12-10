@@ -32,8 +32,8 @@ CTYPE = {".html": "text/html; charset=utf-8", ".png": "image/png", ".jpg": "imag
          ".txt": "text/plain; charset=utf-8"}
 
 # 与 tools/build_static_assets.py 的命名约定一致：内容哈希 → 可安全长缓存
-HASHED_RE = re.compile(r"^assets/app-[0-9a-f]{8}\.(?:css|js)$")
-INDEX_REF_RE = re.compile(r"assets/app-[0-9a-f]{8}\.(?:css|js)")
+HASHED_RE = re.compile(r"^assets/(?:app|remote)-[0-9a-f]{8}\.(?:css|js)$")
+INDEX_REF_RE = re.compile(r"assets/(?:app|remote)-[0-9a-f]{8}\.(?:css|js)")
 
 
 def load_creds():

@@ -44,7 +44,7 @@ APP_LOCAL = os.path.join(HERE, "drop_app.py")
 PUBLISH_KEY_LOCAL = os.path.join(HERE, "cloudbase", "publish_key.txt")
 SERVICE = "class-tools-drop"
 APP_DIR = "/opt/class-tools/drop"
-BASE_URL = "http://%s/drop" % ecs_site.ECS_IP
+BASE_URL = "https://tool.furina.fun/drop"
 HEALTH_URL = BASE_URL + "/__health"
 GATEWAY = ("https://tool.furina.fun"
            "/v1/rdb/rest/")
@@ -374,7 +374,12 @@ def verify():
     if not unlimited:
         fails += 1
 
-    origin = "http://121.196.47.2"
+    protocol_ok = payload.get("remote_window_protocol") == 1
+    print("1d) Windows 窗口协议 v1 -> %s" % ("OK" if protocol_ok else "FAIL"))
+    if not protocol_ok:
+        fails += 1
+
+    origin = "https://tool.furina.fun"
     r = _http("OPTIONS", BASE_URL + "/upload/init", headers={
         "Origin": origin, "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "content-type,x-device-id"}, timeout=15)

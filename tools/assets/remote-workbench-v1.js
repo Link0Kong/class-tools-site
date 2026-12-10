@@ -132,7 +132,15 @@
       if(!d?.permissions.includes(permission)||d.availability==="pending"){cancelTask(t,true);continue;}
       if(d.availability!=="online"&&t.state==="running")interruptTask(t);
     }
-    if(!device){paintList();return;}
+    if(!device){
+      paintList();
+      const url=new URL(location.href),requested=url.searchParams.get("remoteFiles");
+      if(!demo&&requested){
+        url.searchParams.delete("remoteFiles");history.replaceState(history.state,"",url);
+        if(inventory.some(d=>d.id===requested&&d.permissions.includes("files.list")))selectDevice(requested,"files");
+      }
+      return;
+    }
     const fresh=inventory.find(d=>d.id===device.id);
     if(!fresh){showList();return;}
     const wasOnline=device.availability==="online",couldList=has("files.list"),couldStatus=has("status.read");
@@ -201,7 +209,7 @@
   function paintDevice(){
     if(!device)return;
     by("rdName").textContent=device.name;by("rdOnline").textContent=label[device.availability];
-    by("rdOnline").dataset.state=device.availability;by("rdDemoBadge").hidden=!demo&&device.source!=="browser";by("rdDemoBadge").textContent=demo?"本地演示":"网页共享";
+    by("rdOnline").dataset.state=device.availability;by("rdDemoBadge").hidden=!demo&&!["browser","windows-window"].includes(device.source);by("rdDemoBadge").textContent=demo?"本地演示":device.source==="windows-window"?"Windows 窗口":"网页共享";
     paintDesktop();paintFiles();paintStatus();layout();
   }
   async function loadDirectory(key){
@@ -352,18 +360,35 @@
   }
   async function startDesktop(control){
     if(!available("screen.view")||(control&&!available("input.send")))return;
-    if(session){if(phase==="connected")surface.arm(control);return;}
+    if(session){
+      if(phase!=="connected")return;
+      const current=session,activator=document.activeElement;
+      if(control&&current.requestControl){
+        monitorBusy=true;paintDesktop();
+        try{await current.requestControl();}catch(err){if(session===current)notice(err.message);return;}
+        finally{if(session===current){monitorBusy=false;paintDesktop();}}
+      }
+      if(session===current&&(!control||inputOK())){
+        if(control&&document.hidden)current.dropControl?.();
+        else surface.arm(control,document.activeElement===activator);
+      }
+      return;
+    }
     if(opening)return;
     const controller=new AbortController(),id=device.id,activator=document.activeElement;
     opening=controller;phase="connecting";deskError="";paintDesktop();
     try{
-      const live=await engine.openDesktop(id,{signal:controller.signal,
+      const live=await engine.openDesktop(id,{signal:controller.signal,control,
         onState:state=>{if(!controller.signal.aborted&&alive()&&device?.id===id)connection(state);},
         onGeometry:m=>{if(!controller.signal.aborted&&session&&surface.monitor?.id===m.id){surface.setMonitor(m);paintDesktop();}},
         onCaret:p=>{if(!controller.signal.aborted&&surface.monitor?.id===p.monitorId){surface.caret=p;surface.revealCaret();}}});
       if(controller.signal.aborted||!available("screen.view")||device.id!==id){live.close();return;}
       session=live;surface.attach(live);if(phase==="connecting")phase="connected";
-      paintDesktop();if(control&&inputOK())surface.arm(true,document.activeElement===activator&&!document.hidden);
+      paintDesktop();
+      if(control&&inputOK()){
+        if(document.hidden)live.dropControl?.();
+        else surface.arm(true,document.activeElement===activator);
+      }
     }catch(err){if(!controller.signal.aborted){stopDesktop();deskError=err.message;}}
     finally{if(opening===controller&&!session)opening=null;paintDesktop();}
   }
@@ -376,7 +401,7 @@
     if(!surface||!device)return;
     const connected=!!session&&phase==="connected",armed=connected&&surface.armed;
     const modes={idle:!has("screen.view")?"屏幕未授权":!has("input.send")?"仅可预览":"按需开启",connecting:"连接中",reconnecting:"重连中",connected:armed?(surface.focused()?"正在操控":"操控已就绪 · 点击画面"):"仅查看"};
-    by("rdMode").textContent=modes[phase];by("rdMode").dataset.active=String(connected);
+    by("rdMode").textContent=monitorBusy&&session?.requestControl?"等待电脑端批准操控":modes[phase];by("rdMode").dataset.active=String(connected);
     by("rdControl").querySelector("span").textContent=armed?"结束操控":"开始操控";
     by("rdControl").setAttribute("aria-label",armed?"结束操控":"开始操控");
     by("rdControl").hidden=!has("input.send");
@@ -384,7 +409,7 @@
     by("rdStop").hidden=phase==="idle";by("rdPreview").hidden=!available("screen.view")||phase!=="idle";
     by("rdBlank").hidden=connected;by("rdFrame").hidden=!connected;
     by("rdBlankTitle").textContent=phase==="reconnecting"?"正在重新连接":phase==="connecting"?"正在连接桌面":device.availability==="offline"?"设备已离线":device.availability==="pending"?"等待设备授权":!has("screen.view")?"未获授权查看屏幕":"桌面预览未开启";
-    by("rdBlankHint").textContent=deskError||(device.source==="browser"&&phase==="connecting"?"请在电脑端选择共享屏幕，或拒绝本次请求":phase==="reconnecting"?"连接恢复后可重新开始操控":"文件和设备状态可独立使用");
+    by("rdBlankHint").textContent=deskError||(device.source==="windows-window"&&phase==="connecting"?"请在 Windows 客户端批准本次窗口访问":device.source==="browser"&&phase==="connecting"?"请在电脑端选择共享屏幕，或拒绝本次请求":phase==="reconnecting"?"连接恢复后可重新开始操控":"文件和设备状态可独立使用");
     by("rdView").dataset.focus=String(!!(armed&&surface.focused()));
     const opts=has("screen.view")?(session?.monitors||device.monitors||[]):[],select=by("rdMonitor");
     const optHTML=opts.map((m,i)=>'<option value="'+esc(m.id)+'">'+esc(m.name||"显示器 "+(i+1))+'</option>').join("");
@@ -392,7 +417,7 @@
     if(surface.monitor)select.value=surface.monitor.id;select.disabled=!connected||monitorBusy||opts.length<2;
     const m=surface.monitor;by("rdResolution").textContent=m?m.width+" × "+m.height:"";
     for(const id of ["rdRight","rdDrag","rdShowKeys"])by(id).disabled=!armed||!inputOK();
-    for(const b of root.querySelectorAll("[data-combo]"))b.disabled=!armed||!inputOK();
+    for(const b of root.querySelectorAll("[data-combo]"))b.disabled=!armed||!inputOK()||(device.source==="windows-window"&&b.dataset.combo.includes("Alt"));
     by("rdDrag").textContent=surface.dragLock?"松开鼠标":"锁定拖动";
     by("rdScale").disabled=by("rdPlus").disabled=by("rdMinus").disabled=!connected;
     by("rdScale").value=surface.actual?"actual":"fit";by("rdGesture").value=surface.gesture;

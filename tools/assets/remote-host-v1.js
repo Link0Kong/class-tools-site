@@ -8,6 +8,7 @@
       '<fieldset><legend>共享文件</legend><div class="rd-host-choices"><button type="button" class="rd-btn" data-host-dir>选择文件夹</button>' +
       '<button type="button" class="rd-btn" data-host-pick>选择文件</button><input type="file" multiple hidden data-host-files></div>' +
       '<p data-host-path>尚未选择文件</p><label><input type="checkbox" data-host-write>允许向所选文件夹上传</label></fieldset>' +
+      '<details data-host-windows><summary>关联 Windows 客户端的共享窗口</summary><label>本机 Windows 端显示的一次性关联码<input data-folder-code maxlength="22" autocomplete="off" spellcheck="false" placeholder="输入后选择文件夹或文件"></label></details>' +
       '<label><input type="checkbox" data-host-screen>允许请求屏幕预览，每次在这台电脑上确认</label>' +
       '<p class="rd-host-note">文件直接保存到所选目录，单个文件最多 64 MiB。保持本页打开，离开远程控制工具会结束共享。</p>' +
       '<div class="rd-host-choices"><button type="button" class="rd-btn rd-primary" data-host-start>开始共享</button>' +
@@ -17,6 +18,7 @@
     const panel = q("details"), path = q("[data-host-path]"), msg = q("[data-host-msg]"),
       name = q("[data-host-name]"), write = q("[data-host-write]"), screen = q("[data-host-screen]"),
       start = q("[data-host-start]"), stopButton = q("[data-host-stop]"), chooser = q("[data-host-files]");
+    const code = q("[data-folder-code]");
     const lifetime = new AbortController(), peers = new Map();
     let directory = null, files = [], current = null, epoch = 0, timer, pending = false, closed = false, selecting = false;
     function paint() {
@@ -24,7 +26,9 @@
       for (const el of [name, q("[data-host-pick]"), chooser]) el.disabled = busy || selecting;
       q("[data-host-dir]").disabled = busy || selecting || !window.showDirectoryPicker;
       write.disabled = busy || selecting || !window.showDirectoryPicker || files.length > 0;
-      screen.disabled = busy || !navigator.mediaDevices?.getDisplayMedia;
+      code.disabled = busy;
+      if (code.value.trim()) screen.checked = false;
+      screen.disabled = busy || !!code.value.trim() || !navigator.mediaDevices?.getDisplayMedia;
       start.hidden = busy; start.disabled = selecting || !name.value.trim();
       stopButton.hidden = !busy;
       const count = [...peers.values()].filter(p => p.phase === "live").length;
@@ -146,7 +150,7 @@
         signal("stop", {device:h.id, key:h.key}).catch(() => {});
       }
       directory = null; files = []; chooser.value = ""; write.checked = screen.checked = false;
-      selecting = false; msg.textContent = reason || "已停止共享"; paint(); changed();
+      code.value = ""; selecting = false; msg.textContent = reason || "已停止共享"; paint(); changed();
     }
     start.onclick = async () => {
       if (pending || current || selecting) return;
@@ -156,12 +160,15 @@
         const hasFiles = !!directory || files.length > 0, writable = !!directory && write.checked;
         if ((hasFiles || allowedScreen) && !window.RTCPeerConnection) throw Error("此浏览器无法共享文件或屏幕");
         const system = navigator.userAgentData?.platform || navigator.platform || "";
-        const entry = await signal("register", {name:label, system, network:network(), files:hasFiles, write:writable, screen:allowedScreen});
+        const folderCode = code.value.replace(/[\s-]/g,"").toLowerCase();
+        if (folderCode && (!/^[a-f0-9]{16}$/.test(folderCode) || !hasFiles)) throw Error("请输入 Windows 端的 16 位关联码，并选择要授权的目录或文件");
+        const entry = await signal("register", {name:label, system, network:network(), files:hasFiles, write:writable, screen:allowedScreen, folderCode});
         if (attempt !== epoch || closed) { signal("stop", {device:entry.id, key:entry.key}).catch(() => {}); return; }
         current = {...entry, screen:allowedScreen, lastSeen:Date.now(), controller:new AbortController(),
           store:hasFiles ? window.CTRemoteFiles.share({directory, files, write:writable,
             authorized:() => current?.id === entry.id && Date.now()-current.lastSeen < 65000 && authenticated()}) : null};
-        pending = false; msg.textContent = "请在另一台设备登录同一账号，打开「远程控制 → 我的电脑」。";
+        pending = false; code.value = "";
+        msg.textContent = entry.parentDevice ? "已关联本机 Windows 窗口，文件出现在同一设备工作台。保持此页打开。" : "请在另一台设备登录同一账号，打开「远程控制 → 我的电脑」。";
         paint(); changed(); poll(current);
       } catch (e) { if (attempt === epoch) { pending = false; msg.textContent = e.message; paint(); } }
     };
@@ -192,9 +199,14 @@
       directory = null; files = selected; write.checked = false; msg.textContent = ""; paint();
     };
     stopButton.onclick = () => stop();
-    name.oninput = paint;
+    name.oninput = code.oninput = paint;
+    const url = new URL(location.href);
+    if (url.searchParams.get("remoteShare") === "1") {
+      panel.open = q("[data-host-windows]").open = true;
+      url.searchParams.delete("remoteShare"); history.replaceState(history.state,"",url);
+    }
     paint();
-    return {get id() { return current?.id; }, get active() { return !!current || pending; }, stop,
+    return {get id() { return current?.id; }, get parentDevice() { return current?.parentDevice; }, get active() { return !!current || pending; }, stop,
       dispose() { closed = true; stop(); lifetime.abort(); container.replaceChildren(); }};
   }
   window.CTRemoteHost = {mount};

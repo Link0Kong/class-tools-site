@@ -896,7 +896,7 @@ def health_stats():
     # 公开字段（契约 §1.3）：ttl = **文件 TTL**秒（259200 = 3 天，自上传完成起算）；
     # session_idle_ttl = **会话空闲** TTL（滑动，最后活动后 72h 无活动且无未过期文件才回收）；
     # max_file_bytes / max_session_bytes = 0 表示不限（磁盘为唯一限制）。
-    return {"ok": True, "version": VERSION, "sessions": sessions,
+    return {"ok": True, "version": VERSION, "remote_window_protocol": 1, "sessions": sessions,
             "files": files, "bytes": total,
             "ttl": TTL_SEC, "ttl_hours": TTL_SEC // 3600,
             "file_ttl": TTL_SEC, "session_idle_ttl": TTL_SEC,
@@ -1102,6 +1102,199 @@ def _download_url(handler, file_id, session_id, exp_ms=None):
 
 
 
+
+class WindowShare:
+    """One attended native window and one viewer. Caller holds the inventory lock."""
+
+    max_bytes = 256 * 1024
+    permissions = ("view", "control")
+    keys = frozenset(("ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "ArrowLeft",
+                      "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown",
+                      "Backspace", "Delete", "Enter", "Tab", "KeyA", "KeyC", "KeyV", "KeyX", "KeyZ"))
+
+    def __init__(self, mode, client, now):
+        self.peer = secrets.token_hex(16)
+        self.key = secrets.token_urlsafe(32)
+        self.client = client
+        self.level = ""
+        self.created = self.viewer_seen = self.host_seen = now
+        self.request(mode, now)
+        self.ended = False
+        self.frame = None
+        self.seq = self.geometry = self.input_seq = 0
+        self.last_input_digest = None
+        self.queue = []
+        self.delivery_seq = 0
+
+    def request(self, mode, now):
+        self.want, self.asked = mode, now
+        self.challenge = secrets.token_hex(12)
+
+    def expired(self, now):
+        return now - self.viewer_seen > 12 or (self.level and now - self.host_seen > 12) or (not self.level and now - self.asked > 55)
+
+    def release(self, discard=True):
+        if discard:
+            self.queue.clear()
+        self.delivery_seq += 1
+        self.queue.append({"id": self.delivery_seq, "event": {"type": "release"}})
+
+    def describe(self):
+        return dict(peer=self.peer, client=self.client, level=self.level, want=self.want, challenge=self.challenge)
+
+    @staticmethod
+    def integer(body, key, limit):
+        n = body.get(key)
+        if type(n) is not int or not 0 <= n <= limit:
+            raise HttpError(400, "窗口协议中的数值无效")
+        return n
+
+    @classmethod
+    def event(cls, e):
+        if not isinstance(e, dict):
+            raise HttpError(400, "输入事件无效")
+        kind = e.get("type")
+        if kind == "release":
+            return {"type": "release"}
+        if kind == "text":
+            value = e.get("text")
+            if isinstance(value, str) and 0 < len(value) <= 512 and all(ord(c) >= 32 or c in "\n\t" for c in value) and not any(0xd800 <= ord(c) <= 0xdfff for c in value):
+                return {"type": kind, "text": value}
+        if kind == "key" and e.get("action") in ("down", "up") and isinstance(e.get("code"), str) and e["code"] in cls.keys:
+            return {"type": kind, "action": e["action"], "code": e["code"]}
+        if kind in ("pointer", "wheel"):
+            def bounded(name, low, high):
+                value = e.get(name)
+                if type(value) not in (int, float) or not low <= value <= high:
+                    raise HttpError(400, "输入坐标或滚动距离无效")
+                return value
+            result = dict(type=kind, x=bounded("x", 0, 1), y=bounded("y", 0, 1))
+            if kind == "wheel":
+                return dict(result, dx=bounded("dx", -4000, 4000), dy=bounded("dy", -4000, 4000))
+            if e.get("action") in ("move", "down", "up"):
+                return dict(result, action=e["action"], button=cls.integer(e, "button", 2))
+        raise HttpError(400, "当前窗口未提供这项输入")
+
+    def host(self, action, body, now):
+        if action == "end-host":
+            self.ended = True
+            self.frame = None
+            self.release()
+            return {}
+        if action == "decide":
+            if not self.want or body.get("challenge") != self.challenge:
+                raise HttpError(409, "请求已撤回或已处理")
+            if body.get("allow") is True:
+                self.level = self.want
+            elif not self.level:
+                self.ended = True
+            self.want = self.challenge = ""
+            self.host_seen = now
+            return self.describe()
+        if not self.level or self.ended:
+            raise HttpError(409, "窗口会话未获准")
+        ack = self.integer(body, "ack", self.delivery_seq)
+        self.queue = [r for r in self.queue if r["id"] > ack]
+        if any("at" in item and now - item["at"] > 2 for item in self.queue):
+            self.release()
+        if "jpeg" in body:
+            width = self.integer(body, "width", 16384)
+            height = self.integer(body, "height", 16384)
+            encoded = body["jpeg"]
+            if not width or not height or not isinstance(encoded, str) or not encoded.startswith("/9j/") or len(encoded) > (self.max_bytes+2)//3*4:
+                raise HttpError(400, "窗口帧无效或过大")
+            try:
+                pixels = base64.b64decode(encoded, validate=True)
+                if not _window_jpeg(pixels, self.max_bytes):
+                    raise ValueError()
+            except ValueError:
+                raise HttpError(400, "窗口 JPEG 帧无效")
+            if not self.frame or (width, height) != (self.frame["width"], self.frame["height"]):
+                self.geometry += 1
+                self.release()
+            self.seq += 1
+            self.frame = dict(jpeg=encoded, width=width, height=height)
+        self.host_seen = now
+        return dict(self.describe(), events=[{"id": r["id"], "event": r["event"]} for r in self.queue], geometry=self.geometry)
+
+    def viewer(self, action, body, now, can_control):
+        if action == "end":
+            self.ended = True
+            self.frame = None
+            self.release()
+            return {}
+        self.viewer_seen = now
+        if self.ended:
+            raise HttpError(410, "电脑已拒绝或结束会话")
+        if action == "watch":
+            result = dict(self.describe(), seq=self.seq, geometry=self.geometry)
+            if self.frame and self.seq != self.integer(body, "after", 2**53-1):
+                result.update(self.frame)
+            return result
+        if not self.level:
+            raise HttpError(403, "等待电脑端授权")
+        if action == "mode":
+            mode = body.get("mode")
+            if mode == "control" and can_control:
+                if self.level != mode and self.want != mode:
+                    self.request(mode, now)
+            elif mode == "view":
+                self.level = "view"
+                self.want = self.challenge = ""
+                self.release()
+            else:
+                raise HttpError(403, "未开放窗口操控")
+            return self.describe()
+        if self.level != "control" or not self.frame:
+            raise HttpError(403, "本次会话仅可查看")
+        if body.get("geometry") != self.geometry:
+            self.release()
+            raise HttpError(409, "画面尺寸已变化，请重新点击窗口")
+        batch = self.integer(body, "batch", 2**53-1)
+        if batch < 1 or batch not in (self.input_seq, self.input_seq + 1):
+            raise HttpError(409, "输入已中断，请重新连接")
+        events = body.get("events")
+        if not isinstance(events, list) or not 1 <= len(events) <= 32:
+            raise HttpError(400, "输入批次无效")
+        clean = [self.event(e) for e in events]
+        digest = hashlib.sha256(json.dumps([self.geometry, clean], sort_keys=True, separators=(",", ":")).encode()).digest()
+        if batch == self.input_seq:
+            if digest != self.last_input_digest:
+                raise HttpError(409, "同一输入序号的内容已变化")
+            return {"batch": batch}
+        if len(self.queue) + len(clean) > 160:
+            self.release()
+            raise HttpError(429, "电脑暂未处理输入，请重新连接")
+        for event in clean:
+            if event["type"] == "release":
+                self.release(False)
+            else:
+                self.delivery_seq += 1
+                self.queue.append({"id": self.delivery_seq, "at": now, "event": event})
+        self.input_seq = batch
+        self.last_input_digest = digest
+        return {"batch": batch}
+
+
+def _window_jpeg(data, limit):
+    # Accept a bounded baseline/progressive image with a bounded decoded surface.
+    if len(data) > limit or not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
+        return False
+    pos = 2
+    while pos + 9 < len(data) and data[pos] == 255:
+        marker = data[pos+1]
+        length = int.from_bytes(data[pos+2:pos+4], "big")
+        if length < 2 or pos+2+length > len(data):
+            break
+        if marker in (0xc0, 0xc2):
+            if length < 8:
+                return False
+            h, w = struct.unpack(">HH", data[pos+5:pos+9])
+            return 0 < w <= 1920 and 0 < h <= 1920 and w*h <= 2100000
+        pos += 2 + length
+    return False
+
+
 class RemoteDirectory:
     """Short-lived browser shares and WebRTC offers. Access only under self.lock."""
 
@@ -1116,6 +1309,16 @@ class RemoteDirectory:
 
     def _expire(self, now):
         for key, host in list(self.hosts.items()):
+            parent = host.get("parent")
+            if parent and (parent not in self.hosts or now - self.hosts[parent]["seen"] >= self.lease):
+                self.hosts.pop(key, None)
+                continue
+            window = host.get("window")
+            if window:
+                if window.expired(now):
+                    host["window"] = None
+                elif window.want and window.level and now - window.asked > 55:
+                    window.want = window.challenge = ""
             age = now - host["seen"]
             if age >= self.history:
                 del self.hosts[key]
@@ -1130,10 +1333,30 @@ class RemoteDirectory:
         with self.lock:
             self._expire(self.clock())
 
+    @staticmethod
+    def _sample(body, now):
+        raw = body.get("sample")
+        if not isinstance(raw, dict):
+            return None
+        values = {}
+        for key in ("cpuPercent", "memoryUsedBytes", "memoryTotalBytes", "diskFreeBytes"):
+            value = raw.get(key)
+            if type(value) is int and 0 <= value <= (100 if key == "cpuPercent" else 2**53 - 1):
+                values[key] = value
+        if raw.get("network") in ("Wi-Fi 已连接", "以太网已连接", "网络已连接", "暂无活动连接"):
+            values["network"] = raw["network"]
+        if values:
+            return dict(values, sampledAt=int(now * 1000))
+        return None
+
     def _device(self, sid, key, host, now):
-        return dict(id=key, accountSid=sid, source="browser", name=host["name"], system=host["system"],
+        child_id = host.get("fileDevice")
+        child = self.hosts.get(child_id)
+        linked = child and child.get("parent") == key and now - child["seen"] < self.lease
+        permissions = host["permissions"] + ([p for p in child["permissions"] if p.startswith("files.")] if linked else [])
+        return dict(id=key, accountSid=sid, source=host["source"], name=host["name"], system=host["system"],
                     availability="online" if now - host["seen"] < self.lease else "offline",
-                    permissions=host["permissions"], lastSeen=int(host["seen"] * 1000))
+                    permissions=permissions, lastSeen=int(host["seen"] * 1000), **({"fileDevice": child_id} if linked else {}))
 
     @staticmethod
     def _text(body, key, maximum):
@@ -1159,8 +1382,10 @@ class RemoteDirectory:
         now = self.clock()
         with self.lock:
             self._expire(now)
+            if action == "capabilities":
+                return {"windowVersion": 1}
             if action == "list":
-                return {"devices": [self._device(sid, k, h, now) for k, h in self.hosts.items() if h["sid"] == sid]}
+                return {"devices": [self._device(sid, k, h, now) for k, h in self.hosts.items() if h["sid"] == sid and not h.get("parent")]}
             if action == "register":
                 owned = [h for h in self.hosts.values() if h["sid"] == sid]
                 if len(self.hosts) >= 512 or len(owned) >= 32 or sum(now-h["seen"] < self.lease for h in owned) >= 8:
@@ -1170,27 +1395,60 @@ class RemoteDirectory:
                 if not name:
                     raise HttpError(400, "请输入设备名称")
                 permissions = ["status.read"]
-                if body.get("files") is True:
+                native = body.get("source") == "windows-window"
+                if not native and body.get("files") is True:
                     permissions += ["files.list", "files.read"]
                     if body.get("write") is True:
                         permissions.append("files.write")
                 if body.get("screen") is True:
                     permissions.append("screen.view")
+                    if native and body.get("input") is True:
+                        permissions.append("input.send")
+                code = self._text(body, "folderCode", 32)
+                parent = None
+                if code:
+                    if native or "files.list" not in permissions or "screen.view" in permissions:
+                        raise HttpError(400, "关联本机窗口时只共享选中的文件或目录")
+                    parent = next((k for k, h in self.hosts.items() if h["sid"] == sid and h.get("folderUntil", 0) > now
+                                   and now - h["seen"] < self.lease and code.isascii()
+                                   and secrets.compare_digest(h.get("folderCode", ""), code)), None)
+                    if not parent:
+                        raise HttpError(403, "关联码无效，请在本机 Windows 客户端重新获取")
                 key = secrets.token_hex(16)
                 secret = secrets.token_urlsafe(32)
                 self.hosts[key] = dict(sid=sid, name=name, system=system, permissions=permissions,
+                                       source="windows-window" if native else "browser", window=None,
+                                       sample=self._sample(body, now) if native else None,
                                        key=secret, seen=now, offers={}, network=self._text(body, "network", 80))
-                return {"id": key, "key": secret}
+                if parent:
+                    self.hosts[parent].pop("folderCode", None)
+                    self.hosts[parent]["folderUntil"] = 0
+                    self.hosts[parent]["fileDevice"] = key
+                    self.hosts[key]["parent"] = parent
+                    return {"id": key, "key": secret, "parentDevice": parent}
+                return {"id": key, "key": secret, "windowVersion": 1} if native else {"id": key, "key": secret}
             key = self._text(body, "device", 64)
             host = self.hosts.get(key)
             if not host or host["sid"] != sid:
                 raise HttpError(404, "找不到已授权的共享电脑")
-            if action in ("poll", "stop", "answer"):
+            if action in ("poll", "stop", "answer", "folder-code"):
                 self._key(body, host["key"])
+            if action == "folder-code":
+                if host["source"] != "windows-window" or now - host["seen"] >= self.lease:
+                    raise HttpError(403, "请先在 Windows 端开始共享窗口")
+                child = self.hosts.get(host.get("fileDevice"))
+                if child and now - child["seen"] < self.lease:
+                    raise HttpError(409, "已有文件夹关联，请先在提供文件的浏览器停止共享")
+                host["folderCode"] = secrets.token_hex(8)
+                host["folderUntil"] = now + 300
+                return {"code": host["folderCode"], "expiresIn": 300}
             if action == "stop":
+                self.hosts.pop(host.get("fileDevice"), None)
                 del self.hosts[key]
                 return {}
             if action == "status":
+                if host.get("sample"):
+                    return {"sample": dict(host["sample"])}
                 sample = {"sampledAt": int(host["seen"] * 1000)}
                 if host["network"]:
                     sample["network"] = host["network"]
@@ -1201,8 +1459,17 @@ class RemoteDirectory:
             if action == "poll":
                 host["network"] = self._text(body, "network", 80)
                 host["seen"] = now
-                return {"offers": [dict(peer=p, kind=r["kind"], sdp=r["sdp"]) for p, r in offers.items() if r["state"] == "pending"]}
+                result = {"offers": [dict(peer=p, kind=r["kind"], sdp=r["sdp"]) for p, r in offers.items() if r["state"] == "pending"]}
+                if host["source"] == "windows-window":
+                    host["sample"] = self._sample(body, now) or host.get("sample")
+                    row = host["window"]
+                    result["window"] = row.describe() if row and not row.ended else None
+                return result
+            if action.startswith("window/"):
+                return self._window(host, action[7:], body, now)
             if action == "offer":
+                if host["source"] == "windows-window":
+                    raise HttpError(400, "此设备使用 Windows 窗口协议")
                 kind = body.get("kind")
                 grant = {"files": "files.list", "screen": "screen.view"}.get(kind) if isinstance(kind, str) else None
                 if grant not in host["permissions"]:
@@ -1235,6 +1502,38 @@ class RemoteDirectory:
                 del offers[peer]
                 return {}
             raise HttpError(404, "接口不存在")
+
+    def _window(self, host, action, body, now):
+        if host["source"] != "windows-window" or "screen.view" not in host["permissions"]:
+            raise HttpError(403, "电脑未共享应用窗口")
+        row = host["window"]
+        can_control = "input.send" in host["permissions"]
+        if action == "open":
+            if row and not row.ended:
+                raise HttpError(409, "该窗口已有请求或会话")
+            if sum(bool(h.get("window") and not h["window"].ended) for h in self.hosts.values()) >= 32:
+                raise HttpError(429, "窗口会话已满")
+            mode = body.get("mode")
+            if mode not in WindowShare.permissions or mode == "control" and not can_control:
+                raise HttpError(403, "本机未开放窗口操控")
+            row = WindowShare(mode, "Windows" if body.get("client") == "windows" else "网页", now)
+            host["window"] = row
+            return {"peer": row.peer, "key": row.key}
+        if not row or row.peer != body.get("peer"):
+            raise HttpError(410, "窗口会话已结束")
+        if action in ("decide", "pump", "end-host"):
+            self._key(body, host["key"])
+            if row.ended:
+                raise HttpError(410, "窗口会话已结束")
+            response = row.host(action, body, now)
+            if action == "pump":
+                host["sample"] = self._sample(body, now) or host.get("sample")
+            host["seen"] = now
+            return response
+        if action in ("watch", "mode", "input", "end"):
+            self._key(body, row.key)
+            return row.viewer(action, body, now, can_control)
+        raise HttpError(404, "窗口接口不存在")
 
 
 def _remote_ice():
@@ -1438,7 +1737,7 @@ class Handler(BaseHTTPRequestHandler):
                 if method != "POST":
                     raise HttpError(405, "方法不支持")
                 auth = self._auth()
-                body = self._read_json(limit=48 * 1024)
+                body = self._read_json(limit=355 * 1024 if path == "/remote/window/pump" else 48 * 1024)
                 result = _REMOTE.call(auth["sid"], path[len("/remote/"):], body)
                 return self._send_json(200, dict(ok=True, **result))
             if path == "/open":

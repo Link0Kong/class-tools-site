@@ -78,7 +78,7 @@
       if(this.session){try{this.session.input({type:"release",monitorId:this.monitor?.id});}catch(_){}}
     }
     arm(value,takeFocus=true){
-      this.release();this.armed=!!value;
+      this.release();if(this.armed&&!value)this.session?.dropControl?.();this.armed=!!value;
       if(!value){this.keyboard.hidden=true;if(this.focused())document.activeElement.blur();}
       else if(takeFocus)this.focus(false);
       this.changed();

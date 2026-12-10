@@ -1,0 +1,93 @@
+{
+  "browser": "Edg/158.0.4370.61",
+  "environment": "Windows / Win32 EDIT / native host and viewer / loopback HTTP / two isolated Edge profiles / OPFS",
+  "capturedPixels": [
+    900,
+    550
+  ],
+  "lumaRange": 236,
+  "viewports": [
+    {
+      "width": 360,
+      "height": 800,
+      "layout": "compact",
+      "body": 360,
+      "container": 332,
+      "desk": false,
+      "side": true,
+      "surface": true
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "layout": "compact",
+      "body": 390,
+      "container": 362,
+      "desk": false,
+      "side": true,
+      "surface": true
+    },
+    {
+      "width": 844,
+      "height": 390,
+      "layout": "land",
+      "body": 844,
+      "container": 816,
+      "desk": true,
+      "side": true,
+      "surface": true
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "layout": "compact",
+      "body": 768,
+      "container": 740,
+      "desk": false,
+      "side": true,
+      "surface": true
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "layout": "wide",
+      "body": 1351,
+      "container": 1274,
+      "desk": true,
+      "side": true,
+      "surface": true
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "layout": "wide",
+      "body": 1905,
+      "container": 1492,
+      "desk": true,
+      "side": true,
+      "surface": true
+    },
+    {
+      "width": 2560,
+      "height": 1080,
+      "layout": "wide",
+      "body": 2545,
+      "container": 1492,
+      "desk": true,
+      "side": true,
+      "surface": true
+    }
+  ],
+  "uploadSha256": "81275c78dee6019c1d9eb0c3397b0f00ea18394af93b8b1572a78b1ed6f1ce18",
+  "passed": [
+    "Windows 窗口和授权目录显示为一台设备，读取真实 Windows 内存采样没有创建文件或画面通道",
+    "390×844 从同一台 Windows 设备下载文件，字节一致，零个窗口会话",
+    "批准前零画面；拒绝操控、批准仅查看均生效，收到真实 Win32 窗口图像",
+    "等待授权时转入网页搜索框，获准后保留本地焦点，搜索文字未进入远端窗口",
+    "同一预览会话升级操控，真实点击命中编辑区，Ctrl+A 和中文写入由 Win32 编辑框回读",
+    "操作真实窗口时上传 8.3 MiB 文件，暂停与恢复、沉浸与旋转后 SHA-256 一致",
+    "Windows 会话在沉浸、旋转与恢复桌面布局后保持，三种截图来自实际工具页面",
+    "被控端撤回后画面和输入停止，共享登记仍可用于下一次授权",
+    "Windows 控制端通过同一协议取得窗口画面、升级权限并真实改写编辑框"
+  ]
+}

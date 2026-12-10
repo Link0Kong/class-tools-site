@@ -208,7 +208,7 @@ CACHE_HEADERS = """	# ---- 缓存策略（perf-audit cloud-01/02）----
 	header @static Cache-Control "public, max-age=604800, stale-while-revalidate=86400"
 	# 内容哈希资源（app-<sha8>.css|js）：内容变则 URL 变，可安全一年 immutable（web-01/02/19、cloud-08）。
 	# 写在 @static 之后，同名 header 覆盖前面的 7 天策略。
-	@hashAssets path /assets/app-*
+	@hashAssets path_regexp hashed_assets ^/assets/(app|remote)-[a-f0-9]{8}[.](css|js)$
 	header @hashAssets Cache-Control "public, max-age=31536000, immutable"
 	header /showcase/* Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
 	header /legal/* Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
@@ -245,7 +245,7 @@ def _asset_files():
     index_path = os.path.join(tools, "index.html")
     if os.path.exists(index_path):
         with open(index_path, encoding="utf-8") as fh:
-            refs = set(re.findall(r"assets/app-[0-9a-f]{8}\.(?:css|js)", fh.read()))
+            refs = set(re.findall(r"assets/(?:app|remote)-[0-9a-f]{8}\.(?:css|js)", fh.read()))
     if not refs:
         raise SystemExit("index.html 未发现 assets/app-<sha8> 引用：先运行 tools/build_static_assets.py")
     missing = sorted(refs - set(files))
@@ -586,7 +586,7 @@ IN_SZ=$(stat -c%s "$TMP/index.html")
 # 拆分后 HTML 只保留首屏壳（约 110KB）；下限定在 30KB，防截断/空文件误发布
 if [ "$IN_SZ" -lt 30000 ]; then echo "FATAL index.html 太小: $IN_SZ"; exit 3; fi
 # 自检：index.html 引用的哈希资源必须都已拉取，避免发布后 404 白屏
-REFS=$(grep -oE 'assets/app-[0-9a-f]{8}\.(css|js)' "$TMP/index.html" | sort -u || true)
+REFS=$(grep -oE 'assets/(app|remote)-[0-9a-f]{8}\.(css|js)' "$TMP/index.html" | sort -u || true)
 if [ -z "$REFS" ]; then echo "FATAL index.html 未引用哈希资源（拆分产物缺失？）"; exit 4; fi
 for r in $REFS; do
   if [ ! -s "$TMP/$r" ]; then echo "FATAL index.html 引用的 $r 未拉取到"; exit 4; fi
@@ -595,9 +595,10 @@ echo "index.html 引用资源：$(echo $REFS | tr '\n' ' ')"
 
 echo "=== 3. 原子替换站点文件 ==="
 install -d -m 0755 /var/www/tool/assets
-cp -a "$TMP/index.html" /var/www/tool/index.html
+cp -a "$TMP/assets/." /var/www/tool/assets/
 cp -a "$TMP/tt.json" /var/www/tool/tt.json
-cp -a "$TMP/assets/." /var/www/tool/assets/ 2>/dev/null || true
+install -m 0644 "$TMP/index.html" /var/www/tool/.index.next
+mv -f /var/www/tool/.index.next /var/www/tool/index.html
 for f in favicon.ico apple-touch-icon.png robots.txt; do
   [ -f "$TMP/$f" ] && cp -a "$TMP/$f" "/var/www/tool/$f" || true
 done
@@ -763,7 +764,7 @@ def sync_index(expected_sha=None, dry_run=False):
     local_index = os.path.join(tools, "index.html")
     if os.path.exists(local_index):
         with open(local_index, encoding="utf-8") as fh:
-            refs = set(re.findall(r"assets/app-[0-9a-f]{8}\.(?:css|js)", fh.read()))
+            refs = set(re.findall(r"assets/(?:app|remote)-[0-9a-f]{8}\.(?:css|js)", fh.read()))
     for ref in sorted(refs):
         try:
             st, hd, body = _fetch(SITE + "/" + ref, {"Accept-Encoding": "identity"}, timeout=20)
@@ -772,6 +773,8 @@ def sync_index(expected_sha=None, dry_run=False):
                              % (ref, exc.code))
         if st != 200 or not body:
             raise SystemExit("ECS 上 %s 不可用（HTTP %s）" % (ref, st))
+        if hashlib.sha256(body).hexdigest()[:8] != ref.rsplit("-", 1)[1].split(".")[0]:
+            raise SystemExit("ECS 上 %s 的内容哈希不符" % ref)
         if "immutable" not in (hd.get("Cache-Control") or ""):
             print("WARN %s 缓存头=%r（预期 immutable；旧 Caddy 配置可忽略）"
                   % (ref, hd.get("Cache-Control")))

@@ -2,7 +2,13 @@
 
 入口为「全部工具 → 远程控制」，工具键为 remote，地址片段为 #tab=remote。宿主负责班级登录、主题、导航和账号切换。工作台只有在已登录且用户打开工具后才加载。
 
-## 当前交付
+## Windows 与网页入口
+
+Windows 客户端的「远程控制」提供「控制其他电脑」与「共享本机窗口」。共享方选定一个正在运行的应用窗口，可勾选允许同账号设备申请操控。每个访问请求都在 Windows 端显示「批准」和「拒绝」。已获准查看的会话升级为操控时再次确认。网页沿用「全部工具 → 远程控制」，Windows 控制端使用原生 WinUI 画面与输入区。
+
+需要同时处理文件时，在共享方点击「关联本机文件夹」，在同机浏览器打开文件共享页并填入五分钟有效的一次性关联码，再选择目录或文件、确认写入权限。这台电脑在清单中只出现一次，右栏可独立浏览或下载。Windows 控制端可点击「打开此电脑的文件」用系统浏览器打开该目录，原生窗口会话继续运行。文件共享网页与 Windows 共享页均需保持打开。工具站临时云空间另有独立入口。
+
+## 浏览器共享电脑
 
 网页内置「共享这台电脑」。在电脑浏览器登录班级账号，展开共享设置，选择目录或指定文件并点击「开始共享」。另一台设备登录同一账号，在「我的电脑」选择设备。清单旁的「状态」直接读取最近采样。打开文件面板才建立文件通道，点击「开启预览」才向电脑端申请画面。
 
@@ -28,6 +34,21 @@
 站点可配置 `DROP_REMOTE_STUN_URL`、`DROP_REMOTE_TURN_URL`、`DROP_REMOTE_TURN_SECRET`。服务按需签发一小时有效的 TURN REST 凭据。未配置时使用浏览器收集的本地候选。跨网络需要可用的 ICE 路径，直连或穿透失败时界面提示检查网络和中继。文件与视频在各自的 WebRTC 连接中流动，中继启用时存储目的地仍为所选电脑。后端重启后需在电脑端重新共享。
 
 文件通道使用不透明目录、文件和任务 ID，主机在授权根内重新解析句柄。单文件上限 64 MiB，同时接收上限 128 MiB，单目录最多 4096 项。上传以 11 KiB 分片并按最多六片一组发送，接收端确认偏移，收齐后检查同名冲突并提交写入，取消会释放缓存。暂停后可在两端标签页和同一文件连接内续传。恢复上传先查询接收端确认位置，下载验证源文件大小和修改时间。彻底断线或刷新后重新发起。网页主机按实际可用信息报告平台、最近在线及网络估计，CPU、内存、磁盘余量和 Windows 具体构建号留给能读取这些数据的原生被控端。
+
+## Windows 窗口协议 v1
+
+共享登记源为 `windows-window`。Windows 端先查询经班级鉴权的 `POST /drop/remote/capabilities`，要求 `windowVersion == 1`，随后才登记。公开健康端点 `GET /drop/__health` 返回 `remote_window_protocol: 1` 供上线探针读取。所有画面及输入接口使用同源 HTTPS、账号鉴权、设备标识和角色相符的随机凭据。内存中至多保留每个会话的最新 JPEG 和待确认输入，诊断日志不记录正文。本版本的窗口中继可读取传输内容。
+
+| 操作 | 请求方及生效条件 |
+| --- | --- |
+| `register`、`poll`、`status` | Windows 登记设备名称、系统、屏幕及操控许可。约每 5 秒调取 CPU、物理内存、系统盘可用空间和活动网络类型，逐项上报可用字段。服务的采样时间只在收到新样本时更新。查看状态无需打开窗口会话。 |
+| `folder-code`、`register` | Windows 凭自己的设备管理密钥申请一次性关联码，同账号的本机浏览器在选择目录或文件后用该码登记。目录读取、上传和下载继续使用既有 WebRTC 文件通道。关联码使用一次失效，重取使旧码失效。 |
+| `window/open`、`window/watch` | 网页或 Windows 申请 view 或 control，获得本次阅览凭据。被控方批准后才捕获所选窗口。watch 按帧序号读取变化的画面及几何版本。 |
+| `window/decide`、`window/mode` | 只有持设备管理密钥的共享端能批准当前一次性请求。查看升级须再次许可，拒绝升级保留原预览。降为查看会撤销待处理输入。 |
+| `window/input`、`window/pump` | 授权操控后发送归一化坐标、中文提交文本和窗口编辑键。每批最多 32 个事件，序号去重，窗口尺寸改变后清队列。主机确认已执行的事件。待发输入滞留超过 2 秒时只交付释放动作。 |
+| `window/end`、`window/end-host`、`stop` | 任一方可结束本次窗口会话。结束本次连接保留独立文件任务。停止整台 Windows 共享会撤回关联目录，网页文件主机在心跳时关闭其连接。仅停止文件共享时仍可继续操作窗口。 |
+
+同一窗口同时允许一个访问者，全服务最多 32 个窗口会话。等待初次授权上限 55 秒，已连接任一方失去心跳超过 12 秒后回收。Windows 端通过窗口客户区和当前 DPI 上下文换算归一化坐标，只对所选窗口所属进程的客户区控件发送输入。画面按比例缩小至最多 1440 × 1080，单帧最多 256 KiB。可用操作含鼠标、滚轮、文本、导航键和标准编辑控件的 Ctrl+A/C/X/V/Z。关闭、最小化、锁屏、不能提供画面的窗口或安全桌面会结束共享。原生路径按窗口工作，没有远端双屏选择或系统全局组合键。
 
 ## 绑定与授权
 
@@ -91,8 +112,17 @@ onState 可报告 connected、reconnecting、disconnected。引擎在连接关�
 python -X utf8 tools/build_static_assets.py --check
 python -B -X utf8 tools/tests/remote_workbench_check.py --evidence docs/remote-control/qa
 python -B -X utf8 tools/tests/remote_browser_peer_check.py --evidence docs/remote-control/qa
-python -B -m pytest -q -p no:cacheprovider drop/tests/test_drop_app.py drop/tests/test_remote_browser.py
+# 在 Windows 仓先构建 tests/RemoteWindow.Check；生产网络与账号均不参与
+python -B -X utf8 tools/tests/remote_windows_check.py --evidence docs/remote-control/qa
+$env:NO_PROXY='127.0.0.1,localhost'
+python -B -m pytest -q -p no:cacheprovider drop/tests/test_drop_app.py drop/tests/test_remote_browser.py drop/tests/test_remote_windows.py
 ~~~
+
+### Windows 与网页联调
+
+两个隔离 Edge 配置、真实 Win32 EDIT 应用窗口、产品的原生共享与控制类、同一个测试账号及回环 HTTP 服务共同运行。手机竖屏取文件时窗口会话数为零。网页获取仅查看许可后不能输入，再次申请操控可以拒绝或批准。获准后真实点击、Ctrl+A 和中文编辑都由 Win32 文档回读确认。等待批准期间转到文件搜索框，浏览器保留本地焦点。在同一会话上传约 8.3 MiB 附件，经历暂停、续传、沉浸和旋转，源与目标 SHA-256 一致。被控方可停止访问，Windows 控制端随后独立取得画面并改写同一测试窗口。
+
+[桌面操控与传输](qa/windows-desktop-wide.png) · [手机竖屏取件](qa/windows-phone-portrait.png) · [手机横屏操控](qa/windows-phone-landscape.png) · [九项端到端检查与七种视口数据](qa/windows-results.json) · [上线与回滚](RELEASE_READINESS.md)
 
 ### 双浏览器联调
 
@@ -119,4 +149,4 @@ Windows 上的两个隔离 Edge 浏览器通过实际 WebRTC 交换文件和视�
 
 覆盖 360×800、390×844、844×390、768×1024、1366×768、1920×1080、2560×1080。手机与平板使用触摸和视口模拟。三张截图取自实际工具站页面。[桌面宽屏](qa/desktop-wide.png) · [手机竖屏](qa/phone-portrait.png) · [手机横屏](qa/phone-landscape.png) · [机器测试结果](qa/browser-results.json)
 
-待联调的原生能力包括持久绑定、操作系统级键鼠和中文输入、完整硬件遥测、远程切换 Windows 双屏、多 DPI 实机坐标。实体手机、平板、原生目录授权弹窗、跨公网 TURN 和系统休眠恢复仍需现场验证。
+实体手机和平板的系统输入法、125%／150% 显示器间拖动真实窗口、跨公网 TURN、Microsoft Office 与 GPU 窗口兼容性、锁屏及睡眠恢复列入发布前现场验收。当前交付范围为有人值守的应用窗口和主动授权的文件目录。

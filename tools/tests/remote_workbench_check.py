@@ -56,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
             file = TOOLS / "index.html"
-        elif re.fullmatch(r"/assets/(app-[a-f0-9]{8}\.(js|css)|remote-[a-z]+-v1\.(js|css)|gongan\.png|qr_tools\.png)", path):
+        elif re.fullmatch(r"/assets/((app|remote)-[a-f0-9]{8}\.(js|css)|gongan\.png|qr_tools\.png)", path):
             file = TOOLS / path.lstrip("/")
         else:
             self.send_error(404)

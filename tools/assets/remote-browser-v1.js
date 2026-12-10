@@ -6,7 +6,7 @@
     const {LIMIT, CHUNK, encode, decode} = window.CTRemoteFiles;
     const signalCall = signalClient(headers), fileLinks = new Map(), tasks = new Map(), screens = new Map();
     const lifetime = new AbortController();
-    let host = null, disposed = false, lastList = 0;
+    let host = null, disposed = false, lastList = 0, windowDevices = new Set(), fileDevices = new Map();
     function dropLink(device, link) {
       if (fileLinks.get(device) !== link) return;
       fileLinks.delete(device);
@@ -16,8 +16,8 @@
       if (disposed) throw aborted();
       const hit = fileLinks.get(device);
       if (hit) return hit.ready;
-      const link = {};
-      link.dial = dial(signalCall, device, "files", pc => {
+      const link = {target:fileDevices.get(device) || device};
+      link.dial = dial(signalCall, link.target, "files", pc => {
         const channel = pc.createDataChannel("class-tools-files-v1", {ordered:true});
         link.rpc = rpc(channel, () => dropLink(device, link));
         return {ready:() => channel.readyState === "open"};
@@ -32,11 +32,13 @@
         const {devices} = await signalCall("list", {}, lifetime.signal);
         if (!Array.isArray(devices)) throw Error("设备服务返回了无效清单");
         if (seq === lastList) {
+          windowDevices = new Set(devices.filter(d => d.source === "windows-window").map(d => d.id));
+          fileDevices = new Map(devices.filter(d => d.fileDevice).map(d => [d.id, d.fileDevice]));
           const online = new Map(devices.filter(d => d.availability === "online").map(d => [d.id, d]));
-          for (const [key, link] of fileLinks) if (!online.get(key)?.permissions.includes("files.list")) dropLink(key, link);
+          for (const [key, link] of fileLinks) if (!online.get(key)?.permissions.includes("files.list") || (fileDevices.get(key) || key) !== link.target) dropLink(key, link);
           for (const s of [...screens.values()]) if (!online.get(s.device)?.permissions.includes("screen.view")) s.end();
         }
-        return devices.filter(d => d.id !== host?.id);
+        return devices.filter(d => d.id !== host?.id && d.id !== host?.parentDevice);
       } catch (e) {
         if ([401,403].includes(e.status) && seq === lastList) {
           for (const [key, link] of fileLinks) dropLink(key, link);
@@ -141,9 +143,18 @@
         throw e;
       }
     }
-    async function openDesktop(device, {signal, onState}) {
+    async function openDesktop(device, options) {
+      const {signal, onState} = options;
       if (disposed || signal.aborted) throw aborted();
       const key = crypto.randomUUID();
+      if (windowDevices.has(device)) {
+        const owner = new AbortController(), end = () => owner.abort();
+        signal.addEventListener("abort", end, {once:true});
+        screens.set(key, {device, end:() => {end(); onState("disconnected");}});
+        return window.CTRemoteWindow.open(signalCall, device, {...options, signal:owner.signal}, () => {
+          signal.removeEventListener("abort", end); screens.delete(key);
+        });
+      }
       let video, stream, control, sessionReady = false, ended = false;
       const connection = dial(signalCall, device, "screen", pc => {
         video = document.createElement("video"); video.muted = true; video.playsInline = true;

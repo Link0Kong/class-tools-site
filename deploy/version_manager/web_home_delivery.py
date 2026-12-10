@@ -22,6 +22,8 @@ REPO=ROOT/"web"
 STATE=ROOT/"briefdesk/data/service-console/version-management/web-home"
 SITES=("https://tool-furina-fun.oss-cn-hongkong.aliyuncs.com/","https://tool.furina.fun/")
 ASSET=re.compile(r"assets/app-([0-9a-f]{8})\.(css|js)")
+REMOTE_BUNDLE=re.compile(r"assets/remote-([0-9a-f]{8})\.(css|js)")
+REMOTE_SOURCE=re.compile(r"assets/remote-(?:desktop|demo|peer|files|host|window|browser|workbench)-v1\.(?:css|js)")
 KNOWLEDGE=re.compile(r"knowledge/[A-Za-z0-9_][A-Za-z0-9_./-]*\Z")
 TRANSPORT_COMMIT="741517ee264f1cadacfc2b53c81bd914f8a453f8"
 def sha(data): return hashlib.sha256(data).hexdigest()
@@ -36,6 +38,15 @@ def candidate(repo,commit):
         blob=git(repo,"show",commit+":tools/"+path,binary=True)
         if sha(blob)[:8]!=m[1] or blob!=git(repo,"show",commit+":tools/src/app."+m[2],binary=True):
             raise ValueError("网页构建资源与已提交源码不匹配")
+        files[path]=blob
+    remote=list(REMOTE_BUNDLE.finditer(files["index.html"].decode("utf8")))
+    if remote and {m[2] for m in remote}!={"css","js"}:
+        raise ValueError("远控工作台缺少脚本或样式")
+    for match in remote:
+        path=match[0]
+        blob=git(repo,"show",commit+":tools/"+path,binary=True)
+        if sha(blob)[:8]!=match[1]:
+            raise ValueError("远控资源与提交的哈希不符")
         files[path]=blob
     listing=git(repo,"ls-tree","-r","--name-only","-z",commit,"--","tools/knowledge")
     for name in filter(None,listing.split("\0")):
@@ -98,7 +109,7 @@ fetch() {
             parent=posixpath.dirname(path)
             payload+=f'if test -e {path}; then if echo "{h}  {path}" | sha256sum -c --status; then :; else fetch {path} {h}; fi; else mkdir -p {parent}; fetch {path} {h}; fi\n'
             continue
-        if not ASSET.fullmatch(path): raise ValueError("无效的网页资源名")
+        if not (ASSET.fullmatch(path) or REMOTE_BUNDLE.fullmatch(path)): raise ValueError("无效的网页资源名")
         payload+=f'if test -e {path}; then echo "{h}  {path}" | sha256sum -c --status; else fetch {path} {h}; fi\n'
     if include_index:
         payload+=r'''
@@ -175,7 +186,7 @@ def publish_oss(files,old,bucket):
             bucket.put_object(path,blob,headers={"Cache-Control":"no-cache","Content-Type":ctype})
             verify(SITES[0],{path:blob})
             continue
-        if not ASSET.fullmatch(path): raise ValueError("无效的网页资源名")
+        if not (ASSET.fullmatch(path) or REMOTE_BUNDLE.fullmatch(path)): raise ValueError("无效的网页资源名")
         if not bucket.object_exists(path):
             bucket.put_object(path,blob,headers={"x-oss-forbid-overwrite":"true","Cache-Control":"public, max-age=31536000, immutable",
                                                  "Content-Type":"text/css" if path.endswith(".css") else "application/javascript"})
@@ -204,7 +215,10 @@ class Homepage:
                 continue
             if name.startswith("tools/knowledge/"):
                 continue
-            if name not in ("tools/index.html","tools/src/app.css","tools/src/app.js") and not ASSET.fullmatch(name.removeprefix("tools/")):
+            asset=name.removeprefix("tools/")
+            if name in ("tools/build_static_assets.py","tools/index.html","tools/src/app.css","tools/src/app.js"):
+                continue
+            if not (ASSET.fullmatch(asset) or REMOTE_BUNDLE.fullmatch(asset) or REMOTE_SOURCE.fullmatch(asset)):
                 # A tools file outside the frozen homepage manifest cannot be delivered by this
                 # channel. Other repository paths are source-only for the homepage release.
                 if name.startswith("tools/"):
@@ -274,13 +288,13 @@ class Homepage:
                 publish_oss(files,old,bucket)
             else:
                 verify(SITES[0],files)
-                ordered={"index.html":files["index.html"],**{k:v for k,v in files.items() if k!="index.html"}}
-                items=list(ordered.items())
-                # Aliyun Cloud Assistant rejects oversized command content; keep each batch small.
-                for start in range(0,len(items),18):
-                    chunk=dict(items[start:start+18])
+                items=[(k,v) for k,v in files.items() if k!="index.html"]
+                # Publish the entry only after every immutable dependency has arrived.
+                chunks=[dict(items[start:start+18]) for start in range(0,len(items),18)]
+                chunks.append({"index.html":files["index.html"]})
+                for chunk in chunks:
                     with contextlib.redirect_stdout(sys.stderr):
-                        status,code,_=ecs.run_script(assets_script(chunk,old,include_index=start==0),timeout=240,wait=300,label="static-home")
+                        status,code,_=ecs.run_script(assets_script(chunk,old,include_index="index.html" in chunk),timeout=240,wait=300,label="static-home")
                     if status!="Success" or code not in (0,"0",None): raise ValueError("ECS 更新回执异常，等待回读")
         return self.verify_channel(root,snap,artifact,channel,{})
 
