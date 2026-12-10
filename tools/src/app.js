@@ -9679,7 +9679,7 @@ var DIAG=(function(){
     aiTimer:0,aiInterval:AI_INT,
     exp:{},otherOpen:false,
     jsErr:0,reports:0,reportNote:"",lastSendAt:0};
-  var FPMEM={};
+  var FPPENDING={}, FPRECENT={}, FPKEY="";
 
   function num(v){var n=Number(v);return isFinite(n)?n:0;}
   function fmtHM(ms){var n=num(ms);if(!n)return "";var d=new Date(n);return pad(d.getHours())+":"+pad(d.getMinutes());}
@@ -10165,18 +10165,31 @@ var DIAG=(function(){
     if(downIds.indexOf("clock")>=0)return "perf";
     return "perf";
   }
-  function fpOk(fp){
-    var now=Date.now(),i;
+  function reportTimes(key,now){
+    var recent=key===FPKEY?FPRECENT:[];
     try{
-      var raw=localStorage.getItem("zq_diag_fp_"+(AUTH.sid||"anon"));
-      if(raw){var arr=JSON.parse(raw);if(arr instanceof Array){for(i=0;i<arr.length;i++){if(!arr[i]||!arr[i][0])continue;if(now-Number(arr[i][1])<FP_TTL)FPMEM[String(arr[i][0])]=Number(arr[i][1]);}}}
+      var list=JSON.parse(localStorage.getItem(key)||"[]");
+      if(Array.isArray(list)&&list.length)recent=list;
     }catch(e){}
-    if(FPMEM[fp]&&now-Number(FPMEM[fp])<FP_TTL)return false;
-    FPMEM[fp]=now;
-    var list=[],keys=Object.keys(FPMEM);
-    for(i=0;i<keys.length;i++){if(now-Number(FPMEM[keys[i]])<FP_TTL)list.push([keys[i],FPMEM[keys[i]]]);}
-    try{localStorage.setItem("zq_diag_fp_"+(AUTH.sid||"anon"),JSON.stringify(list.slice(-40)));}catch(e){}
-    return true;
+    return Array.isArray(recent) ? recent.filter(function(pair){return pair&&now>=Number(pair[1])&&now-Number(pair[1])<FP_TTL;}) : [];
+  }
+  function sendReport(row){
+    if(!AUTH.token)return Promise.resolve("请先完成身份验证");
+    var key="zq_diag_fp_"+(AUTH.sid||"anon"),fp=row.fingerprint,pendingKey=key+"|"+fp;
+    if(FPPENDING[pendingKey])return Promise.resolve("正在上报同一问题");
+    if(reportTimes(key,Date.now()).some(function(pair){return pair[0]===fp;}))return Promise.resolve("10 分钟内已上报同一问题");
+    if(S.reports>=MAX_SESSION)return Promise.resolve("本次上报次数已达上限");
+    FPPENDING[pendingKey]=true;
+    return sendRows([row]).then(function(ok){
+      delete FPPENDING[pendingKey];
+      if(!ok)return "上报失败，可稍后重试";
+      var now=Date.now(),list=reportTimes(key,now);
+      list.push([fp,now]);
+      list=list.slice(-40);
+      if(key==="zq_diag_fp_"+(AUTH.sid||"anon")){FPKEY=key;FPRECENT=list;}
+      try{localStorage.setItem(key,JSON.stringify(list));}catch(e){}
+      return "已上报";
+    });
   }
   function sendRows(rows){
     if(!AUTH.token)return Promise.resolve(false);
@@ -10202,24 +10215,29 @@ var DIAG=(function(){
     var msg=mask(tag+(parts.length?(" · "+parts.join("；")):""));
     var fp=(manual?"web-manual|":"web-device|")+hash(parts.join("|")||"all");
     var downIds=down.map(function(c){return c.id;});
-    var checkIds=downIds.concat(manual?warn.map(function(c){return c.id;}):[]);
+    var checkId=sel.length?sel[0].id:"ok";
     return {
       id:diagId(),platform:"web",app_ver:APP_VER,
       kind:manual?"manual":devKind(downIds),
       level:down.length?"error":(warn.length?"warn":"info"),
       message:msg.slice(0,300),
-      detail:{check:checkIds.join(",")||"ok",
+      detail:{check:checkId,
         latency_ms:(S.cloud&&S.cloud.ok)?Number(S.cloud.latency)||0:-1,
         storage_pct:(S.dev&&num(S.dev.pct))||0,
         clock_skew_ms:clockSkew()||0,
         err_count:S.jsErr,
-        code:downIds[0]||""},
+        code:checkId},
       device:deviceBase(),
       fingerprint:fp,ts:Date.now()
     };
   }
   function reportDevice(manual){
     if(!AUTH.token)return Promise.resolve(false);
+    if(manual&&!S.cloud){
+      S.reportNote="请等待本次检测完成";
+      renderDev();
+      return Promise.resolve(false);
+    }
     if(manual)S.dev=buildDev();
     var row=devRow(manual);
     if(!row){
@@ -10227,28 +10245,21 @@ var DIAG=(function(){
       renderDev();
       return Promise.resolve(false);
     }
-    var fp=row.fingerprint;
-    if(!fpOk(fp)){
-      S.reportNote="10 分钟内已上报同一问题";
+    return sendReport(row).then(function(note){
+      if(manual||note==="已上报"||!S.reportNote)S.reportNote=note;
       renderDev();
-      return Promise.resolve(false);
-    }
-    return sendRows([row]).then(function(ok){
-      S.reportNote=ok?"已上报":(S.reports>=MAX_SESSION?"上报次数已达上限":"上报失败，稍后重试");
-      renderDev();
-      return ok;
+      return note==="已上报";
     });
   }
   /* 全局错误自动上报（仅已登录；kind=error；fingerprint 去重限频；detail 只用白名单字段） */
-  function reportError(kind,msg,src,line,stack){
+  function reportError(kind,msg,src,line){
     S.jsErr++;
     if(!AUTH.token||S.reports>=MAX_SESSION)return;
-    var m=mask(String(msg==null?"":msg)).slice(0,300)||"script error";
-    var fp="web-error|"+hash(kind+"|"+m+"|"+(src||"")+"|"+(line||0));
-    if(!fpOk(fp))return;
-    sendRows([{id:diagId(),platform:"web",app_ver:APP_VER,kind:"error",level:"error",message:m,
+    var m=mask(String(msg==null?"":msg).split(/\r?\n/,1)[0]).slice(0,300)||"script error";
+    var fp="web-error|"+hash(kind+"|"+m+"|"+String(src||"").split(/[?#]/,1)[0]+"|"+(line||0));
+    sendReport({id:diagId(),platform:"web",app_ver:APP_VER,kind:"error",level:"error",message:m,
       detail:{check:"js",code:String(kind||"js"),err_count:S.jsErr},
-      device:deviceBase(),fingerprint:fp,ts:Date.now()}]);
+      device:deviceBase(),fingerprint:fp,ts:Date.now()});
   }
 
   /* ---------------- AI 数据拉取（10s 轮询；进入立即拉） ---------------- */
@@ -10382,14 +10393,14 @@ var DIAG=(function(){
       window.addEventListener("error",function(e){
         try{
           var m=(e&&e.message)||(e&&e.target&&e.target.tagName?("resource error "+e.target.tagName):"script error");
-          reportError("js",m,(e&&e.filename)||"",(e&&e.lineno)||0,(e&&e.error&&e.error.stack)||"");
+          reportError("js",m,(e&&e.filename)||"",(e&&e.lineno)||0);
         }catch(x){}
       });
       window.addEventListener("unhandledrejection",function(e){
         try{
           var r=e&&e.reason;
           var m=(r&&(r.message||r))||"unhandledrejection";
-          reportError("promise",String(m),"",0,(r&&r.stack)||"");
+          reportError("promise",String(m),"",0);
         }catch(x){}
       });
     }
