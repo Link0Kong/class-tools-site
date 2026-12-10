@@ -3568,7 +3568,7 @@ var TOOLS=[
  {k:"workbench",n:"工作台",d:"今日课程、个人任务和最新通知"},
  {k:"map",n:"地图",d:"校园 2.5D 地图与道路导航"},
  {k:"knowledge",n:"知识工坊",d:"阅读班级文章与互动讲解"},
- {k:"jw",n:"教务",d:"成绩、选课与考试",url:"http://210.34.74.77/sso.jsp"},
+ {k:"jw",n:"教务",d:"个人成绩、考试与学业记录"},
  {k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位；官方入口卡"}];
 
 /* ---------------- 校内地图：iframe 宿主 + 与课表联动 ---------------- */
@@ -3683,7 +3683,7 @@ function gotoTab(k,noScroll){
   if(k!=="all"&&k!=="fb"&&k!=="ug"&&k!=="power"){var _t=toolOf(k);if(!_t||!toolShown(_t))return;}
   /* 诊断页：所有已登录班级成员可见；门禁通过前不发任何请求（下方 DIAG.enter 内还有一层守卫） */
   if(k==="knowledge"){if(AUTH.ready)openKnowledgePage();return;}
-  if(k==="diag"&&!AUTH.token)return;
+  if((k==="diag"||k==="jw")&&!AUTH.token)return;
   if(k==="remote"&&!remoteIdentity())return;
   /* 体测：敏感个人信息，首次进入前单独同意（2026-11-23 合规修复） */
   if(k==="ft"&&typeof CONSENT!=="undefined"&&CONSENT&&!CONSENT.has("fit")){
@@ -3710,6 +3710,7 @@ function gotoTab(k,noScroll){
   /* 切页前收起水量页的月份选择弹层（fixed 定位，否则会留在新页面上） */
   try{if(typeof WATER!=="undefined"&&WATER&&WATER._monthOpen)WATER.closeMonth(false);}catch(e){}
   if(CURTAB==="hw"&&k!=="hw"&&typeof TK!=="undefined"&&TK)TK.leaveAi();
+  if(CURTAB==="jw"&&k!=="jw"&&jwBoard)jwBoard.leave();
   if(CURTAB==="remote"&&k!=="remote"&&window.CTRemote)window.CTRemote.leave();
   CURTAB=k;
   $$("#tabsBar button").forEach(function(x){x.classList.toggle("on",x.dataset.tab===parentToolKey(k));});
@@ -10899,7 +10900,7 @@ window.addEventListener("popstate",function(e){
       return;
     }
     if(st.zqTab&&String(st.zqTab)!==String(CURTAB)){
-      /* 链接型工具（有 url、无页面，如教务）没有页面可回：旧 history 里的 jw 不触发跳转/新窗口（增量 55） */
+      /* 历史记录只恢复站内工具页。 */
       if(isLinkTool(String(st.zqTab)))return;
       HIST._silent=true;
       try{gotoTab(String(st.zqTab));}catch(err){}
@@ -11135,6 +11136,7 @@ function bootRefresh(){
   else setTimeout(function(){visitLog();},1500);
 }
 function enterClass(r){
+  if(jwBoard&&(AUTH.sid!==r.sid||AUTH.token!==r.token))jwBoard.leave();
   if(window.CTRemote&&(AUTH.sid!==r.sid||AUTH.token!==r.token))window.CTRemote.reset();
   var renewing=activeSyncOwner&&!sameSyncIdentity(activeSyncOwner,r);
   beginSyncIdentity(r);
@@ -19222,9 +19224,9 @@ var UG=(function(){
     {id:"fb",cat:"more",title:"反馈建议",sub:"问题和建议直接发给管理员",scene:"list",tone:"sand",
      steps:["写下问题或建议并提交","可留联系方式便于回复","管理员会看到并标记已处理"],
      tip:"反馈不会公开你的学号"},
-    {id:"jw",cat:"study",title:"教务入口",sub:"点卡片直接打开教务系统",scene:"list",tone:"blue",
-     steps:["点『教务』卡片直接打开教务系统","首次登录时勾选浏览器『保存密码』","之后打开即自动填充账号密码"],
-     tip:"自动填充由浏览器完成；校外打不开时先连学校 VPN"},
+    {id:"jw",cat:"study",title:"我的教务",sub:"查询本人教务记录",scene:"list",tone:"blue",
+     steps:["在教务页输入学校密码并查询","选择栏目查看图表和明细","输入课程、学期或地点筛选当前栏目"],
+     tip:"需要提交申请时点「到学校系统办理」"},
     {id:"chsi",cat:"study",title:"学信网入口",sub:"学信档案、学历学位查询官方入口",scene:"grid",tone:"blue",
      steps:["工具栏或「全部」页打开学信网","点工具卡在新窗口打开官方页面","学信档案/照片校对需先登录学信网账号"],
      tip:"本站不保存学信网账号；查询与报告以官方页面为准"}
@@ -19439,14 +19441,136 @@ var UG=(function(){
   return {cards:CARDS,cats:CATS,onShow:onShow,open:openOv,close:closeOv,go:go,
     idx:function(){return idx;},built:function(){return built;},count:function(){return N;}};
 })();
-/* ========== __JW_ENTRY_V1_JS__ 教务入口（2026-11-13，增量 55：点卡片/工具栏直接进入） ==========
-   作用域说明：本块位于**主 IIFE 内部**（主 IIFE 自文件内 `(function(){` 开始，到脚本末尾的
-   收尾 `})()` 结束；中间的 `})()` 只关闭嵌套块）。因此可直接使用主 IIFE 内的 toolOf/toolShown 等。
-   行为：jw = 链接型工具（TOOLS.jw.url）——点「全部」卡片 / 顶部工具栏 tab → 直接新窗口打开教务系统；
-        本站不接触、不保存教务账号密码；自动填充由浏览器自带密码管理完成（跨域限制无法代填）。
-   约束：无定时器 / 无轮询 / 无任何网络请求；仅在用户点击时创建 <a> 顶层导航。
-   回退：链接型工具没有页面，不写 CURTAB / history / POS；恢复路径（POS / popstate / renderTabs）
-        也不会落到链接型工具，避免无手势自动打开外站。 */
+var JwQuery=(function () {
+  const messages = {
+    auth: "请重新验证班级身份", pwd: "请输入教务密码", login: "学校登录失败，请检查教务密码",
+    verification: "学校要求人工验证，请到学校系统完成验证", agent_offline: "校园网代理离线，请稍后重试",
+    busy: "本账号已有查询正在处理，请稍后再试", rate: "每小时最多查询三次，请稍后再试",
+    expired: "查询已过期，请重新查询", timeout: "等待超时，请稍后重试", school: "学校系统暂时不可用"
+  };
+  function create(rpc, owner, update) {
+    let generation = 0, timer = null, active = false;
+    function stop() {
+      generation++;
+      active = false;
+      clearTimeout(timer);
+    }
+    async function start(password) {
+      if (active || !password) return;
+      const identity = owner(), request = ++generation;
+      const current = () => request === generation && identity && identity === owner();
+      if (!identity) { update(false, messages.auth); return; }
+      active = true;
+      update(true, "正在提交本人查询…");
+      const end = (message, result) => {
+        if (current()) { active = false; update(false, message, result); }
+      };
+      try {
+        const submitted = rpc("jw_query_start", { p_pwd: password });
+        password = "";
+        const job = await submitted;
+        if (!current()) return;
+        if (!job.ok || !job.job_id) { end(messages[job.reason] || "查询提交失败，请稍后重试"); return; }
+        const deadline = Date.now() + 240000;
+        async function poll() {
+          if (!current()) return;
+          if (Date.now() >= deadline) { end(messages.timeout); return; }
+          let state;
+          try { state = await rpc("jw_query_status", { p_id: job.job_id }); }
+          catch (_) { if (current()) timer = setTimeout(poll, 2500); return; }
+          if (!current()) return;
+          if (!state.ok || state.status === "failed") { end(messages[state.reason] || "查询失败，请稍后重试"); return; }
+          if (state.status === "done") {
+            const data = state.result;
+            if (!data || data.version !== 1 || !Array.isArray(data.sections) || !data.sections.length) {
+              end("教务数据格式已变更，请更新客户端"); return;
+            }
+            const stamp = new Date(data.fetchedAt);
+            end("查询完成" + (isNaN(stamp.getTime()) ? "" : " · " + stamp.toLocaleTimeString()), data);
+            return;
+          }
+          if (state.status !== "pending" && state.status !== "claimed") { end(messages.expired); return; }
+          update(true, state.status === "claimed" ? "正在读取学校教务记录…" : "等待校园网代理…");
+          timer = setTimeout(poll, 2000);
+        }
+        await poll();
+      } catch (_) { end("无法连接教务查询服务，请稍后重试"); }
+    }
+    return { start, stop };
+  }
+  function view(section, query, limit) {
+    const needle = String(query || "").trim().toLowerCase();
+    const items = (section.items || []).filter(item => !needle ||
+      (item.title + "\n" + item.detail).toLowerCase().includes(needle));
+    const bars = section.bars || [];
+    const max = Math.max(1, ...bars.map(b => b.count));
+    return { rows: items.slice(0, limit), matched: items.length, more: items.length > limit,
+      bars: bars.map(b => ({ label: b.label, count: b.count, percent: Math.round(100 * b.count / max) })) };
+  }
+  return { create, view };
+})();
+/* 本人教务查询。页面状态只在当前身份的内存中使用。 */
+var jwBoard=(function(){
+  var report=null, selected=0, limit=25;
+  function node(tag,text){var el=document.createElement(tag);if(text!=null)el.textContent=text;return el;}
+  function render(){
+    var box=$("#jwResults");
+    box.hidden=!report;
+    if(!report)return;
+    var part=report.sections[selected], list=$("#jwTabs");
+    list.replaceChildren();
+    report.sections.forEach(function(section,i){
+      var b=node("button",section.title);
+      b.type="button";b.className="btn sm";b.setAttribute("aria-pressed",String(i===selected));
+      b.onclick=function(){selected=i;limit=25;$("#jwFilter").value="";render();};
+      list.appendChild(b);
+    });
+    var v=JwQuery.view(part,$("#jwFilter").value,limit);
+    $("#jwTitle").textContent=part.title;
+    $("#jwSummary").textContent=[part.summary,part.note].filter(Boolean).join(" · ");
+    var bars=$("#jwBars");
+    bars.replaceChildren();
+    v.bars.forEach(function(b){
+      var row=node("div"),meter=node("progress");
+      row.className="jw-bar";meter.max=100;meter.value=b.percent;
+      meter.setAttribute("aria-label",b.label+" "+b.count);
+      row.append(node("span",b.label),meter,node("span",String(b.count)));bars.appendChild(row);
+    });
+    var count="已读取 "+part.items.length+" 条";
+    if(part.total!=null&&part.total!==part.items.length)count+=" / 学校共 "+part.total+" 条";
+    $("#jwCount").textContent=count+($("#jwFilter").value?" · 匹配 "+v.matched+" 条":"");
+    var rows=$("#jwRows");rows.replaceChildren();
+    v.rows.forEach(function(item){
+      var row=node("details"), summary=node("summary",item.title);
+      row.append(summary,node("div",item.detail||"学校仅提供了标题"));rows.appendChild(row);
+    });
+    $("#jwMore").hidden=!v.more;
+  }
+  var task=JwQuery.create(async function(name,body){
+    var response=await fetch(CB+"rpc/"+name,{method:"POST",headers:cbH(false),body:JSON.stringify(body),cache:"no-store"});
+    if(!response.ok)throw new Error("request");
+    return response.json();
+  },function(){return AUTH.ready&&AUTH.token;},function(busy,message,data){
+    $("#jwSubmit").disabled=busy;$("#jwStatus").textContent=message;
+    if(data){report=data;selected=0;limit=25;$("#jwFilter").value="";render();}
+  });
+  $("#jwForm").onsubmit=function(e){
+    e.preventDefault();
+    var input=$("#jwPwd"),pwd=input.value;input.value="";task.start(pwd);
+  };
+  $("#jwFilter").oninput=function(){limit=25;render();};
+  $("#jwMore").onclick=function(){limit+=25;render();};
+  $("#jwTimetable").onclick=function(){gotoTab("tt");};
+  $("#jwOfficial").onclick=openJwDirect;
+  function leave(){
+    task.stop();report=null;selected=0;limit=25;
+    $("#jwSubmit").disabled=false;$("#jwStatus").textContent="";
+    $("#jwPwd").value="";$("#jwFilter").value="";$("#jwResults").hidden=true;
+    ["jwTabs","jwTitle","jwSummary","jwCount","jwRows","jwBars"].forEach(function(id){$("#"+id).replaceChildren();});
+  }
+  window.addEventListener("classtools:sessionchange",leave);window.addEventListener("pagehide",leave);
+  return {leave:leave};
+})();
 var JW_URL="http://210.34.74.77/sso.jsp";
 /* 网页知识工坊拥有自己的文档、标题和历史，登录后回到同源阅读链接。 */
 var knowledgeOpening;
@@ -19469,20 +19593,20 @@ function openKnowledgePage(){
   }catch(e){}
   location.assign(target);
 }
-/* 链接型工具判定：目前只有 jw；今后任何带 url 的 TOOLS 条目都按同一规则处理 */
+/* 目录中带 url 的条目直接打开对应地址。 */
 function isLinkTool(k){
   if(k==null||k==="")return false;
-  if(k==="jw")return true;
   var t=toolOf(String(k));
   return !!(t&&t.url);
 }
 /* 直接打开教务系统：真实 <a target=_blank rel=noopener noreferrer> click（保留用户手势，弹窗拦截概率最低）；
    click 不可用时兜底 location.href。返回是否走了 <a> 路径。 */
-function openJwDirect(){
+function openJwDirect(){return openToolUrl(JW_URL);}
+function openToolUrl(url){
   var ok=false,a=null;
   try{
     a=document.createElement("a");
-    a.href=JW_URL;
+    a.href=url;
     a.target="_blank";
     a.rel="noopener noreferrer";
     a.setAttribute("aria-hidden","true");
@@ -19492,7 +19616,7 @@ function openJwDirect(){
     ok=true;
   }catch(e){ok=false;}
   try{if(a&&a.parentNode)a.parentNode.removeChild(a);}catch(e){}
-  if(!ok){try{location.href=JW_URL;}catch(e){}}
+  if(!ok){try{location.href=url;}catch(e){}}
   return ok;
 }
 /* 链接型工具无页面：默认落地页 / 恢复路径一律回落到工具栏第一个非链接工具 */
@@ -19506,7 +19630,7 @@ function firstPageTab(home){
 (function(){
   var _gotoTab=gotoTab;
   gotoTab=function(k,noScroll){
-    if(isLinkTool(k)){try{openJwDirect();}catch(e){}return;}
+    if(isLinkTool(k)){try{openToolUrl(toolOf(k).url);}catch(e){}return;}
     /* 大屏是覆盖层而不是 #s- 页面：卡片/工具栏入口统一在这里打开，不切 CURTAB/history */
     if(k==="stage"){try{if(window.__openStage)window.__openStage();}catch(e){}return;}
     return _gotoTab(k,noScroll);

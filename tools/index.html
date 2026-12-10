@@ -37,7 +37,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   window.__APPEARANCE_BOOT__={KEY:KEY,mode:MODE,resolved:RESOLVED,resolve:resolve,sysDark:sysDark};
 })();
 </script>
-<link rel="stylesheet" href="assets/app-2fb9fb7e.css">
+<link rel="stylesheet" href="assets/app-68ac49c1.css">
 </head>
 <body class="auth-pending">
 
@@ -195,6 +195,29 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
           <button class="btn sm ghost" id="gCopy" type="button">复制</button>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section id="s-jw" aria-label="我的教务">
+    <div class="card jw-head">
+      <h2>我的教务</h2>
+      <p>用当前班级账号对应的学校密码查询。校园网代理读取你的课表、成绩、考试、选课、公告和培养记录，查询结果可在十分钟内取回。</p>
+      <form id="jwForm" class="row">
+        <label for="jwPwd">教务密码</label>
+        <input id="jwPwd" type="password" maxlength="128" autocomplete="off" required>
+        <button class="btn primary" id="jwSubmit" type="submit">查询我的教务</button>
+      </form>
+      <div class="row"><button type="button" class="btn sm ghost" id="jwTimetable">打开课表</button>
+        <button type="button" class="btn sm ghost" id="jwOfficial">到学校系统办理</button></div>
+      <p id="jwStatus" role="status"></p>
+    </div>
+    <div id="jwResults" class="card" hidden>
+      <div class="jw-categories" id="jwTabs" aria-label="教务栏目"></div>
+      <h3 id="jwTitle"></h3><p id="jwSummary"></p><div id="jwBars"></div>
+      <label class="f" for="jwFilter">筛选本栏记录</label>
+      <input id="jwFilter" type="search" placeholder="输入课程、学期或地点">
+      <p id="jwCount" aria-live="polite"></p><div id="jwRows"></div>
+      <button class="btn sm" type="button" id="jwMore" hidden>显示更多</button>
     </div>
   </section>
 
@@ -1670,7 +1693,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   <div class="nt-modal-card" id="ntModalCard" role="dialog" aria-modal="true" aria-label="通知详情"></div>
 </div>
 
-<script src="assets/app-963f9f3f.js"></script>
+<script src="assets/app-9a1c91e5.js"></script>
 </body>
 </html>
 

@@ -273,6 +273,15 @@ def _request(session, method: str, url: str, *, timeout: int = PAGE_TIMEOUT,
     raise JwxtError("网络请求失败（已重试 %d 次）%s %s：%s" % (retries, method, url, last_exc))
 
 
+def process_dashboard_job(cloud, decrypt, term_config):
+    """由已安装的校园网代理在课表任务后调用，普通同步脚本无需加载个人查询模块。"""
+    try:
+        from dashboard import run_job
+        return run_job(cloud, decrypt, term_config)
+    except Exception:
+        return "unavailable"
+
+
 def _looks_like_login(text: str) -> bool:
     if not text:
         return False

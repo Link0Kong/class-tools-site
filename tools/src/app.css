@@ -4079,3 +4079,17 @@ html[data-appearance="dark"] .cst-row b{color:#EEF2F0}
 @media (max-height:700px){.idgate{align-items:flex-start;overflow-y:auto;-webkit-overflow-scrolling:touch}}
 
 html.mobile-tool .wrap > .brand,html.mobile-tool #tabsBar{display:none!important}
+#s-jw .card { margin-bottom:14px; }
+#s-jw h2, #s-jw h3 { margin:0 0 8px; }
+#s-jw p { color:var(--ink2); line-height:1.6; font-size:14px; }
+#jwForm { margin:14px 0; flex-wrap:wrap; align-items:center; }
+#jwPwd { flex:1 1 140px; min-width:0; max-width:360px; }
+#s-jw [hidden] { display:none !important; }
+.jw-categories { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
+.jw-categories [aria-pressed=true] { background:var(--ink); color:var(--bg); }
+.jw-bar { display:grid; grid-template-columns:64px minmax(60px,1fr) 36px; align-items:center; gap:8px; max-width:520px; font-size:13px; margin:4px 0; }
+.jw-bar progress { width:100%; accent-color:var(--teal,#4e9082); height:10px; }
+#jwRows details { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+#jwRows summary { font-weight:600; cursor:pointer; }
+#jwRows details div { white-space:pre-line; line-height:1.7; color:var(--ink2); padding-top:8px; }
+#jwMore { margin-top:12px; }
