@@ -1,5 +1,6 @@
 """个人教务的离线学校接口、解析和任务回写用例。"""
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import time
@@ -62,12 +63,19 @@ class DashboardTest(unittest.TestCase):
         part, _ = self.grades([rows([], 3)])
         self.assertEqual(part["state"], "partial")
 
+    def test_gpa_uses_the_grade_points_even_for_non_numeric_scores(self):
+        part, _ = self.grades([rows([{"kc_mc":"甲","jd":0,"xf":2,"zcjstr":"不合格"},
+            {"kc_mc":"乙","jd":3.7,"xf":1,"zcjstr":"优秀"},{"kc_mc":"丙","xf":4,"zcjstr":100}],3)])
+        d.enrich([part], datetime.now(timezone.utc))
+        self.assertEqual(part["views"][0]["metrics"][-1], {"label":"学分加权绩点","value":"1.23"})
+
     def test_static_table_visible_columns_and_empty(self):
         part = d.section("plan", "培养方案")
         names = d.TABLES[0][-1]
         d.table_rows(part, "<table><tr><th>课程名称</th><th>学分</th><th>操作</th></tr>"
                      "<tr><td>课程甲</td><td>3</td><td><button>提交</button></td></tr></table>", names)
-        self.assertEqual(part["items"], [{"title": "课程甲", "detail": "学分　3"}])
+        self.assertEqual(part["items"], [{"title": "课程甲", "detail": "学分　3",
+                                         "_fields": {"课程名称": "课程甲", "学分": "3"}}])
         for body, expected in [("<tr><td>暂无数据</td></tr>", "empty"), ("", "official")]:
             item = d.section("plan", "培养方案")
             d.table_rows(item, "<table><tr><th>课程名称</th></tr>" + body + "</table>", names)
@@ -169,7 +177,124 @@ class DashboardTest(unittest.TestCase):
         d.table_rows(part, "<table><tr><td><table><tr><td>课程类别</td><td>课程名称</td><td>学分</td></tr>"
                      "<tr><td rowspan='2'>必修</td><td>甲</td><td>2</td></tr>"
                      "<tr><td>乙</td><td>3</td></tr></table></td></tr></table>", d.TABLES[0][-1])
-        self.assertEqual(part["items"][1], {"title":"乙","detail":"课程类别　必修\n学分　3"})
+        self.assertEqual(part["items"][1]["detail"], "课程类别　必修\n学分　3")
+        self.assertEqual(part["items"][1]["_fields"]["课程名称"], "乙")
+
+    def test_grade_views_use_actual_numeric_credits_and_keep_zero(self):
+        part, _ = self.grades([rows([
+            {"kc_mc":"甲","zcjstr":0,"xf":2,"xnxqid":"2025-2026-2"},
+            {"kc_mc":"乙","zcjstr":90,"xf":1,"xnxqid":"2026-2027-1"},
+            {"kc_mc":"丙","zcjstr":"优秀","xf":3,"xnxqid":"2026-2027-1"},
+            {"kc_mc":"丁","zcjstr":60,"xf":"","xnxqid":"2026-2027-1"}], 4)])
+        d.enrich([part], datetime.now(timezone.utc))
+        overall, latest, oldest = part["views"]
+        self.assertEqual([m["value"] for m in overall["metrics"]], ["3 门", "50.0", "30.0"])
+        self.assertEqual(overall["charts"][1]["points"], [{"label":"2025-2026-2","value":0},{"label":"2026-2027-1","value":75}])
+        self.assertEqual(latest["metrics"][1]["value"], "75.0")
+        self.assertEqual(oldest["charts"][0]["points"][0]["value"], 1)
+        self.assertEqual(part["items"][0]["highlight"], "0")
+        self.assertNotIn("_fields", json.dumps(part))
+
+    def test_mandatory_semester_form_and_visible_local_columns(self):
+        offered = ["2025-2026-2", "2026-2027-1"]
+        def school(url, params, **kwargs):
+            if url.endswith("cjcx_frm"):
+                return Response("<select name='kksj'>" + "".join(f"<option value='{t}'>{t}</option>" for t in offered) +
+                    "</select><script>let c={url:'cjcx_list',cols:[{field:'kc_mc',title:'课程名称'},"
+                    "{field:'component',title:'平时成绩'},{field:'internal',title:'实验成绩',hide:true}]}</script>")
+            if not params["kksj"]:
+                return Response({}, 400)
+            return rows([{"kc_mc":"同名课程","zcjstr":0,"component":80 if params["kksj"] == offered[0] else 82,
+                          "internal":"hidden-test"}], 1)
+        session = Mock()
+        session.get.side_effect = school
+        part = d.section("grades", "课程成绩")
+        d.read_list_source(session, part, d.LISTS[0], time.monotonic()+10)
+        self.assertEqual((part["state"], part["total"]), ("ready", None))
+        self.assertEqual([r["_fields"]["学期"] for r in part["items"]], offered)
+        self.assertTrue(all("平时成绩" in r["detail"] for r in part["items"]))
+        self.assertNotIn("hidden-test", str(part))
+
+    def test_ignored_term_filter_is_not_attributed_or_double_counted(self):
+        session = Mock()
+        session.get.side_effect = [Response("<select name='xnxqid'><option value='2025-2026-2'>甲</option>"
+            "<option value='2026-2027-1'>乙</option></select>")] + [rows([{"kskcmc":"合成课"}], 1)] * 3
+        part = d.section("exams", "考试")
+        d.read_list_source(session, part, d.LISTS[1], time.monotonic()+10)
+        self.assertEqual((part["state"], len(part["items"])), ("partial", 1))
+        self.assertNotIn("学期", part["items"][0]["_fields"])
+
+    def test_offered_profile_and_additional_personal_query(self):
+        menu = '<a data-href="/jsxsd/grxx/xjxx_query">个人学籍信息</a><a href="/jsxsd/xx/my_list">我的实践课程查询</a>'
+        session = Mock()
+        session.get.return_value = Response(menu)
+        specs = d.discover_sections(session, time.monotonic()+10)
+        self.assertEqual([s[1] for s in specs], ["个人学籍信息","我的实践课程查询"])
+        part = d.section("profile", "学籍")
+        d.table_rows(part, "<table><tr><td>专业：</td><td>合成专业</td><td>学制</td><td>四年</td></tr>"
+            "<tr><td>联系电话</td><td>private-field</td></tr></table>", specs[0][3])
+        self.assertEqual(part["items"][0]["detail"], "专业　合成专业\n学制　四年")
+        self.assertNotIn("private-field", str(part))
+
+    def test_direct_personal_json_uses_visible_semantics_and_correct_next_offset(self):
+        first = Response({"recordsTotal":5, "recordsFiltered":2, "data":[{"kcmc":"甲课","私有字段":"omit"}]})
+        session = Mock()
+        session.get.return_value = Response({"recordsFiltered":2,"data":[{"kcmc":"乙课","学分":0}]})
+        part = d.section("my_enrollment", "个人选课结果")
+        self.assertTrue(d.direct_table(session, part, first, "xsxk/result_list", ("课程名称","课程"), time.monotonic()+10))
+        self.assertEqual(session.get.call_args.kwargs["params"], {"start":1,"length":1,"draw":2})
+        self.assertEqual([r["title"] for r in part["items"]], ["甲课","乙课"])
+        self.assertEqual((part["state"],part["total"],part["items"][1]["detail"]), ("ready",2,"学分　0"))
+        self.assertNotIn("omit", str(part))
+
+    def test_hidden_text_menu_and_table_columns_stay_out_of_snapshot(self):
+        self.assertEqual(d.clean('<p>可见<span hidden>合成隐藏字段</span></p><style>a{}</style>'), '可见')
+        part = d.section("plan", "培养方案")
+        d.table_rows(part, '<table><tr><th>课程名称</th><th>实验成绩</th><th>学分</th></tr>'
+            '<tr><td>合成课</td><td style="display:none">隐藏</td><td>2</td></tr></table>', d.TABLES[0][-1])
+        self.assertEqual(part["items"][0]["detail"], "学分　2")
+        menu = d.StudentMenu()
+        menu.feed('<div aria-hidden="true"><a href="private_list">我的实践课程查询</a></div>')
+        self.assertEqual(menu.links, [])
+
+    def test_credit_progress_uses_paired_school_values_and_unknown_is_absent(self):
+        p = d.section("credit_progress", "学分")
+        for module, done, goal in [("甲","0","8"), ("乙","3","2"), ("丙","","9"), ("丁","5","0")]:
+            p["items"].append(d.record([("模块",module),("已获学分",done),("要求学分",goal)]))
+        d.enrich([p], datetime.now(timezone.utc))
+        chart = p["views"][0]["charts"][0]
+        self.assertEqual([v["value"] for v in chart["points"]], [0,150])
+        self.assertEqual(chart["max"], 150)
+
+    def test_agenda_uses_school_timezone_and_retains_date_only_events(self):
+        now = datetime(2026,12,10,16,30,tzinfo=timezone.utc)
+        exams, enroll = d.section("exams","考试"), d.section("enroll","选课")
+        for title, when in [("已开始","2026-12-11 00:10"),("上午","2026年12月11日 08:10-09:50"),
+                            ("当天","2026/12/11"),("日期待定","另行通知"),("无效日期","2026-02-30")]:
+            exams["items"].append(d.record([("课程",title),("考试时间",when),("教室","A"),("座位","0")]))
+        enroll["items"].append(d.record([("轮次","选修"),("选课时间","2026-12-09 09:00 至 2026-12-12 17:00")]))
+        events = d.enrich([exams, enroll], now)
+        self.assertEqual([e["title"] for e in events], ["当天","上午","选修"])
+        self.assertEqual(events[0]["when"], "2026-12-11")
+        self.assertEqual(events[-1]["detail"], "选课截止")
+        enroll = d.section("enroll", "选课")
+        enroll["items"].append(d.record([("轮次","同日选修"),("选课时间","2026-12-11（周五）08:30–16:45")]))
+        events = d.enrich([enroll], now)
+        self.assertEqual([e["when"] for e in events], ["2026-12-11 08:30","2026-12-11 16:45"])
+
+    def test_notice_body_only_from_list_offered_reader(self):
+        part = d.section("notices", "公告")
+        session = Mock()
+        session.get.side_effect = [rows([{"title":'<a href="ysgg_view?id=synthetic">合成通知</a>'},
+                                         {"title":"无需补读","content":"已有正文","href":"ysgg_view?id=duplicate"},
+                                         {"title":"无正文","url":"https://example.invalid/view?id=x"}], 3),
+                                   Response('<nav>不相关内容</nav><article><p>开考前到场</p><form>忽略</form></article>')]
+        d.list_rows(session, part, d.LISTS[3], time.monotonic()+10)
+        d.hydrate_notices(session, part, time.monotonic()+10)
+        self.assertEqual(session.get.call_count, 2)
+        self.assertEqual(session.get.call_args.kwargs["params"], {"id":"synthetic"})
+        self.assertEqual(part["items"][0]["detail"], "公告正文　开考前到场")
+        self.assertNotIn("_notice", str(part))
 
     def test_agent_returns_only_snapshot_to_leased_job(self):
         cloud = Mock()

@@ -4085,11 +4085,20 @@ html.mobile-tool .wrap > .brand,html.mobile-tool #tabsBar{display:none!important
 #jwForm { margin:14px 0; flex-wrap:wrap; align-items:center; }
 #jwPwd { flex:1 1 140px; min-width:0; max-width:360px; }
 #s-jw [hidden] { display:none !important; }
-.jw-categories { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
-.jw-categories [aria-pressed=true] { background:var(--ink); color:var(--bg); }
-.jw-bar { display:grid; grid-template-columns:64px minmax(60px,1fr) 36px; align-items:center; gap:8px; max-width:520px; font-size:13px; margin:4px 0; }
+.jw-categories { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr)); gap:9px; }
+.jw-categories button,#jwAgenda button { display:grid; gap:4px; text-align:start; padding:12px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:10px; cursor:pointer; overflow-wrap:anywhere; }
+.jw-categories small,#jwAgenda small,.jw-metrics small { color:var(--ink2); }
+#jwAgenda { display:grid; gap:5px; margin:0 0 16px; }
+#jwUpcoming h4,#jwBars h4 { margin:16px 0 8px; }
+#jwBack { margin-bottom:10px; }
+#jwTermLabel,#jwDayLabel { display:flex; align-items:center; gap:8px; margin:10px 0; }
+.jw-metrics { display:flex; flex-wrap:wrap; gap:8px; }
+.jw-metrics div { display:grid; gap:4px; padding:8px 14px; background:var(--bg); border-radius:8px; }
+.jw-metrics strong { font-size:20px; font-variant-numeric:tabular-nums; }
+.jw-bar { display:grid; grid-template-columns:minmax(72px,1fr) minmax(50px,1.2fr) auto; align-items:center; gap:8px; max-width:620px; font-size:13px; margin:6px 0; overflow-wrap:anywhere; }
 .jw-bar progress { width:100%; accent-color:var(--teal,#4e9082); height:10px; }
 #jwRows details { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 #jwRows summary { font-weight:600; cursor:pointer; }
+#jwRows summary small { margin-inline-start:10px; color:var(--ink2); font-weight:normal; }
 #jwRows details div { white-space:pre-line; line-height:1.7; color:var(--ink2); padding-top:8px; }
 #jwMore { margin-top:12px; }

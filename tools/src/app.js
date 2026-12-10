@@ -19498,50 +19498,101 @@ var JwQuery=(function () {
     }
     return { start, stop };
   }
-  function view(section, query, limit) {
+  function cards(report) {
+    const states = { ready: "已读完", empty: "暂无记录", partial: "部分已读", official: "需校方查看",
+      unavailable: "暂不可用", expired: "登录已失效" };
+    return report.sections.map((part, i) => ({ id: part.id, index: i, title: part.title,
+      status: (states[part.state] || "状态未知") + ((part.items || []).length ? " · " + part.items.length + " 条" : "") }));
+  }
+  const days = ["全部星期", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  function view(section, query, limit, term = "", day = 0) {
     const needle = String(query || "").trim().toLowerCase();
-    const items = (section.items || []).filter(item => !needle ||
-      (item.title + "\n" + item.detail).toLowerCase().includes(needle));
+    const scoped = (section.items || []).filter(item => !term || item.term === term);
+    const dayRows = day ? scoped.filter(item => item.weekday === day) : scoped;
+    const items = dayRows.filter(item => !needle || (item.title + "\n" + item.detail).toLowerCase().includes(needle));
+    const views = section.views || [];
+    const selected = views.find(v => v.term === term);
     const bars = section.bars || [];
     const max = Math.max(1, ...bars.map(b => b.count));
-    return { rows: items.slice(0, limit), matched: items.length, more: items.length > limit,
+    const charts = selected ? selected.charts : (bars.length ? [{
+      title: section.id === "grades" ? "数值成绩分布" : "已读记录分布", unit: "条", max,
+      points: bars.map(b => ({label: b.label, value: b.count}))
+    }] : []);
+    const count = (term ? "本学期 " : "已读取 ") + scoped.length + " 条" +
+      (!term && section.total != null && section.total !== scoped.length ? " / 学校共 " + section.total + " 条" : "") +
+      (day ? " · " + days[day] + " " + dayRows.length + " 条" : "") +
+      (needle ? " · 匹配 " + items.length + " 条" : "");
+    return { rows: items.slice(0, limit), matched: items.length, more: items.length > limit, count,
+      terms: views.filter(v => v.term).map(v => v.term), metrics: selected ? selected.metrics : [],
+      charts: charts.map(c => ({ title: c.title, unit: c.unit, points: c.points.map(p => ({
+        label: p.label, value: p.value, percent: Math.min(100, Math.max(0, 100 * p.value / Math.max(1, c.max)))
+      })) })),
       bars: bars.map(b => ({ label: b.label, count: b.count, percent: Math.round(100 * b.count / max) })) };
   }
-  return { create, view };
+  return { create, cards, view, days };
 })();
 /* 本人教务查询。页面状态只在当前身份的内存中使用。 */
 var jwBoard=(function(){
-  var report=null, selected=0, limit=25;
+  var report=null, selected=-1, limit=25, term="";
   function node(tag,text){var el=document.createElement(tag);if(text!=null)el.textContent=text;return el;}
+  function select(index){
+    selected=index;term="";limit=25;$("#jwFilter").value="";
+    $("#jwDay").value="0";
+    var selectTerm=$("#jwTerm");selectTerm.replaceChildren();
+    if(index>=0){
+      var views=report.sections[index].views||[];
+      views.forEach(function(v){selectTerm.add(new Option(v.term||"全部学期",v.term));});
+      $("#jwTermLabel").hidden=!views.some(function(v){return !!v.term;});
+      var part=report.sections[index];
+      $("#jwDayLabel").hidden=part.id!=="timetable"||!part.items.some(function(r){return r.weekday;});
+    }
+    render();
+    (index<0?$("#jwOverviewTitle"):$("#jwTitle")).focus();
+  }
+  function renderOverview(){
+    var list=$("#jwTabs"), agenda=$("#jwAgenda");
+    list.replaceChildren();agenda.replaceChildren();
+    JwQuery.cards(report).forEach(function(card){
+      var b=node("button");b.type="button";b.append(node("strong",card.title),node("small",card.status));
+      b.onclick=function(){select(card.index);};list.appendChild(b);
+    });
+    (report.agenda||[]).forEach(function(event){
+      var index=report.sections.findIndex(function(s){return s.id===event.sectionId;});
+      if(index<0)return;
+      var b=node("button");b.type="button";b.append(node("small",event.when),node("strong",event.title),node("small",event.detail));
+      b.onclick=function(){select(index);};agenda.appendChild(b);
+    });
+    $("#jwUpcoming").hidden=!agenda.childElementCount;
+  }
   function render(){
     var box=$("#jwResults");
     box.hidden=!report;
     if(!report)return;
-    var part=report.sections[selected], list=$("#jwTabs");
-    list.replaceChildren();
-    report.sections.forEach(function(section,i){
-      var b=node("button",section.title);
-      b.type="button";b.className="btn sm";b.setAttribute("aria-pressed",String(i===selected));
-      b.onclick=function(){selected=i;limit=25;$("#jwFilter").value="";render();};
-      list.appendChild(b);
-    });
-    var v=JwQuery.view(part,$("#jwFilter").value,limit);
+    $("#jwOverview").hidden=selected>=0;$("#jwSection").hidden=selected<0;
+    if(selected<0){renderOverview();return;}
+    var part=report.sections[selected], v=JwQuery.view(part,$("#jwFilter").value,limit,term,Number($("#jwDay").value));
     $("#jwTitle").textContent=part.title;
-    $("#jwSummary").textContent=[part.summary,part.note].filter(Boolean).join(" · ");
+    $("#jwSummary").textContent=[!part.views&&part.summary,part.note].filter(Boolean).join(" · ");
+    var metrics=$("#jwMetrics");metrics.replaceChildren();
+    v.metrics.forEach(function(m){
+      var card=node("div");card.append(node("small",m.label),node("strong",m.value));metrics.appendChild(card);
+    });
     var bars=$("#jwBars");
     bars.replaceChildren();
-    v.bars.forEach(function(b){
-      var row=node("div"),meter=node("progress");
-      row.className="jw-bar";meter.max=100;meter.value=b.percent;
-      meter.setAttribute("aria-label",b.label+" "+b.count);
-      row.append(node("span",b.label),meter,node("span",String(b.count)));bars.appendChild(row);
+    v.charts.forEach(function(chart){
+      bars.appendChild(node("h4",chart.title));
+      chart.points.forEach(function(p){
+        var row=node("div"),meter=node("progress"),value=p.value+chart.unit;
+        row.className="jw-bar";meter.max=100;meter.value=p.percent;
+        meter.setAttribute("aria-label",p.label+" "+value);
+        row.append(node("span",p.label),meter,node("span",value));bars.appendChild(row);
+      });
     });
-    var count="已读取 "+part.items.length+" 条";
-    if(part.total!=null&&part.total!==part.items.length)count+=" / 学校共 "+part.total+" 条";
-    $("#jwCount").textContent=count+($("#jwFilter").value?" · 匹配 "+v.matched+" 条":"");
+    $("#jwCount").textContent=v.count;
     var rows=$("#jwRows");rows.replaceChildren();
     v.rows.forEach(function(item){
       var row=node("details"), summary=node("summary",item.title);
+      if(item.highlight)summary.appendChild(node("small",item.highlight));
       row.append(summary,node("div",item.detail||"学校仅提供了标题"));rows.appendChild(row);
     });
     $("#jwMore").hidden=!v.more;
@@ -19552,21 +19603,25 @@ var jwBoard=(function(){
     return response.json();
   },function(){return AUTH.ready&&AUTH.token;},function(busy,message,data){
     $("#jwSubmit").disabled=busy;$("#jwStatus").textContent=message;
-    if(data){report=data;selected=0;limit=25;$("#jwFilter").value="";render();}
+    if(data){report=data;select(-1);}
   });
   $("#jwForm").onsubmit=function(e){
     e.preventDefault();
     var input=$("#jwPwd"),pwd=input.value;input.value="";task.start(pwd);
   };
   $("#jwFilter").oninput=function(){limit=25;render();};
+  JwQuery.days.forEach(function(day,i){$("#jwDay").add(new Option(day,String(i)));});
+  $("#jwDay").onchange=function(){limit=25;render();};
+  $("#jwTerm").onchange=function(){term=this.value;$("#jwDay").value="0";limit=25;render();};
+  $("#jwBack").onclick=function(){select(-1);};
   $("#jwMore").onclick=function(){limit+=25;render();};
   $("#jwTimetable").onclick=function(){gotoTab("tt");};
   $("#jwOfficial").onclick=openJwDirect;
   function leave(){
-    task.stop();report=null;selected=0;limit=25;
+    task.stop();report=null;selected=-1;limit=25;term="";
     $("#jwSubmit").disabled=false;$("#jwStatus").textContent="";
     $("#jwPwd").value="";$("#jwFilter").value="";$("#jwResults").hidden=true;
-    ["jwTabs","jwTitle","jwSummary","jwCount","jwRows","jwBars"].forEach(function(id){$("#"+id).replaceChildren();});
+    ["jwTabs","jwAgenda","jwMetrics","jwTerm","jwTitle","jwSummary","jwCount","jwRows","jwBars"].forEach(function(id){$("#"+id).replaceChildren();});
   }
   window.addEventListener("classtools:sessionchange",leave);window.addEventListener("pagehide",leave);
   return {leave:leave};

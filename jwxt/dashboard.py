@@ -10,12 +10,12 @@ import time
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import jwxt
+from dashboard_views import DAYS, TERM_FIELDS, enrich, first, grade_charts
 
 
 PAGE_SIZE = 50
 MAX_ROWS = 800
 MAX_PAGES = 60
-DAYS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 # key、名称、查询路径、来源页、官方固定参数、展示字段（首项为行标题）
 LISTS = (
     ("grades", "课程成绩", "kscj/cjcx_list", "kscj/cjcx_frm",
@@ -39,6 +39,8 @@ TABLES = (
 )
 # 仅保留教务目录字段。操作链接、表单与隐藏输入不进入快照。
 EXTRA_COLUMNS = set("课程编号 课程代码 学分 学时 总学时 学期 开课学期 建议修读学期 课程性质 课程类别 课程属性 考核方式 考核类型 开课单位 开课部门 课程模块 课程类型 培养环节 修读要求 选修要求 方向 状态 审核状态 申请状态 报名状态 报名时间 报名开始时间 报名结束时间 开始时间 结束时间 考试时间 考试日期 考试地点 申请时间 考试等级 考试校区 学分要求 已获学分 必选学分 选修学分 是否必修 实验学时 理论学时 教学班 学分类型 完成状态 要求学分 已修学分 尚缺学分 成绩 考试成绩 考场 座位号 学年学期 开课学院 报名截止时间 审核结果 备注".split())
+EXTRA_COLUMNS.update("课程名称 课程 平时成绩 期中成绩 期末成绩 实验成绩 总评成绩 卷面成绩 补考成绩 重修成绩 绩点 选课状态 修读状态 修读学期 课程英文名称 任课教师 教师 教室 校区 上课时间 上课地点 周次 节次 应修学分 获得学分 考试名称 考试类型 考试级别 报名项目 毕业要求 审核项目 教材名称 出版社 作者 ISBN 领取状态 选订状态 考勤日期 考勤状态 考勤类型 实践项目 实践类型 实践单位 异动类型 学籍异动类别 生效学期 生效日期".split())
+PROFILE_FIELDS = set("院系 学院 专业 专业方向 年级 行政班 班级 学制 学历 培养层次 培养方式 学籍状态 在校状态 入学日期 入学时间 预计毕业日期 毕业时间 校区".split())
 STATES = {
     "ready": "", "empty": "学校当前没有返回记录", "partial": "仅显示已读取的记录",
     "official": "此页需在学校系统中继续查看", "unavailable": "学校接口暂时不可用",
@@ -51,7 +53,9 @@ def clean(value):
         return ""
     text = str(value)
     if re.search(r"</?[a-zA-Z][\w:-]*(?:\s|/?>)", text):
-        text = jwxt._text_only(re.sub(r"<(script|style)\b[^>]*>.*?</\1\s*>", "", text, flags=re.I | re.S))
+        parser = PlainText()
+        parser.feed(text)
+        text = "".join(parser.words)
     text = " ".join(text.split())
     return text if len(text) <= 2000 else text[:1999] + "…"
 
@@ -67,10 +71,30 @@ def status(part, state):
 
 
 def record(pairs):
-    if not any(value for _, value in pairs):
+    fields = {}
+    for label, value in pairs:
+        if value and not fields.get(label):
+            fields[label] = value
+    if not fields:
         return None
-    return {"title": pairs[0][1] or "未命名记录",
-            "detail": "\n".join(f"{label}　{value}" for label, value in pairs[1:] if value)}
+    primary = pairs[0][0]
+    return {"title": fields.get(primary, "未命名记录"), "_fields": fields,
+            "detail": "\n".join(f"{label}　{value}" for label, value in fields.items() if label != primary)}
+
+
+def profile_rows(part, tables):
+    fields = {}
+    for table in tables:
+        for cells in table:
+            for i in range(0, len(cells) - 1, 2):
+                label = cells[i].strip().rstrip("：:").strip()
+                value = cells[i+1]
+                if label in PROFILE_FIELDS and value and value.rstrip("：:") not in PROFILE_FIELDS:
+                    fields[label] = value
+    if fields:
+        part["items"].append(record([("档案", "在校学籍")] + list(fields.items())))
+        status(part, "ready")
+    return bool(fields)
 
 
 def read(session, path, referer, params, deadline):
@@ -91,20 +115,69 @@ def read(session, path, referer, params, deadline):
     return response
 
 
-class VisibleTable(HTMLParser):
+VOID_TAGS = set("area base br col embed hr img input link meta param source track wbr".split())
+
+
+def hidden_element(tag, attr):
+    return (tag in ("script", "style", "template", "select", "button", "textarea") or "hidden" in attr
+            or (attr.get("aria-hidden") or "").lower() == "true"
+            or re.search(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b", attr.get("style") or "", re.I))
+
+
+class VisibleContent(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.hidden_tags = []
+
+    def skip_start(self, tag, attr):
+        if self.hidden_tags or hidden_element(tag, attr):
+            if tag not in VOID_TAGS:
+                self.hidden_tags.append(tag)
+            return True
+        return False
+
+    def skip_end(self, tag):
+        if not self.hidden_tags:
+            return False
+        if tag in self.hidden_tags:
+            while self.hidden_tags.pop() != tag:
+                pass
+        return True
+
+
+class PlainText(VisibleContent):
+    def __init__(self):
+        super().__init__()
+        self.words = []
+
+    def handle_starttag(self, tag, attrs):
+        if not self.skip_start(tag, dict(attrs)) and tag in ("br", "p", "div", "li", "tr"):
+            self.words.append(" ")
+
+    def handle_endtag(self, tag):
+        if not self.skip_end(tag) and tag in ("p", "div", "li", "tr"):
+            self.words.append(" ")
+
+    def handle_data(self, text):
+        if not self.hidden_tags:
+            self.words.append(text)
+
+
+class VisibleTable(VisibleContent):
     """按单元格恢复可见的表格，布局表和内层数据表分别解析。"""
     def __init__(self):
         super().__init__()
         self.tables = []
         self.stack = []
-        self.hidden = 0
         self.next_links = []
         self.anchor = None
 
     def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style", "select", "button", "textarea"):
-            self.hidden += 1
-        if self.hidden:
+        attr = dict(attrs)
+        was_hidden = bool(self.hidden_tags)
+        if self.skip_start(tag, attr):
+            if not was_hidden and tag in ("td", "th") and self.stack and self.stack[-1]["row"] is not None:
+                self.stack[-1]["row"].append(("", self.span(attr, "colspan"), self.span(attr, "rowspan")))
             return
         if tag == "a":
             attr = dict(attrs)
@@ -122,27 +195,30 @@ class VisibleTable(HTMLParser):
             table["cell"] = []
             attr = dict(attrs)
             for key in ("rowspan", "colspan"):
-                raw = attr.get(key) or "1"
-                table[key] = min(int(raw), 64) if re.fullmatch(r"[1-9]\d?", raw) else 1
+                table[key] = self.span(attr, key)
         elif tag == "br" and table["cell"] is not None:
             table["cell"].append(" ")
 
+    @staticmethod
+    def span(attr, key):
+        raw = attr.get(key) or "1"
+        return min(int(raw), 64) if re.fullmatch(r"[1-9]\d?", raw) else 1
+
     def handle_data(self, data):
-        if self.anchor and not self.hidden:
+        if self.anchor and not self.hidden_tags:
             self.anchor[1].append(data)
-        if self.stack and not self.hidden and self.stack[-1]["cell"] is not None:
+        if self.stack and not self.hidden_tags and self.stack[-1]["cell"] is not None:
             self.stack[-1]["cell"].append(data)
 
     def handle_endtag(self, tag):
-        if tag in ("script", "style", "select", "button", "textarea"):
-            self.hidden = max(0, self.hidden - 1)
+        if self.skip_end(tag):
             return
         if tag == "a" and self.anchor:
             href, labels = self.anchor
             if re.search(r"下一?页|\bnext\b", " ".join(labels), re.I):
                 self.next_links.append(href)
             self.anchor = None
-        if self.hidden or not self.stack:
+        if not self.stack:
             return
         table = self.stack[-1]
         if tag == "table":
@@ -168,15 +244,97 @@ class VisibleTable(HTMLParser):
             table["row"] = None
 
 
+def notice_target(row):
+    """只跟随本条已收公告明确给出的校内阅读链接。"""
+    menu = StudentMenu()
+    menu.feed(str(row.get("title") or ""))
+    hrefs = [href for href, _ in menu.links] + [row.get(k) for k in ("detailUrl", "detail_url", "href", "url")]
+    base = jwxt.BASE_URL + "/jsxsd/ggly/ysgg_query"
+    for href in hrefs:
+        if not isinstance(href, str) or not href.strip():
+            continue
+        try:
+            url = urlsplit(urljoin(base, href))
+        except ValueError:
+            continue
+        if (url.scheme + "://" + url.netloc != jwxt.BASE_URL or url.fragment or
+                not re.fullmatch(r"/jsxsd/ggly/(?:ysgg|gg)_(?:view|detail|ck|mx)(?:\.do)?", url.path)):
+            continue
+        query = parse_qsl(url.query, keep_blank_values=True)
+        if (len(query) == 1 and query[0][0].lower() in ("id", "ggid", "gg01id")
+                and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", query[0][1])):
+            return url.path[len("/jsxsd/"):], dict(query)
+    return None
+
+
+class NoticeBody(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "br" and self.stack and self.stack[-1][1]:
+            self.text.append(" ")
+        if tag in VOID_TAGS:
+            return
+        attr = dict(attrs)
+        labels = ((attr.get("id") or "") + " " + (attr.get("class") or "")).lower().split()
+        hidden = (self.stack and self.stack[-1][2]) or tag == "form" or hidden_element(tag, attr)
+        visible = (self.stack and self.stack[-1][1]) or tag == "article" or any(
+            label in ("ggnr", "article-content", "notice-content", "notice-body") for label in labels)
+        self.stack.append((tag, bool(visible and not hidden), bool(hidden)))
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack)-1, -1, -1):
+            if self.stack[i][0] == tag:
+                if self.stack[i][1] and tag in ("p", "div", "li"):
+                    self.text.append(" ")
+                del self.stack[i:]
+                break
+
+    def handle_data(self, text):
+        if self.stack and self.stack[-1][1]:
+            self.text.append(text)
+
+
+def hydrate_notices(session, part, deadline):
+    for row in part["items"]:
+        target = row.pop("_notice", None)
+        if not target:
+            continue
+        try:
+            path, params = target
+            body = read(session, path, "ggly/ysgg_query", params, deadline).text
+            article = NoticeBody()
+            article.feed(body)
+            content = clean("".join(article.text))
+            if not content:
+                table = VisibleTable()
+                table.feed(body)
+                content = next((cells[i+1] for rows in table.tables for cells in rows for i in range(len(cells)-1)
+                                if cells[i].rstrip("：:") in ("公告正文", "公告内容", "正文") and cells[i+1]), "")
+            if not content:
+                status(part, "partial")
+                continue
+            row["_fields"]["公告正文"] = content
+            row["detail"] = (row["detail"] + "\n公告正文　" + content).lstrip("\n")
+        except Exception:
+            status(part, "partial")
+
+
 def table_rows(part, body, names, page_number=1):
     parser = VisibleTable()
     parser.feed(body)
+    if part["id"] == "profile" and profile_rows(part, parser.tables):
+        return []
     matched = explicit_empty = clipped = False
     for table in parser.tables:
         header = []
         for values in table:
-            if any(name in values for name in names):
-                header = values
+            labels = [v.strip().rstrip("：:").strip() for v in values]
+            if any(name in labels for name in names):
+                header = labels
                 matched = True
                 continue
             if not header:
@@ -188,8 +346,9 @@ def table_rows(part, body, names, page_number=1):
             primary = next((k for k in names if fields.get(k)), None)
             if primary is None:
                 continue
+            allowed = PROFILE_FIELDS if part["id"] == "profile" else EXTRA_COLUMNS
             pairs = [(primary, fields[primary])] + [(k, v) for k, v in fields.items()
-                                                     if k != primary and k in EXTRA_COLUMNS and v]
+                                                     if k != primary and k in allowed and v]
             if len(part["items"]) >= MAX_ROWS:
                 clipped = True
                 break
@@ -237,7 +396,18 @@ def follow_table_pages(session, part, links, path, names, deadline):
             break
 
 
-def linked_table(body, path, names):
+def declared_columns(body, allowed):
+    columns = {}
+    for obj in re.findall(r"\{[^{}]{1,900}\}", body):
+        field = re.search(r"""["']?\bfield["']?\s*:\s*['"]([a-zA-Z0-9_]+)['"]""", obj)
+        title = re.search(r"""["']?\btitle["']?\s*:\s*['"]([^'"]+)['"]""", obj)
+        if field and title and title[1].strip() in allowed and not re.search(
+                r"""["']?\b(?:hide|hidden)["']?\s*:\s*true\b""", obj, re.I):
+            columns[title[1].strip()] = field[1]
+    return columns
+
+
+def linked_table(body, path, names, allowed=EXTRA_COLUMNS):
     """识别本页显式声明的查询表与可见列。只接受同栏目内的只读列表。"""
     base = jwxt.BASE_URL + "/jsxsd/"
     module = path.split("/", 1)[0]
@@ -255,12 +425,7 @@ def linked_table(body, path, names):
         candidates.add((url.path[len("/jsxsd/"):], tuple(params)))
     if len(candidates) != 1:
         return None
-    columns = {}
-    for obj in re.findall(r"\{[^{}]{1,600}\}", body):
-        field = re.search(r"""["']?\bfield["']?\s*:\s*['"]([a-zA-Z0-9_]+)['"]""", obj)
-        title = re.search(r"""["']?\btitle["']?\s*:\s*['"]([^'"]+)['"]""", obj)
-        if field and title and title[1] in (*names, *EXTRA_COLUMNS):
-            columns[title[1]] = field[1]
+    columns = declared_columns(body, allowed.union(names))
     primary = next((n for n in names if n in columns), None)
     if not primary:
         return None
@@ -269,7 +434,24 @@ def linked_table(body, path, names):
     return endpoint, path, dict(params), [(columns[label], label) for label in labels]
 
 
-def list_rows(session, part, spec, deadline):
+def page_data(data):
+    if not isinstance(data, dict) or str(data.get("code", "0")) not in ("0", "200") or data.get("success") is False:
+        raise ValueError("envelope")
+    payload = data["data"] if isinstance(data.get("data"), dict) else data
+    key = next((k for k in ("rows", "data", "aaData", "records") if k in payload), None)
+    if key is None:
+        raise ValueError("envelope")
+    rows = payload[key]
+    if rows is None or rows == "":
+        rows = []
+    if not isinstance(rows, list):
+        raise ValueError("rows")
+    total = next((clean(payload[k]) for k in ("count", "total", "recordsFiltered", "iTotalDisplayRecords",
+                                              "recordsTotal", "iTotalRecords") if k in payload), "")
+    return rows, int(total) if re.fullmatch(r"\d{1,9}", total) else None
+
+
+def list_rows(session, part, spec, deadline, page_budget=None, first_response=None):
     key, _, path, referer, params, columns = spec
     scores = []
     groups = Counter()
@@ -277,19 +459,31 @@ def list_rows(session, part, spec, deadline):
     slices = set()
     seen = 0
     skipped = False
+    size = PAGE_SIZE
+    paging = "page"
     for page in range(1, MAX_PAGES + 1):
-        response = read(session, path, referer, dict(params, pageNum=page, pageSize=PAGE_SIZE), deadline)
+        if page_budget is not None:
+            if page_budget[0] <= 0:
+                return status(part, "partial")
+            page_budget[0] -= 1
+        if paging == "offset":
+            query = dict(params, start=seen, length=size, draw=page)
+        elif paging == "legacy_offset":
+            query = dict(params, iDisplayStart=seen, iDisplayLength=size, sEcho=page)
+        else:
+            query = dict(params, pageNum=page, pageSize=size)
+        response = first_response if page == 1 and first_response is not None else read(session, path, referer, query, deadline)
         data = response.json()
-        if not isinstance(data, dict) or str(data.get("code", "0")) != "0" or "data" not in data:
-            raise ValueError("envelope")
-        rows = data["data"]
-        if rows in (None, ""):
-            rows = []
-        if not isinstance(rows, list):
-            raise ValueError("rows")
-        raw_count = clean(data.get("count"))
-        if re.fullmatch(r"\d{1,9}", raw_count):
-            part["total"] = int(raw_count)
+        rows, total = page_data(data)
+        if total is not None:
+            part["total"] = total
+        if page == 1:
+            if "iTotalRecords" in data or "iTotalDisplayRecords" in data:
+                paging = "legacy_offset"
+            elif "recordsTotal" in data or "recordsFiltered" in data:
+                paging = "offset"
+            if first_response is not None and rows:
+                size = len(rows)
         signature = sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8")).digest()
         if rows and signature in slices:
             return status(part, "partial")
@@ -303,6 +497,10 @@ def list_rows(session, part, spec, deadline):
             if item is None:
                 skipped = True
                 continue
+            if key == "notices" and not first(item["_fields"], "公告正文", "正文"):
+                target = notice_target(raw)
+                if target:
+                    item["_notice"] = target
             part["items"].append(item)
             if group_by and clean(raw.get(group_by[1])):
                 groups[clean(raw[group_by[1]])] += 1
@@ -333,28 +531,155 @@ def list_rows(session, part, spec, deadline):
     return status(part, "partial")
 
 
+def direct_table(session, part, response, path, names, deadline):
+    """菜单本身直接返回分页数据时，仅投影可识别的教务列。保留学校首页的实际页宽。"""
+    if not response.text.lstrip().startswith("{"):
+        return False
+    try:
+        rows, _ = page_data(response.json())
+    except ValueError:
+        return False
+    allowed = PROFILE_FIELDS if part["id"] == "profile" else EXTRA_COLUMNS
+    aliases = {"kcmc":"课程名称", "kc_mc":"课程名称", "kch":"课程编号", "xf":"学分", "jd":"绩点",
+               "zcjstr":"成绩", "xnxqid":"学期", "zxs":"学时", "kssj":"考试时间", "js_mc":"教室"}
+    by_label = {label: [label] for label in (*names, *sorted(allowed))}
+    for key, label in aliases.items():
+        if label in by_label:
+            by_label[label].append(key)
+    columns = [(key, label) for label, source_keys in by_label.items() for key in source_keys]
+    keys = {k for row in rows if isinstance(row, dict) for k in row}
+    primary = next((column for column in columns if column[1] in names and column[0] in keys), None)
+    if rows and primary is None:
+        return False
+    head = primary or (names[0], names[0])
+    columns = [head] + [column for column in columns if column != head]
+    list_rows(session, part, (part["id"], part["title"], path, path, {}, columns), deadline, first_response=response)
+    return True
+
+
 class TermChoices(HTMLParser):
-    def __init__(self):
+    def __init__(self, names=("xnxq01id", "xnxqid", "xnxq")):
         super().__init__()
         self.active = False
         self.terms = []
         self.selected = ""
+        self.names = names
+        self.all_option = False
+        self.blank_option = False
 
     def handle_starttag(self, tag, attrs):
         attr = dict(attrs)
         if tag == "select":
-            self.active = (attr.get("name") or attr.get("id") or "").lower() in ("xnxq01id", "xnxqid", "xnxq")
+            self.active = (attr.get("name") or attr.get("id") or "").lower() in self.names
         if self.active and tag == "option":
             term = attr.get("value") or ""
+            self.blank_option = not term
             if re.fullmatch(r"\d{4}-\d{4}-[123]", term):
                 if term not in self.terms:
                     self.terms.append(term)
                 if "selected" in attr:
                     self.selected = term
 
+    def handle_data(self, data):
+        if self.active and self.blank_option and ("全部" in data or "所有" in data):
+            self.all_option = True
+
     def handle_endtag(self, tag):
+        if tag in ("select", "option"):
+            self.blank_option = False
         if tag == "select":
             self.active = False
+
+
+def read_list_source(session, part, spec, deadline):
+    key, title, path, referer, params, columns = spec
+    term_key = {"grades": "kksj", "exams": "xnxqid"}.get(key)
+    choices = TermChoices((term_key,))
+    if path != referer:
+        try:
+            form = read(session, referer, referer, {}, min(deadline - 2, time.monotonic() + 3)).text
+            choices.feed(form)
+            grid = linked_table(form, referer, ("课程名称", "考试课程", "课程", "轮次"))
+            if grid and grid[0] == path:
+                known = {name for name, _ in columns}
+                columns = (*columns, *((name, label) for name, label in grid[3] if name not in known))
+        except Exception:
+            pass
+    budget = [MAX_PAGES]
+    spec = (key, title, path, referer, params, columns)
+    try:
+        list_rows(session, part, spec, deadline, budget)
+    except jwxt.LoginError:
+        raise
+    except Exception:
+        if choices.all_option or not choices.terms:
+            raise
+        # 必选学期的学校可能拒绝空参数，随后按表单的所有有效选项读取。
+        if part["items"]:
+            status(part, "partial")
+    if not choices.terms or choices.all_option:
+        return
+
+    # 有些学校的空参数表示当前学期。合并来源页提供的学期，保留一页内真实重复的行。
+    # 同一无学期记录出现在多次不同学期查询中时，无从判断归属。
+    records, claims = {}, {}
+    incomplete = part["state"] == "partial"
+
+    def merge(rows, semester):
+        nonlocal incomplete
+        occurrences = Counter()
+        for row in rows:
+            signature = (row["title"], row["detail"])
+            occurrences[signature] += 1
+            identity = (*signature, occurrences[signature])
+            if identity not in records and len(records) >= MAX_ROWS:
+                incomplete = True
+                break
+            records.setdefault(identity, row)
+            if semester:
+                claims.setdefault(identity, set()).add(semester)
+
+    merge(part["items"], "")
+    for semester in choices.terms:
+        if budget[0] <= 0 or time.monotonic() + 1 >= deadline or len(records) >= MAX_ROWS:
+            incomplete = True
+            break
+        scoped = section(key, title)
+        try:
+            list_rows(session, scoped, (*spec[:4], {**params, term_key: semester}, columns), deadline, budget)
+        except jwxt.LoginError:
+            if not records and not scoped["items"]:
+                return status(part, "expired")
+            incomplete = True
+            merge(scoped["items"], semester)
+            break
+        except Exception:
+            incomplete = True
+        merge(scoped["items"], semester)
+        incomplete |= scoped["state"] not in ("empty", "ready")
+    for identity, semesters in claims.items():
+        row = records[identity]
+        term = first(row["_fields"], *TERM_FIELDS)
+        if len(semesters) > 1 or (term in choices.terms and term not in semesters):
+            incomplete = True
+        elif not term:
+            assigned = next(iter(semesters))
+            row["_fields"]["学期"] = assigned
+            row["detail"] = (row["detail"] + "\n学期　" + assigned).lstrip("\n")
+    part["items"] = list(records.values())
+    part["total"] = None
+    # 老客户端仍读取全栏的 bars/summary。
+    if key == "grades" and records:
+        metrics, charts = grade_charts(part["items"], False)
+        if charts:
+            part["bars"] = [{"label": point["label"], "count": int(point["value"])} for point in charts[0]["points"]]
+            part["summary"] = "数值成绩 " + metrics[0]["value"] + " · 算术均分 " + metrics[1]["value"]
+    elif key == "exams":
+        groups = Counter(first(row["_fields"], "考试校区", "校区") for row in records.values())
+        groups.pop("", None)
+        part["bars"] = [{"label": group, "count": n} for group, n in groups.most_common()]
+        part["summary"] = "按考试校区统计已读记录" if groups else ""
+    return status(part, "partial" if incomplete else ("ready" if records else "empty"))
 
 
 def timetable(session, part, term, term_start, deadline):
@@ -410,25 +735,37 @@ MENU_QUERIES = (
     ("credit_progress", ("学分修读进度", "学分完成情况", "个人学分查询", "学分完成情况查询"), ("课程类别", "课程模块", "学分类型", "培养环节")),
     ("level_scores", ("等级考试成绩", "等级考试成绩查询", "社会考试成绩查询"), ("考试名称", "考试项目", "考试级别")),
     ("makeup_exams", ("个人补考安排", "补考安排查询", "我的补考安排"), ("课程名称", "考试课程", "课程")),
+    ("profile", ("学籍信息查询", "个人学籍信息", "我的学籍信息", "学籍卡片"), ("专业", "学院", "年级")),
+    ("graduation", ("毕业审核查询", "个人毕业审核", "毕业资格审核结果", "毕业审核结果查询"), ("审核项目", "毕业要求", "培养环节", "课程类别")),
+    ("retakes", ("个人重修记录", "重修成绩查询", "个人重修课程查询"), ("课程名称", "课程")),
+    ("textbooks", ("个人教材查询", "教材领用查询", "我的教材", "个人教材选订结果"), ("教材名称", "课程名称")),
+    ("attendance", ("个人考勤查询", "我的考勤记录", "个人考勤明细"), ("课程名称", "考勤日期", "课程")),
+    ("practice", ("个人实践记录", "实践成绩查询", "个人实习查询"), ("实践项目", "课程名称", "实践单位")),
+    ("changes", ("学籍异动查询", "个人学籍异动", "学籍异动记录查询"), ("异动类型", "学籍异动类别", "生效学期")),
 )
 
 
-class StudentMenu(HTMLParser):
+class StudentMenu(VisibleContent):
     def __init__(self):
         super().__init__()
         self.links = []
         self.anchor = None
 
     def handle_starttag(self, tag, attrs):
+        attr = dict(attrs)
+        if self.skip_start(tag, attr):
+            return
         if tag == "a":
-            attr = dict(attrs)
-            self.anchor = (attr.get("href") or "", attr.get("title") or "", [])
+            self.anchor = (attr.get("data-href") or attr.get("data-url") or attr.get("href") or "",
+                           attr.get("title") or "", [])
 
     def handle_data(self, data):
-        if self.anchor:
+        if self.anchor and not self.hidden_tags:
             self.anchor[2].append(data)
 
     def handle_endtag(self, tag):
+        if self.skip_end(tag):
+            return
         if tag == "a" and self.anchor:
             href, title, words = self.anchor
             self.links.append((href, clean("".join(words)) or clean(title)))
@@ -446,13 +783,21 @@ def discover_sections(session, deadline):
     for href, label in parser.links:
         spec = next((s for s in MENU_QUERIES if label in s[1]), None)
         if not spec:
+            if (not re.fullmatch(r"(?:我的|本人|个人)[\u4e00-\u9fff]{2,22}", label)
+                    or not re.search(r"课程|成绩|考试|学分|修读|选课|实践|教材|考勤|培养", label)
+                    or re.search(r"申请|报名|办理|修改|评价|名单|排名|导出", label)):
+                continue
+            spec = ("personal_" + sha256(label.encode()).hexdigest()[:12], (label,),
+                    ("课程名称", "课程", "考试名称", "考试项目", "实践项目", "教材名称", "课程模块", "培养环节"))
+        try:
+            url = urlsplit(urljoin(jwxt.MAIN_PAGE_URL, href))
+        except ValueError:
             continue
-        url = urlsplit(urljoin(jwxt.MAIN_PAGE_URL, href))
         if url.scheme + "://" + url.netloc != jwxt.BASE_URL or url.query or url.fragment:
             continue
-        if not re.fullmatch(r"/jsxsd/[a-z0-9_]+/[a-z0-9_]*(?:cx|query|list|_frm)(?:\.do)?", url.path, re.I):
+        if not re.fullmatch(r"/jsxsd/[a-z0-9_]+/[a-z0-9_]*(?:cx|query|list|_frm|mx|xx|ck)(?:\.do|\.jsp)?", url.path, re.I):
             continue
-        if re.search(r"save|submit|delete|insert|update|apply|export|import", url.path, re.I):
+        if re.search(r"save|submit|delete|insert|update|apply|export|import|admin|roster|rank", url.path, re.I):
             continue
         available.setdefault(spec[0], (spec[0], label, url.path[len("/jsxsd/"):], spec[2]))
     return list(available.values())
@@ -463,7 +808,8 @@ def collect(session, term, term_start):
     parts = []
     sources = (*LISTS, ("timetable", "个人课表"), *TABLES, *discover_sections(session, deadline))
     for i, spec in enumerate(sources):
-        section_deadline = deadline - (len(sources) - i - 1) * 4
+        remaining = len(sources) - i
+        section_deadline = deadline - (remaining - 1) * min(4, max(0, deadline - time.monotonic()) / remaining)
         key, title = spec[:2]
         part = section(key, title)
         parts.append(part)
@@ -472,10 +818,13 @@ def collect(session, term, term_start):
                 timetable(session, part, term, term_start, section_deadline)
             elif len(spec) == 4:
                 path, names = spec[2:]
-                body = read(session, path, path, {}, section_deadline).text
+                response = read(session, path, path, {}, section_deadline)
+                if direct_table(session, part, response, path, names, section_deadline):
+                    continue
+                body = response.text
                 links = table_rows(part, body, names)
                 if part["state"] in ("official", "partial"):
-                    linked = linked_table(body, path, names)
+                    linked = linked_table(body, path, names, PROFILE_FIELDS if key == "profile" else EXTRA_COLUMNS)
                     if linked:
                         paged = section(key, title)
                         try:
@@ -488,13 +837,17 @@ def collect(session, term, term_start):
                     elif links and part["state"] == "partial":
                         follow_table_pages(session, part, links, path, names, section_deadline)
             else:
-                list_rows(session, part, spec, section_deadline)
+                read_list_source(session, part, spec, section_deadline)
         except jwxt.LoginError:
             status(part, "partial" if part["items"] else "expired")
         except Exception:
             # 每一栏独立，异常可能含原始响应或请求上下文，均不写日志。
             status(part, "partial" if part["items"] else "unavailable")
-    return {"version": 1, "fetchedAt": datetime.now(timezone.utc).isoformat(), "sections": parts}
+    for part in parts:
+        if part["id"] == "notices":
+            hydrate_notices(session, part, deadline)
+    fetched = datetime.now(timezone.utc)
+    return {"version": 1, "fetchedAt": fetched.isoformat(), "agenda": enrich(parts, fetched), "sections": parts}
 
 
 def run_job(cloud, decrypt, term_config):
