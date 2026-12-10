@@ -4,7 +4,9 @@ import { registry } from "./registry.js";
 import { el, button, figure, serialize, exportGuards, lifecycle, applyPresentation } from "./surface.js";
 import { markdown, formula, code, quiz, sequence, markdownHeadings, focusTarget } from "./reading.js";
 import { chart, dataTable } from "./data.js";
-import { experiment } from "./experiment.js";
+import { experiment, supportsReadouts } from "./experiment.js";
+import { experimentTypes } from "./signals.js";
+import { indexBlocks, diffBlocks } from "./block-diff.js";
 import { drawingSvg } from "./drawing.js";
 import { renderMermaid } from "./mermaid.js";
 export {
@@ -37,11 +39,14 @@ function stylesheet() {
 }
 export function renderDocument(container, doc, options = {}) {
   stylesheet();
+  const lightweight = options.lowPerformance || navigator.connection?.saveData === true ||
+    typeof requestAnimationFrame !== "function" || typeof SVGSVGElement !== "function";
   const root = el("div", undefined, "ks-reader"),
     scope = lifecycle(),
     pending = [],
     ids = new Set();
-  let total = 0;
+  let total = 0, snapshot = options.live ? indexBlocks(doc) : null;
+  const top = new Map();
   root.dataset.ksReader = "";
   if (typeof options.authorizeExport === "function") exportGuards.set(root, options.authorizeExport);
   container.replaceChildren(root);
@@ -141,14 +146,21 @@ export function renderDocument(container, doc, options = {}) {
       : null;
   scope.add(() => {
     observer?.disconnect();
+    for (const group of top.values()) group.close();
+    top.clear();
     queue.clear();
     mounted.clear();
   });
-  function blocks(parent, all, depth = 0) {
-    if (!Array.isArray(all) || depth > 8) return;
-    all.slice(0, 512).forEach((b, index) => {
-      if (total++ >= 512) return;
+  function blocks(parent, all, depth = 0, owner = scope, offset = 0) {
+    if (owner.closed || !Array.isArray(all) || depth > 8) return;
+    all.slice(0, 512).forEach((b, i) => {
+      if (total >= 512) return;
+      const index = offset + i;
+      const group = depth ? owner : lifecycle();
       const base = el("section", undefined, "ks-block");
+      if (!depth) top.set(base, group);
+      total++;
+      group.add(() => { total--; });
       parent.append(base);
       if (!b || typeof b.type !== "string") {
         base.textContent = "内容块格式无效";
@@ -170,10 +182,11 @@ export function renderDocument(container, doc, options = {}) {
         return;
       }
       let local = lifecycle();
-      scope.add(() => local.close());
+      group.add(() => local.close());
+      const compact = lightweight && experimentTypes.has(b.type) && b.props && supportsReadouts(b.props);
       let running = false;
       const run = async () => {
-        if (scope.closed || running) return;
+        if (group.closed || running) return;
         running = true;
         delete base.dataset.error;
         base.replaceChildren();
@@ -212,7 +225,7 @@ export function renderDocument(container, doc, options = {}) {
             case "function":
             case "controls":
             case "interactive":
-              await experiment(base, p, local);
+              await experiment(base, p, local, compact);
               break;
             case "steps":
             case "animation":
@@ -224,9 +237,9 @@ export function renderDocument(container, doc, options = {}) {
               break;
             default:
               if (Object.hasOwn(learningLabels, b.type)) learningReader(base, b, options, local);
-              else layout(base, b.type, p, depth, view);
+              else layout(base, b.type, p, depth, view, group);
           }
-          if (scope.closed) return;
+          if (group.closed) return;
           for (const h of base.querySelectorAll("h1,h2,h3,h4,h5,h6")) {
             if (h.id) continue;
             const requested = (b.id || index) + "-" + (h.textContent || "section");
@@ -234,11 +247,12 @@ export function renderDocument(container, doc, options = {}) {
               n = 1;
             while (ids.has(id)) id = requested + "-" + n++;
             ids.add(id);
+            group.add(() => ids.delete(id));
             h.id = id;
           }
           if (b.alt && heavy.has(b.type)) base.append(el("small", b.alt));
         } catch (e) {
-          if (!scope.closed) {
+          if (!group.closed) {
             local.close();
             running = false;
             base.replaceChildren(
@@ -255,7 +269,12 @@ export function renderDocument(container, doc, options = {}) {
       };
       const view = { base, run, open: [] };
       mounted.set(b.id, view);
-      if (options.lowPerformance && heavy.has(b.type)) {
+      group.add(() => {
+        queue.delete(base);
+        observer?.unobserve(base);
+        if (mounted.get(b.id) === view) mounted.delete(b.id);
+      });
+      if (lightweight && heavy.has(b.type) && !compact) {
         base.append(el("p", b.fallback || b.alt || registry[b.type].label), button("加载完整组件", run));
       } else if (observer && !options.eager && (heavy.has(b.type) || index > 10)) {
         base.append(el("p", b.fallback || b.alt || registry[b.type].label));
@@ -264,7 +283,7 @@ export function renderDocument(container, doc, options = {}) {
       } else pending.push(run());
     });
   }
-  function layout(base, type, p, depth, view) {
+  function layout(base, type, p, depth, view, groupScope) {
     const items = (p.items ?? []).slice(0, 24);
     if (type === "tabs") {
       const menu = el("div", undefined, "ks-toolbar"),
@@ -283,7 +302,7 @@ export function renderDocument(container, doc, options = {}) {
         const init = () => {
           if (!loaded) {
             loaded = true;
-            blocks(pane, item.blocks, depth + 1);
+            blocks(pane, item.blocks, depth + 1, groupScope);
           }
         };
         panes.push([pane, tab, init]);
@@ -306,7 +325,7 @@ export function renderDocument(container, doc, options = {}) {
         const open = () => {
           if (!loaded) {
             loaded = true;
-            blocks(d, item.blocks, depth + 1);
+            blocks(d, item.blocks, depth + 1, groupScope);
           }
         };
         d.ontoggle = () => {
@@ -327,7 +346,7 @@ export function renderDocument(container, doc, options = {}) {
         part.append(el("h3", item.title));
         view.open.push(() => part.firstElementChild);
         group.append(part);
-        blocks(part, item.blocks, depth + 1);
+        blocks(part, item.blocks, depth + 1, groupScope);
       }
     }
   }
@@ -337,7 +356,38 @@ export function renderDocument(container, doc, options = {}) {
     exportGuards.delete(root);
     if (root.parentNode === container) root.remove();
   };
-  dispose.ready = Promise.allSettled(pending);
+  dispose.ready = Promise.allSettled(pending.splice(0));
+  if (snapshot) dispose.update = (nextDoc) => {
+    if (scope.closed) return;
+    const next = indexBlocks(nextDoc), delta = diffBlocks(snapshot, next);
+    doc = nextDoc;
+    snapshot = next;
+    if (!delta.reset && !delta.operations.length) return delta;
+    outline = undefined;
+    const kept = new Map();
+    for (const [base, group] of top) {
+      const id = base.dataset.blockId, entry = next.nodes.get(id);
+      if (!delta.reset && entry && entry.parent === null && !delta.redraw.has(id)) kept.set(id, base);
+      else { group.close(); top.delete(base); base.remove(); }
+    }
+    let cursor = root.firstElementChild;
+    for (const [i, block] of (Array.isArray(doc.blocks) ? doc.blocks.slice(0, 512) : []).entries()) {
+      let base = kept.get(block?.id);
+      if (!base) {
+        const fragment = document.createDocumentFragment();
+        blocks(fragment, [block], 0, scope, i);
+        base = fragment.firstElementChild;
+      }
+      if (!base) continue;
+      if (base !== cursor) {
+        if (base.parentNode === root && root.moveBefore) root.moveBefore(base, cursor);
+        else root.insertBefore(base, cursor);
+      }
+      cursor = base.nextElementSibling;
+    }
+    dispose.ready = Promise.allSettled(pending.splice(0));
+    return delta;
+  };
   dispose.headings = headings;
   dispose.goToHeading = goToHeading;
   return dispose;

@@ -28,10 +28,14 @@ const bundle = fs.readFileSync(
   "utf8",
 );
 const registry = JSON.parse(fs.readFileSync(root("../tools/knowledge/core/registry.json")));
-function open(doc, { anonymous = false } = {}) {
+function open(doc, { anonymous = false, program = bundle, studio } = {}) {
   const context = vm.createContext({});
-  vm.runInContext(bundle, context);
-  const dispatch = context.knowledgeNative.createReader();
+  vm.runInContext(program, context);
+  if (studio) {
+    vm.runInContext(studio, context);
+    context.knowledgeStudio.install(context.knowledgeNative);
+  }
+  const dispatch = studio ? context.knowledgeNative.dispatch : context.knowledgeNative.createReader();
   let current;
   const send = (e) => {
     const result = JSON.parse(dispatch(JSON.stringify(e)));
@@ -66,6 +70,25 @@ function open(doc, { anonymous = false } = {}) {
 }
 const article = (blocks) => ({ id: "sample", title: "原生课程", summary: "课程摘要", blocks });
 const block = (type, props, id = type) => ({ id, type, version: 1, props, fallback: "旧版提示" });
+test("shipped native models replay the same typed experiment outputs", () => {
+  const cases = JSON.parse(fs.readFileSync(root("../tools/tests/kmd-signal-cases.json"), "utf8"));
+  const read = (p) => fs.readFileSync(root(p), "utf8");
+  const variants = [
+    ["WinUI", {}],
+    ["Android", { program: read("../../android-class-tools/app/src/main/assets/knowledge/reader.js") }],
+    ["ArkUI", { program: read("../../harmony-class-tools/entry/src/main/ets/features/knowledge/runtime.js")
+      .replace("export const createReader = knowledgeNative.createReader;", "") }],
+    ["WPF", { studio: read("../../service-console/KnowledgeStudio.js") }],
+  ];
+  for (const [name, options] of variants) {
+    const r = open(article([cases.block]), options);
+    for (const event of cases.events) {
+      r.click("更新实验", Object.fromEntries(Object.entries(event.inputs).map(([k,v]) => ["motion/"+k,String(v)])));
+      const lines = r.page().cards.flatMap((c) => c.lines);
+      cases.block.props.outputs.forEach((o,i) => assert.ok(lines.includes(o.label+"   "+event.outputs[i]), name+" "+o.label));
+    }
+  }
+});
 test("nine learning components remain local and articles respect member permissions", () => {
   const types = Object.entries(registry).filter(([, c]) => c.editor === "learning");
   assert.equal(types.length, 9);

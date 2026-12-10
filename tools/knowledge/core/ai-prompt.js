@@ -146,6 +146,7 @@ export function buildAiPrompt({
     );
   }
   part.push(
+    "实验的控件名唯一；派生量依赖须无环。先声明被引用的派生量以兼容旧阅读器。outputs 仅引用本实验的参数、常量和已注册函数，使用 sin(a) 等直接调用。",
     "输出前自检：1) JSON.parse 或围栏配对通过；2) 所有 type 已注册且 version=1；3) 所有 id 唯一且合法；4) props 必填字段齐全；5) 图形、实验、步进、测验和绘图块有 alt 与 fallback；6) 没有脚本、外链图片、真实个人信息；7) 没有 ... 或截断。",
     "完整规范（全部类型、字段、示例、限额和自检表）：" +
       SPEC_FILENAME +

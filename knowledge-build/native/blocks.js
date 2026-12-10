@@ -1,4 +1,5 @@
 import { expression } from "../../tools/knowledge/core/expression.js";
+import { readSignals, formatSignal } from "../../tools/knowledge/core/signals.js";
 import {
   learningLabels,
   learningView,
@@ -95,7 +96,11 @@ function experiment(c, p, state, controls, showTable) {
           : value;
     }
   }
-  for (const [k, src] of Object.entries(p.derived || {})) env[k] = expression(src)(env);
+  for (const key of [p.clock?.key, p.onSelect?.key]) {
+    if (key && own(state, key) && !own(env, key)) env[key] = state[key];
+  }
+  const signals = readSignals(p, env, state);
+  Object.assign(env, signals.values);
   controls.apply();
   const domain = p.domain || [-5, 5, -5, 5];
   const coord = (v, axis) => (v - domain[axis]) / (domain[axis + 1] - domain[axis]);
@@ -147,7 +152,7 @@ function experiment(c, p, state, controls, showTable) {
     if (m.label || m.text) c.lines.push(String(m.label || m.text) + " (" + fmt(x) + ", " + fmt(y) + ")");
   }
   c.graph = graph.filter((s) => s.points.every((q) => q.every(Number.isFinite)));
-  for (const o of p.outputs || []) c.lines.push(o.label + "   " + fmt(Number(expression(o.expr)(env))));
+  (p.outputs || []).forEach((o, i) => c.lines.push(o.label + "   " + formatSignal(signals.outputs[i])));
   if (p.svg && safeGraphic(p.svg)) {
     let svg = p.svg;
     for (const binding of p.bindings || []) {

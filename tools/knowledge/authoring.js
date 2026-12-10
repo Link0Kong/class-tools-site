@@ -1,6 +1,7 @@
 import { registry, exportKmd, importContent } from "./core/index.js";
 import { buildAiSpec, SPEC_FILENAME } from "./core/ai-spec.js";
 import { buildAiPrompt } from "./core/ai-prompt.js";
+import { signalRepairPrompt, repairSignalSource } from "./core/signal-authoring.js";
 import { node, btn, field, select, dialog, copy, toast, download } from "./ui.js";
 import { api } from "./session.js";
 import { shareDocument } from "./chatgpt.js";
@@ -222,6 +223,17 @@ export function importDialog(onImport) {
           ),
         ),
       );
+      for (const issue of issues.filter((x) => x.signalField)) {
+        report.append(btn("复制此字段的修复提示词", () => copy(signalRepairPrompt(result.document, issue))));
+        if (snapshot || !issue.repair || !/^\s*\{/.test(text.value)) continue;
+        report.append(btn("改为 " + issue.repair.after, () => {
+          const updated = repairSignalSource(text.value, issue);
+          if (updated === null) return;
+          text.value = updated;
+          text.dispatchEvent(new Event("input"));
+          return inspect();
+        }));
+      }
       return result;
     } catch (e) {
       if (generation === revision && d.open) report.replaceChildren(node("p", { class: "err" }, e.message));

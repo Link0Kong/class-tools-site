@@ -1,88 +1,16 @@
 import { el, sv, button, cleanSvg, safeColor, loadUmd } from "./surface.js";
 import { expression } from "./expression.js";
+import { compileSignals, createSignalRuntime, formatSignal } from "./signals.js";
 import { dataTable, chartOption } from "./data.js";
 import { joinTable, aggregateChart } from "./relational.js";
 const validKey = (k) => typeof k === "string" && /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(k);
 const W = 600,
   H = 320,
   M = 28;
-export async function experiment(host, p, scope) {
-  const teachingTable = joinTable(p.table);
-  const state = Object.create(null),
-    inputs = [],
-    initial = Object.create(null),
-    cache = new Map(),
-    error = el("output", undefined, "ks-error");
-  const get = (v, s = state) => {
-    if (!cache.has(v)) cache.set(v, expression(v));
-    return cache.get(v)(s);
-  };
-  const domain = p.domain ?? [-5, 5, -5, 5];
-  let [xmin, xmax, ymin, ymax] = domain;
-  if (!(xmax > xmin && ymax > ymin)) throw Error("坐标范围需要正跨度");
-  const x = (v) => M + ((Number(v) - xmin) / (xmax - xmin)) * (W - 2 * M),
-    y = (v) => H - M - ((Number(v) - ymin) / (ymax - ymin)) * (H - 2 * M);
-  const controls = el("div", undefined, "ks-controls"),
-    canvas = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "参数实验坐标图" }),
-    axes = sv("g"),
-    plots = sv("g"),
-    marks = sv("g");
-  canvas.classList.add("ks-coordinate");
-  canvas.append(axes, plots, marks);
-  const labels = el("dl", undefined, "ks-outputs"),
-    data = el("div"),
-    chartHost = el("div", undefined, "ks-chart");
-  const arrowId = "arrow-" + crypto.randomUUID(),
-    defs = sv("defs"),
-    marker = sv("marker", {
-      id: arrowId,
-      viewBox: "0 0 10 10",
-      refX: 9,
-      refY: 5,
-      markerWidth: 5,
-      markerHeight: 5,
-      orient: "auto-start-reverse",
-    });
-  marker.append(sv("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "context-stroke" }));
-  defs.append(marker);
-  canvas.prepend(defs);
-  const drawables = (p.marks ?? [])
-    .slice(0, 128)
-    .map((m) => ({ m, node: sv({ arrow: "line" }[m.kind] ?? m.kind) }));
-  for (const d of drawables) {
-    if (d.m.kind === "arrow") d.node.setAttribute("marker-end", "url(#" + arrowId + ")");
-    marks.append(d.node);
-  }
-  const curves = (p.curves ?? [])
-    .slice(0, 12)
-    .map((c) => ({ c, node: sv("path", { fill: "none", "stroke-width": 2 }) }));
-  for (const c of curves) plots.append(c.node);
-  let frame = 0,
-    clock = 0,
-    chart = null,
-    chartApi = null,
-    tableController = null;
-  const change = () => {
-    if (!frame)
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        update();
-      });
-  };
-  scope.add(() => {
-    cancelAnimationFrame(frame);
-    clearInterval(clock);
-    chart?.dispose();
-  });
-  const visibility = new IntersectionObserver((entries) => {
-    if (!entries[0].isIntersecting) stop();
-  });
-  visibility.observe(host);
-  scope.add(() => visibility.disconnect());
+function inputPanel(p, state, inputs, change) {
+  const controls = el("div", undefined, "ks-controls");
   for (const c of (p.controls ?? []).slice(0, 24)) {
     if (!validKey(c.key)) throw Error("控件参数名无效");
-    initial[c.key] = structuredClone(c.value);
-    state[c.key] = structuredClone(c.value);
     if (["radio", "multi", "segment"].includes(c.kind)) {
       const field = el("fieldset"),
         legend = el("legend", c.label),
@@ -172,11 +100,122 @@ export async function experiment(host, p, scope) {
     if (badge) label.append(badge);
     controls.append(label);
   }
-  const outputNodes = (p.outputs ?? []).map((o) => {
+  return controls;
+}
+
+export function supportsReadouts(p) {
+  return Array.isArray(p.outputs) && p.outputs.length > 0 &&
+    !p.svg && !p.chart && !p.table && !p.clock && !p.onSelect &&
+    !p.curves?.length && !p.marks?.length && !p.bindings?.length;
+}
+
+export async function experiment(host, p, scope, readoutsOnly = false) {
+  const teachingTable = joinTable(p.table);
+  const plan = compileSignals(p), calculate = createSignalRuntime(plan);
+  const state = Object.create(null),
+    inputs = [],
+    initial = Object.create(null),
+    cache = new Map(),
+    error = el("output", undefined, "ks-error");
+  for (const { key, value } of plan.inputs) {
+    initial[key] = structuredClone(value);
+    state[key] = structuredClone(value);
+  }
+  const get = (v, s = state) => {
+    if (!cache.has(v)) cache.set(v, expression(v));
+    return cache.get(v)(s);
+  };
+  const domain = p.domain ?? [-5, 5, -5, 5];
+  let [xmin, xmax, ymin, ymax] = domain;
+  if (!(xmax > xmin && ymax > ymin)) throw Error("坐标范围需要正跨度");
+  const x = (v) => M + ((Number(v) - xmin) / (xmax - xmin)) * (W - 2 * M),
+    y = (v) => H - M - ((Number(v) - ymin) / (ymax - ymin)) * (H - 2 * M);
+  const labels = el("dl", undefined, "ks-outputs");
+  const outputNodes = plan.outputs.map((o) => {
     const dd = el("dd");
     labels.append(el("dt", o.label), dd);
-    return [o, dd];
+    return dd;
   });
+  function updateOutputs() {
+    const signals = calculate(state);
+    Object.assign(state, signals.values);
+    for (const i of signals.changedOutputs) outputNodes[i].textContent = formatSignal(signals.outputs[i]);
+  }
+  if (readoutsOnly && supportsReadouts(p)) {
+    const refresh = () => {
+      try {
+        updateOutputs();
+        error.textContent = "";
+      } catch (e) {
+        error.textContent = "实验参数：" + e.message;
+      }
+    };
+    host.append(inputPanel(p, state, inputs, refresh), labels, button("重置", () => {
+      Object.assign(state, structuredClone(initial));
+      inputs.forEach((write) => write());
+      refresh();
+    }), error);
+    refresh();
+    return;
+  }
+  const canvas = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "参数实验坐标图" }),
+    axes = sv("g"),
+    plots = sv("g"),
+    marks = sv("g");
+  canvas.classList.add("ks-coordinate");
+  canvas.append(axes, plots, marks);
+  const data = el("div"),
+    chartHost = el("div", undefined, "ks-chart");
+  const arrowId = "arrow-" + crypto.randomUUID(),
+    defs = sv("defs"),
+    marker = sv("marker", {
+      id: arrowId,
+      viewBox: "0 0 10 10",
+      refX: 9,
+      refY: 5,
+      markerWidth: 5,
+      markerHeight: 5,
+      orient: "auto-start-reverse",
+    });
+  marker.append(sv("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "context-stroke" }));
+  defs.append(marker);
+  canvas.prepend(defs);
+  const drawables = (p.marks ?? [])
+    .slice(0, 128)
+    .map((m) => ({ m, node: sv({ arrow: "line" }[m.kind] ?? m.kind) }));
+  for (const d of drawables) {
+    if (d.m.kind === "arrow") d.node.setAttribute("marker-end", "url(#" + arrowId + ")");
+    marks.append(d.node);
+  }
+  const curves = (p.curves ?? [])
+    .slice(0, 12)
+    .map((c) => ({ c, node: sv("path", { fill: "none", "stroke-width": 2 }) }));
+  for (const c of curves) plots.append(c.node);
+  let frame = 0,
+    clock = 0,
+    chart = null,
+    chartApi = null,
+    tableController = null;
+  const change = () => {
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+  };
+  scope.add(() => {
+    cancelAnimationFrame(frame);
+    clearInterval(clock);
+    chart?.dispose();
+  });
+  if (typeof IntersectionObserver === "function") {
+    const visibility = new IntersectionObserver((entries) => {
+      if (!entries[0].isIntersecting) stop();
+    });
+    visibility.observe(host);
+    scope.add(() => visibility.disconnect());
+  }
+  const controls = inputPanel(p, state, inputs, change);
   function reset() {
     stop();
     Object.keys(state).forEach((k) => delete state[k]);
@@ -362,10 +401,7 @@ export async function experiment(host, p, scope) {
   canvas.onpointerup = canvas.onpointercancel = () => (pan = null);
   function update() {
     try {
-      for (const [k, expr] of Object.entries(p.derived ?? {})) {
-        if (!validKey(k)) throw Error("派生参数名无效");
-        state[k] = get(expr);
-      }
+      updateOutputs();
       const key = [xmin, xmax, ymin, ymax].join();
       if (key !== lastDomain) {
         axesUpdate();
@@ -440,10 +476,6 @@ export async function experiment(host, p, scope) {
         if (attr === "text") node.textContent = String(result);
         else if (["stroke", "fill"].includes(attr)) node.setAttribute(attr, safeColor(result));
         else if (Number.isFinite(Number(result))) node.setAttribute(attr, String(result));
-      }
-      for (const [o, node] of outputNodes) {
-        const result = get(o.expr);
-        node.textContent = Number.isFinite(result) ? String(Number(result.toPrecision(7))) : String(result);
       }
       let rows;
       if (teachingTable) {

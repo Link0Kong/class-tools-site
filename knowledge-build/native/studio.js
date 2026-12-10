@@ -124,11 +124,13 @@ class Studio {
     if (!b) return;
     if ("alt" in f) b.alt = f.alt;
     if ("fallback" in f) b.fallback = f.fallback;
-    for (const key of Object.keys(b.props || {})) {
+    const props = { ...b.props };
+    for (const key of Object.keys(props)) {
       if (!("prop/" + key in f)) continue;
       const raw = f["prop/" + key];
-      b.props[key] = typeof b.props[key] === "string" ? raw : JSON.parse(raw);
+      props[key] = typeof props[key] === "string" ? raw : JSON.parse(raw);
     }
+    b.props = props;
   }
   stash(u) {
     if (!this.doc) return;

@@ -1,0 +1,38 @@
+{
+  "block": {
+    "id": "motion", "type": "interactive", "version": 1, "alt": "匀速运动实验",
+    "fallback": "位移等于速度乘以时间。正速度向右，负速度向左。",
+    "props": {
+      "controls": [
+        { "key": "v", "kind": "range", "label": "速度", "min": -5, "max": 5, "step": 1, "value": 2 },
+        { "key": "t", "kind": "number", "label": "时间", "min": 0, "max": 10, "step": 1, "value": 3 }
+      ],
+      "derived": { "distance": "abs(displacement)", "direction": "v<0?'向左':v>0?'向右':'静止'", "displacement": "v*t" },
+      "outputs": [
+        { "label": "位移", "expr": "displacement" },
+        { "label": "路程", "expr": "distance" },
+        { "label": "方向", "expr": "direction" },
+        { "label": "在原点", "expr": "displacement==0" }
+      ]
+    }
+  },
+  "events": [
+    { "inputs": {"v":2,"t":3}, "outputs":[6,6,"向右",false], "evaluated":["direction","displacement","distance"] },
+    { "inputs": {"v":2,"t":4}, "outputs":[8,8,"向右",false], "evaluated":["displacement","distance"] },
+    { "inputs": {"v":-2,"t":4}, "outputs":[-8,8,"向左",false], "evaluated":["direction","displacement","distance"] },
+    { "inputs": {"v":-2,"t":4}, "outputs":[-8,8,"向左",false], "evaluated":[] },
+    { "inputs": {"v":0,"t":4}, "outputs":[0,0,"静止",true], "evaluated":["direction","displacement","distance"] },
+    { "inputs": {"v":0,"t":5}, "outputs":[0,0,"静止",true], "evaluated":["displacement"] }
+  ],
+  "invalid": [
+    {"derived":{"u":"w+1","w":"u+1"}, "code":"signal.cycle"},
+    {"derived":{"u":"u+1"}, "code":"signal.cycle"},
+    {"derived":{"v":"1"}, "code":"signal.duplicate"},
+    {"derived":{"true":"1"}, "code":"signal.name"},
+    {"derived":{"u":"true ? 1 : missing"}, "code":"signal.undefined"},
+    {"expr":"Math.abs(v)", "code":"signal.expression", "replacement":"abs(v)"},
+    {"expr":"v.value", "code":"signal.expression"},
+    {"expr":"abs(v,v,v,v,v,v,v,v,v)", "code":"signal.expression"},
+    {"expr":"1e999", "code":"signal.expression"}
+  ]
+}

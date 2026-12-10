@@ -478,7 +478,7 @@ const COMPONENT_GROUPS = [
       "controls ≤ 24；curves ≤ 12；marks ≤ 128；outputs ≤ 32；表格 rows ≤ 2,000；表达式 ≤ 512 字符。",
     notes: [
       "`controls[].key` 用 ASCII 字母开头，后接字母、数字、下划线，最多 32 字符；`value` 是初值。",
-      "`derived` 按声明顺序计算，值为表达式字符串；`outputs` 显示标签和表达式。",
+      "`derived` 是无环的表达式依赖图。控件名和派生量名须唯一。先写被依赖的量，可兼容仍按声明顺序计算的旧阅读器。",
       "`curves[].expr` 可读取横坐标 x；参数曲线用 `xExpr` 和 `expr`，`from`/`to` 控制参数范围。",
       "`marks` 支持 line、circle、text、rect、polyline、arrow；坐标可为数字或表达式；`when` 控制显示，dragX/dragY 绑定参数。",
       "`table` 支持 columns、rows、filter、join；filter 中用 c0、c1... 访问当前行；join 按 0 基列序匹配。",
@@ -920,7 +920,8 @@ function expressionLines() {
     "",
     "function、geometry、interactive、controls 的曲线、派生量、输出、图元坐标、表格过滤和图表数值使用受限表达式。",
     "",
-    "- 变量：`controls[].key` 声明的参数、`derived` 中的键、曲线/图元的 x 或 t。",
+    "- 控件、时钟、选择事件与派生量提供具名变量。曲线采样额外提供 x、t，表格筛选额外提供 c0、c1 等列值。",
+    "- 导入诊断会指出循环、重名、未声明引用或不支持的运算及其字段。单独修复该字段后重新检查，保留块 ID。",
     "- 常量：`pi`、`e`。",
     "- 运算：`+`、`-`、`*`、`/`、`%`、`^`、`**`、比较 `<`、`>`、`<=`、`>=`、`==`、`!=`、`===`、`!==`、逻辑 `&&`、`||`、`!`、三元 `? :` 和括号。",
     "- 函数：sin、cos、tan、asin、acos、atan、atan2、sqrt、abs、min、max、round、floor、ceil、exp、log、pow。",

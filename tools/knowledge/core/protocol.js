@@ -3,6 +3,7 @@ import { md, csv, htmlText } from "./vendor/text.js";
 import { validateExchange, byteLength, MAX_FILE_BYTES } from "./exchange.js";
 export { registry };
 import { expression } from "./expression.js";
+import { compileSignals, experimentTypes } from "./signals.js";
 import { learningLabels, learningSummary, units } from "./learning-types.js";
 export const PROTOCOL = 1;
 const uid = () =>
@@ -87,7 +88,7 @@ function validateTree(doc, issues) {
   validateExchange(doc, issues);
   const ids = new Set();
   let count = 0;
-  function walk(blocks, path, depth) {
+  function walk(blocks, path, depth, segments) {
     if (depth > 8 || !Array.isArray(blocks) || blocks.length > 512) {
       issues.push({ path, message: "内容块深度或数量超限", severity: "error" });
       return;
@@ -111,6 +112,18 @@ function validateTree(doc, issues) {
       }
       const countBefore=issues.length;
       validate(registry[b.type].schema, b.props, loc + ".props", add);
+      if (experimentTypes.has(b.type) && countBefore === issues.length) {
+        try {
+          compileSignals(b.props);
+        } catch (error) {
+          const d = error.diagnostic;
+          if (!d) throw error;
+          const { field: signalField, ...detail } = d;
+          const suffix = signalField.map((key) => typeof key === "number" ? "[" + key + "]" : "." + key).join("");
+          issues.push({ ...detail, signalField, path: loc + ".props" + suffix,
+            blockId: b.id, blockPath: [...segments, i], severity: "error" });
+        }
+      }
       if (learningLabels[b.type] && countBefore===issues.length && (!b.fallback ||
           b.fallback===learningSummary(b.type,registry[b.type].defaults).join("\n")))
         b.fallback=learningSummary(b.type,b.props).join("\n").slice(0,10000);
@@ -144,11 +157,11 @@ function validateTree(doc, issues) {
         Array.isArray(b.props.items)
       )
         b.props.items.forEach((item, j) =>
-          walk(item?.blocks, loc + ".props.items[" + j + "].blocks", depth + 1),
+          walk(item?.blocks, loc + ".props.items[" + j + "].blocks", depth + 1, [...segments, i, "props", "items", j, "blocks"]),
         );
     });
   }
-  walk(doc.blocks, "blocks", 0);
+  walk(doc.blocks, "blocks", 0, ["blocks"]);
 }
 export function validMermaid(text) {
   return (

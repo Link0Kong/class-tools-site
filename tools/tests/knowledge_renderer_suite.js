@@ -12,7 +12,7 @@
   for (const k of Object.keys(K.registry)) doc.blocks.push(K.createBlock(k));
   const unknown = { ...K.createBlock("new-type"), version: 9, fallback: "兼容文本" };
   doc.blocks.push(unknown);
-  const first = doc.blocks[0];
+  const first = doc.blocks.find((b) => b.type === "markdown");
   const semantic = doc.blocks.find((b) => b.type === "svg");
   semantic.layout = { width: "reading", align: "center", spacing: "compact" };
   semantic.theme = { diagramInk: "accent", diagramBackground: "surface" };
@@ -231,6 +231,64 @@
   await render.ready;
   pass("未来最低阅读器要求整文安全降级", !root.querySelector(".ks-chart,.katex,input,iframe"));
   render();
+  const signals = await (await fetch("/tests/kmd-signal-cases.json")).json();
+  for (const lowPerformance of [false, true]) {
+    const lab = signals.block, note = K.createBlock("markdown");
+    note.props.source = "# 说明";
+    const lesson = { ...K.createDocument(), blocks: [lab, note] };
+    render = K.renderDocument(root, lesson, { eager: true, live: true, lowPerformance });
+    await render.ready;
+    const panel = root.querySelector('[data-block-id="motion"]');
+    const inputs = [...panel.querySelectorAll("input")];
+    const values = () => [...panel.querySelectorAll("dd")].map((n) => n.textContent);
+    let matches = inputs.length === 2;
+    if (matches) {
+      for (const e of signals.events) {
+        [e.inputs.v, e.inputs.t].forEach((v, i) => {
+          inputs[i].value = String(v);
+          inputs[i].dispatchEvent(new Event("input"));
+        });
+        await new Promise((r) => requestAnimationFrame(r));
+        matches &&= JSON.stringify(values()) === JSON.stringify(e.outputs.map(String));
+      }
+    }
+    pass((lowPerformance ? "轻量" : "标准") + "实验六步数值、文本、布尔读数一致", matches);
+    const revised = { ...note, props: {source:"# 新说明"} };
+    const delta = render.update({ ...lesson, blocks: [revised, lab] });
+    await render.ready;
+    pass("分栏预览移动和编辑保留同一实验控件及其输入 " + lowPerformance,
+      root.querySelector('[data-block-id="motion"]') === panel && panel.querySelector("input") === inputs[0] &&
+      inputs[0]?.value === "0" && root.querySelector("h1")?.textContent === "新说明" &&
+      delta.operations.some((o) => o.kind === "update") && render.headings()[0].title === "新说明");
+    [...panel.querySelectorAll("button")].find((b) => b.textContent === "重置").click();
+    pass("实验重置恢复相同初值 " + lowPerformance,
+      JSON.stringify(values()) === JSON.stringify(signals.events[0].outputs.map(String)));
+    render.update({ ...lesson, blocks: [{ ...lab, version: 2 }] });
+    await render.ready;
+    pass("版本变更移除已卸载控件并显示降级内容 " + lowPerformance,
+      !root.querySelector("input") && !panel.isConnected && root.textContent.includes(lab.fallback));
+    render();
+  }
+  const { importDialog } = await import("/knowledge/authoring.js");
+  let imported;
+  importDialog((model) => { imported = model; });
+  const dialog = document.querySelector('dialog[aria-label="导入知识内容"]');
+  const bad = structuredClone(signals.block);
+  bad.props.derived.distance = "Math.abs(displacement)";
+  const source = dialog.querySelector("textarea");
+  source.value = JSON.stringify(bad);
+  source.dispatchEvent(new Event("input"));
+  const action = (name) => [...dialog.querySelectorAll("button")].find((b) => b.textContent === name);
+  action("检查内容").click();
+  const repair = action("改为 abs(displacement)");
+  if (repair) {
+    repair.click();
+    action("导入到编辑器").click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  pass("导入端按字段修复后保留原有组件并重验", imported?.blocks[0]?.id === bad.id &&
+    JSON.stringify(imported.blocks[0].props) === JSON.stringify(signals.block.props));
+  if (dialog.open) dialog.close();
   const families = K.createDocument();
   for (const kind of K.registry.chart.schema.properties.kind.enum) {
     const b = K.createBlock("chart");

@@ -16,6 +16,7 @@ from defusedxml.common import DefusedXmlException
 from jsonschema import Draft202012Validator
 
 from .asset_references import markdown_refs
+from .signals import MATH_FUNCTIONS, validate_signals
 
 REGISTRY = (
     Path(
@@ -263,25 +264,6 @@ def asset_ids(value, field):
 
 
 def validate_sweep_expression(source, field):
-    functions = {
-        "sin",
-        "cos",
-        "tan",
-        "asin",
-        "acos",
-        "atan",
-        "atan2",
-        "sqrt",
-        "abs",
-        "min",
-        "max",
-        "round",
-        "floor",
-        "ceil",
-        "exp",
-        "log",
-        "pow",
-    }
     allowed = (
         ast.Expression,
         ast.BinOp,
@@ -309,7 +291,7 @@ def validate_sweep_expression(source, field):
         if len(nodes) > 128 or not isinstance(n, allowed):
             invalid(field, "参数扫描仅支持有界的数学运算")
         if isinstance(n, ast.Call) and (
-            not isinstance(n.func, ast.Name) or n.func.id not in functions or n.keywords or not n.args
+            not isinstance(n.func, ast.Name) or n.func.id not in MATH_FUNCTIONS or n.keywords or not n.args
         ):
             invalid(field, "参数扫描函数无效")
         if isinstance(n, ast.Name) and n not in calls and n.id not in {"x", "e", "pi"}:
@@ -432,6 +414,13 @@ def validate_document(document, article=None):
                     path + ".props" + ("." + bad if bad else ""),
                     str(error.message)[:300],
                 )
+            if kind in {"controls", "function", "geometry", "interactive"}:
+                def reject_signal(code, field, message):
+                    error = Problem(422, "invalid_content", message, field)
+                    error.detail["diagnostic"] = code
+                    raise error
+
+                validate_signals(props, path + ".props", reject_signal)
             if kind == "branching":
                 nodes = {node["id"]: node["choices"] for node in props["nodes"]}
                 visited = set()

@@ -1586,8 +1586,13 @@ export async function editor(ctx) {
       status.textContent = t.value.split("\n").length + " 行 · " + t.value.length + " 字符";
     };
     function refresh() {
-      previewCleanup?.();
-      if (mode === "split" && rawValid) previewCleanup = render(preview, doc);
+      if (mode === "split" && rawValid) {
+        if (previewCleanup) previewCleanup.update(doc);
+        else previewCleanup = render(preview, doc, { live: true });
+      } else {
+        previewCleanup?.();
+        previewCleanup = null;
+      }
     }
     t.addEventListener("focus", remember);
     t.oninput = () => {
@@ -1640,6 +1645,7 @@ export async function editor(ctx) {
   }
   function layout() {
     clearBlocks();
+    clearTimeout(previewTimer);
     previewCleanup?.();
     previewCleanup = null;
     const modes = select(

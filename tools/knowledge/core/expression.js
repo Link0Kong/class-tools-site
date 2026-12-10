@@ -37,18 +37,23 @@ const binary = {
   "!==": (a, b) => a !== b,
 };
 const unary = { "-": (a) => -a, "+": (a) => +a, "!": (a) => !a };
-export function expression(source) {
-  if (typeof source === "number" || typeof source === "boolean") return () => source;
+function parse(source) {
+  if (typeof source === "number" || typeof source === "boolean") return { type: "Literal", value: source };
   if (typeof source !== "string" || source.length > 512) throw Error("表达式最多 512 字符");
+  return jsep(source);
+}
+
+export function linkExpression(tree, reads) {
   let count = 0;
   function compile(n, depth) {
     if (depth > 24 || ++count > 128) throw Error("表达式过于复杂");
     const child = (v) => compile(v, depth + 1);
     switch (n.type) {
       case "Literal":
-        if (typeof n.value === "object") break;
+        if (!(typeof n.value === "string" || typeof n.value === "boolean" || Number.isFinite(n.value))) break;
         return () => n.value;
       case "Identifier":
+        reads?.add(n.name);
         return (s) => {
           if (Object.hasOwn(s, n.name)) return s[n.name];
           if (n.name === "pi") return Math.PI;
@@ -87,5 +92,21 @@ export function expression(source) {
     }
     throw Error("不支持的表达式运算");
   }
-  return compile(jsep(source), 0);
+  return compile(tree, 0);
+}
+
+export function compileExpression(source) {
+  const tree = parse(source);
+  const reads = new Set();
+  linkExpression(tree, reads);
+  return { tree, reads: [...reads].sort() };
+}
+
+export function expression(source) {
+  return linkExpression(parse(source));
+}
+
+export function unqualifiedMathCall(source) {
+  const match = typeof source === "string" && /^\s*Math\.([a-z][a-z0-9]*)\s*\(/.exec(source);
+  if (match && Object.hasOwn(math, match[1])) return source.replace(/Math\./, "");
 }
