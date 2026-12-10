@@ -38,7 +38,7 @@ TABLES = (
     ("social", "社会考试", "xsdjks/xsdjks_list", ("考试名称", "考试项目", "报名项目", "考试类型", "考试级别")),
 )
 # 仅保留教务目录字段。操作链接、表单与隐藏输入不进入快照。
-EXTRA_COLUMNS = set("课程编号 课程代码 学分 学时 总学时 学期 开课学期 建议修读学期 课程性质 课程类别 课程属性 考核方式 考核类型 开课单位 开课部门 课程模块 课程类型 培养环节 修读要求 选修要求 方向 状态 审核状态 申请状态 报名状态 报名时间 报名开始时间 报名结束时间 开始时间 结束时间 考试时间 考试日期 考试地点 申请时间 考试等级 考试校区 学分要求 已获学分 必选学分 选修学分 是否必修 实验学时 理论学时 学年学期 开课学院 报名截止时间 审核结果 备注".split())
+EXTRA_COLUMNS = set("课程编号 课程代码 学分 学时 总学时 学期 开课学期 建议修读学期 课程性质 课程类别 课程属性 考核方式 考核类型 开课单位 开课部门 课程模块 课程类型 培养环节 修读要求 选修要求 方向 状态 审核状态 申请状态 报名状态 报名时间 报名开始时间 报名结束时间 开始时间 结束时间 考试时间 考试日期 考试地点 申请时间 考试等级 考试校区 学分要求 已获学分 必选学分 选修学分 是否必修 实验学时 理论学时 教学班 学分类型 完成状态 要求学分 已修学分 尚缺学分 成绩 考试成绩 考场 座位号 学年学期 开课学院 报名截止时间 审核结果 备注".split())
 STATES = {
     "ready": "", "empty": "学校当前没有返回记录", "partial": "仅显示已读取的记录",
     "official": "此页需在学校系统中继续查看", "unavailable": "学校接口暂时不可用",
@@ -404,10 +404,64 @@ def timetable(session, part, term, term_start, deadline):
     return status(part, "empty" if empty_terms == len(terms) else "official")
 
 
+# 学生主页明确列出这些只读查询时再显示，可见栏目因账号而异。
+MENU_QUERIES = (
+    ("my_enrollment", ("个人选课结果", "我的选课结果", "选课结果查询"), ("课程名称", "课程", "教学班")),
+    ("credit_progress", ("学分修读进度", "学分完成情况", "个人学分查询", "学分完成情况查询"), ("课程类别", "课程模块", "学分类型", "培养环节")),
+    ("level_scores", ("等级考试成绩", "等级考试成绩查询", "社会考试成绩查询"), ("考试名称", "考试项目", "考试级别")),
+    ("makeup_exams", ("个人补考安排", "补考安排查询", "我的补考安排"), ("课程名称", "考试课程", "课程")),
+)
+
+
+class StudentMenu(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+        self.anchor = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            attr = dict(attrs)
+            self.anchor = (attr.get("href") or "", attr.get("title") or "", [])
+
+    def handle_data(self, data):
+        if self.anchor:
+            self.anchor[2].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.anchor:
+            href, title, words = self.anchor
+            self.links.append((href, clean("".join(words)) or clean(title)))
+            self.anchor = None
+
+
+def discover_sections(session, deadline):
+    home = "framework/xsMainV.jsp"
+    parser = StudentMenu()
+    try:
+        parser.feed(read(session, home, home, {}, min(deadline, time.monotonic() + 4)).text)
+    except Exception:
+        return []
+    available = {}
+    for href, label in parser.links:
+        spec = next((s for s in MENU_QUERIES if label in s[1]), None)
+        if not spec:
+            continue
+        url = urlsplit(urljoin(jwxt.MAIN_PAGE_URL, href))
+        if url.scheme + "://" + url.netloc != jwxt.BASE_URL or url.query or url.fragment:
+            continue
+        if not re.fullmatch(r"/jsxsd/[a-z0-9_]+/[a-z0-9_]*(?:cx|query|list|_frm)(?:\.do)?", url.path, re.I):
+            continue
+        if re.search(r"save|submit|delete|insert|update|apply|export|import", url.path, re.I):
+            continue
+        available.setdefault(spec[0], (spec[0], label, url.path[len("/jsxsd/"):], spec[2]))
+    return list(available.values())
+
+
 def collect(session, term, term_start):
     deadline = time.monotonic() + 100
     parts = []
-    sources = (*LISTS, ("timetable", "个人课表"), *TABLES)
+    sources = (*LISTS, ("timetable", "个人课表"), *TABLES, *discover_sections(session, deadline))
     for i, spec in enumerate(sources):
         section_deadline = deadline - (len(sources) - i - 1) * 4
         key, title = spec[:2]
@@ -416,7 +470,7 @@ def collect(session, term, term_start):
         try:
             if key == "timetable":
                 timetable(session, part, term, term_start, section_deadline)
-            elif spec in TABLES:
+            elif len(spec) == 4:
                 path, names = spec[2:]
                 body = read(session, path, path, {}, section_deadline).text
                 links = table_rows(part, body, names)

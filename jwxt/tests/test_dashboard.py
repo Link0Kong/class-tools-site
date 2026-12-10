@@ -140,6 +140,30 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("2025-2026-2", part["items"][1]["detail"])
         self.assertEqual(part["bars"][1]["count"], 2)
 
+    def test_additional_personal_menu_uses_only_offered_read_queries(self):
+        menu = """<a href="/jsxsd/xsxk/result_list.do">选课结果查询</a>
+            <a href="https://invalid.example/other_list">学分完成情况</a>
+            <a href="/jsxsd/xsks/grades_query?sid=9999000002">等级考试成绩</a>
+            <a href="/jsxsd/xsks/delete_query">个人补考安排</a>
+            <a href="/jsxsd/xsks/all_list">班级成绩</a>"""
+        visited = []
+        def school(url, **kwargs):
+            visited.append(url)
+            if url.endswith("framework/xsMainV.jsp"):
+                return Response(menu)
+            if url.endswith("xsxk/result_list.do"):
+                return Response("<table><tr><th>课程名称</th><th>学分</th></tr>"
+                                "<tr><td>合成选修课</td><td>2</td></tr></table>")
+            return rows([], 0) if any(url.endswith(s[2]) for s in d.LISTS) else Response("<html></html>")
+        session = Mock()
+        session.get.side_effect = school
+        report = d.collect(session, "合成学期", "2026-09-01")
+        self.assertEqual(len(report["sections"]), 9)
+        extra = report["sections"][-1]
+        self.assertEqual((extra["id"], extra["state"], extra["items"][0]["detail"]),
+                         ("my_enrollment", "ready", "学分　2"))
+        self.assertFalse(any("all_list" in url or "invalid.example" in url or "delete" in url or "sid=" in url for url in visited))
+
     def test_nested_layout_and_rowspan(self):
         part = d.section("plan", "培养方案")
         d.table_rows(part, "<table><tr><td><table><tr><td>课程类别</td><td>课程名称</td><td>学分</td></tr>"
