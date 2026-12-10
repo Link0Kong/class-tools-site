@@ -42,6 +42,8 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 预检和发布确认按仓库准备源码。仓库没有登记提交，或只登记了节点当前锁定的提交时，直接复用节点上的源码。传输新登记的提交前，仍须核对该仓库的双远端及提交范围。
 
+启用三仓增量后，节点在首次接收增量时创建自己可写的对象库，以旧库当前锁定的提交为起点。旧镜像作为只读对象来源，原有工作树和目录权限保持原样。
+
 ## 六个端的发布入口
 
 在版本管理页用发布按钮右侧的箭头选项目，编辑版本号和更新说明，点击按钮主体确认。每次确认只授权这一个项目的当前快照。Windows 客户端的正式 ZIP 交付到本机 `C:\Program Files\ClassTools Control\Release\windows-delivery`。控制端沿用同级的 `console-delivery`。

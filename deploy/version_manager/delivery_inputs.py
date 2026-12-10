@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from sources import SHA, git, trusted_checkout
@@ -21,6 +22,11 @@ PREPARE_LIMIT = 4 * (PACK_LIMIT // 3) + 1048576
 
 
 SOURCE_REF = "refs/classtools/console-input"
+
+
+def console_stores(life):
+    legacy = life.state/"console-inputs"
+    return (life.state/"console-inputs-v2", legacy) if life.policy.get("refresh_standalone_console") else (legacy,)
 
 
 def tracks_registered(life, key, name):
@@ -96,16 +102,16 @@ def source_packs(root, plan):
 
 def prepare_object_store(life, key):
     # Original administrator checkouts stay read-only. Git alternates reuse all their existing objects.
-    dest = life.state/"console-inputs"
+    dest = console_stores(life)[0]
     if (dest/".ready").is_file():
         return
-    frozen = life.state/"sources"/key
+    frozen = life.workspace(key)
     with tempfile.TemporaryDirectory(prefix="console-input-", dir=life.state) as folder:
         staging = Path(folder)/"sources"
         staging.mkdir()
         for name in CONSOLE_REPOS:
             original, repo = frozen/name, staging/name
-            sha = git(original,"rev-parse","HEAD")
+            sha = (pinned_input(original) if tracks_registered(life,key,name) else "") or git(original,"rev-parse","HEAD")
             repo.mkdir()
             git(repo,"init","--quiet","--template=")
             (repo/".git/objects/info/alternates").write_text(
@@ -113,7 +119,15 @@ def prepare_object_store(life, key):
             git(repo,"sparse-checkout","set","--no-cone","/.classtools-release-sparse")
             git(repo,"checkout","--quiet","--detach",sha)
         (staging/".ready").touch()
-        staging.rename(dest)
+        for attempt in range(5):
+            try:
+                staging.rename(dest)
+                break
+            except PermissionError as exc:
+                # A scanner can briefly hold a freshly closed Git object on Windows.
+                if getattr(exc,"winerror",None) not in (5,32,33) or attempt==4:
+                    raise
+                time.sleep(0.1 * 2**attempt)
 
 
 @contextmanager

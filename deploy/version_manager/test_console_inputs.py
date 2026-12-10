@@ -4,7 +4,6 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from delivery_inputs import pinned_input, prepared_sources, source_packs, tracks_registered
@@ -32,8 +31,9 @@ class ConsoleInputs(unittest.TestCase):
         for remote in ("origin","gitee"):
             git(self.dev,"update-ref","refs/remotes/"+remote+"/master",tip)
         self.plan = {"web":{"base":self.base,"registered":[self.target]}}
-        self.life = SimpleNamespace(state=self.root,workspace=lambda key:self.root/"console-inputs"
-                                    if (self.root/"console-inputs/.ready").is_file() else self.frozen.parent)
+        from lifecycle import Lifecycle
+        self.life = Lifecycle(None,self.dev.parent,self.root,{}, {}, {
+            "admin_mirrors":["console"], "refresh_console_sources":True})
         self.mirror = self.root/"console-inputs/web"
 
     def commit(self, text):
@@ -73,8 +73,20 @@ class ConsoleInputs(unittest.TestCase):
         self.assertEqual(packs["web"]["target"],self.target)
 
     def test_standalone_console_advances_only_on_commissioned_hosts(self):
-        self.life.policy = {"admin_mirrors":["console"], "refresh_console_sources":True}
         self.assertFalse(tracks_registered(self.life,"console","service-console"))
+        with patch("delivery_inputs.source_plan",return_value=self.plan):
+            rename=Path.rename
+            calls=[]
+            def transient_lock(source,dest):
+                calls.append(dest)
+                if len(calls)==1:
+                    error=PermissionError("fixture file lock")
+                    error.winerror=32
+                    raise error
+                return rename(source,dest)
+            with patch.object(Path,"rename",transient_lock), prepared_sources(self.life,"console",source_packs(self.dev.parent,self.plan)):
+                self.assertEqual(len(calls),2)
+        legacy = self.life.workspace("console")
         self.life.policy["refresh_standalone_console"] = True
         self.assertTrue(tracks_registered(self.life,"console","service-console"))
         shutil.copytree(self.dev,self.dev.parent/"service-console")
@@ -82,8 +94,12 @@ class ConsoleInputs(unittest.TestCase):
         packs = source_packs(self.dev.parent,plan)
         with patch("delivery_inputs.source_plan",return_value=plan):
             with prepared_sources(self.life,"console",packs,restore=True):
+                self.assertNotEqual(legacy,self.life.workspace("console"))
+                self.assertEqual(git(self.life.workspace("console")/"web","rev-parse","HEAD"),self.target)
                 self.assertEqual(pinned_input(self.life.workspace("console")/"service-console"),self.target)
             self.assertFalse(pinned_input(self.life.workspace("console")/"service-console"))
+            self.assertFalse(pinned_input(legacy/"service-console"))
+            self.assertEqual(pinned_input(legacy/"web"),self.target)
 
     def test_stale_unknown_tampered_or_diverged_sources_are_rejected(self):
         packs = source_packs(self.dev.parent,self.plan)

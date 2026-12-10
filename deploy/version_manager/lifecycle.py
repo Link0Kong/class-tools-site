@@ -40,9 +40,11 @@ class Lifecycle:
     def workspace(self,key):
         if key in self.policy.get("registered_source_projects",()):
             return self.state/"registered-inputs"/key
-        if (key=="console" and self.policy.get("refresh_console_sources") and key in self.policy.get("admin_mirrors",[]) and
-                (self.state/"console-inputs/.ready").is_file()):
-            return self.state/"console-inputs"
+        if key=="console" and self.policy.get("refresh_console_sources") and key in self.policy.get("admin_mirrors",[]):
+            from delivery_inputs import console_stores
+            for storage in console_stores(self):
+                if (storage/".ready").is_file():
+                    return storage
         if key in self.policy.get("admin_mirrors", []):
             return self.state/"sources"/key
         if key in self.policy.get("tracked_projects",[]) and (self.state/"sources"/key/".ready").is_file():
