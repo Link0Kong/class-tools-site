@@ -200,11 +200,17 @@ def main():
             try:
                 run(Browser(socket), f'http://127.0.0.1:{server.server_port}', args.evidence)
             finally:
-                socket.close()
+                try:
+                    socket.send(json.dumps({'id': 0, 'method': 'Browser.close'}))
+                finally:
+                    socket.close(timeout=1)
         finally:
-            process.terminate()
-            process.wait(timeout=8)
             server.shutdown()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=15)
 
 
 if __name__ == '__main__':

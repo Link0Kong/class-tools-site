@@ -184,6 +184,8 @@ def run(browser, url, evidence_dir):
 
     # Startup shows an unversioned cache, then runs a real background pull.
     wait("requests.static.length===1")
+    click("#tabsBar [data-tab=all]")
+    click("#allCards [data-card=tt] button[data-open]")
     text("#tList", "legacy-cache")
     reply("static", 0, {"c": []})
     reply("cloud", 0, [{"body": json.dumps(snapshot("cloud-1", 100))}])
@@ -244,6 +246,7 @@ def run(browser, url, evidence_dir):
     remote.evaluate("window.__diag.gotoTab('tt')")
     assert remote.wait_for("document.querySelector('#tList').textContent.includes('personal')", 5), remote.evaluate(
         "[window.__ttLogin.state(),document.querySelector('#tList').textContent,document.querySelector('#tSyncSt').textContent]")
+    page.send("Page.bringToFront")
     click("#tImport")
     refresh()
     reply("static", 10, snapshot("public-final", 300, "term-b"))
@@ -258,6 +261,7 @@ def run(browser, url, evidence_dir):
     while page.evaluate(read_personal, await_promise=True):
         assert monotonic() < deadline, "清除个人课表没有到达模拟 userdata"
         sleep(0.05)
+    remote.send("Page.bringToFront")
     remote.evaluate("clockOffset+=65000;document.dispatchEvent(new Event('visibilitychange'))")
     assert remote.wait_for("window.__ttLogin.state().src==='pub'", 5)
     remote.close()
@@ -305,36 +309,38 @@ def run(browser, url, evidence_dir):
     page.evaluate("window.__diag.gotoTab('workbench')")
     text("#wbCourses", "public-final")
     # A day boundary must update the workbench from the same accepted public snapshot.
-    page.evaluate("""window.realDate=Date; window.wallTime='2026-11-23T23:59:00';
+    midnight = snapshot("monday-course", 400, "midnight")
+    monday = date.fromisoformat(midnight["t"])
+    page.evaluate("""window.realDate=Date; window.wallTime=%s;
         window.Date=class extends realDate {
           constructor(...args){super(...(args.length?args:[wallTime]));}
-        };""")
-    midnight = snapshot("monday-course", 400, "midnight")
-    midnight["t"] = "2026-11-23"
+        };""" % json.dumps(monday.isoformat() + "T23:59:00"))
     midnight["c"][0]["day"] = 0
     midnight["c"][1].update(day=1, name="tuesday-course")
     refresh()
     reply("static", 11, midnight)
     text("#wbCourseNote", "明天")
     text("#wbCourseNote", "tuesday-course")
-    page.evaluate("wallTime='2026-11-24T00:01:00';document.dispatchEvent(new Event('visibilitychange'))")
+    tuesday = (monday + timedelta(days=1)).isoformat()
+    page.evaluate("wallTime=%s;document.dispatchEvent(new Event('visibilitychange'))" % json.dumps(tuesday + "T00:01:00"))
     text("#wbCourses", "tuesday-course")
     assert "monday-course" not in page.evaluate("document.querySelector('#wbCourses').textContent")
     page.evaluate("window.Date=realDate")
     # A new request must not accept a stale mirror from an earlier, identifiable teaching term.
     current = snapshot("second-term", 200, "2026-2027-2")
-    current["t"] = "2027-03-01"
+    current["t"] = (monday + timedelta(weeks=26)).isoformat()
     refresh()
     reply("static", 12, current)
     cached("second-term")
     old = snapshot("previous-term", 900, "2026-2027-1")
-    old["t"] = "2026-08-31"
+    old["t"] = monday.isoformat()
     refresh()
     reply("static", 13, old)
     reply("cloud", 7, [{"body":current}])
     cached("second-term")
     # Two same-origin tabs share the disk cache. A stale open tab sees the newer durable revision.
     other = open_page(browser, url)
+    other.evaluate("document.querySelector('#tabsBar [data-tab=all]').click();document.querySelector('#allCards [data-card=tt] button[data-open]').click()")
     other.evaluate("document.querySelector('#ttFromPub').click()")
     assert other.wait_for("requests.static.length>0", 5)
     later = dict(current, c=[dict(current["c"][0],name="other-tab-new")], meta=dict(current["meta"],fetchedAt=550))
@@ -374,7 +380,7 @@ def run(browser, url, evidence_dir):
     shared = base64.urlsafe_b64encode(json.dumps(snapshot("shared-course")).encode()).decode().rstrip("=")
     shared_page = open_page(browser, url + "#tt=" + shared)
     assert shared_page.wait_for("window.__ttLogin.state().src==='link'", 5)
-    assert shared_page.wait_for("document.querySelector('#tList').textContent.includes('shared-course')", 5)
+    assert shared_page.wait_for("document.querySelector('#s-tt.on #tList')?.textContent.includes('shared-course')", 5)
     shared_page.close()
     assert not page.evaluate("jsErrors"), page.evaluate("jsErrors")
     print("JS exceptions: 0; PNG contains timetable, parameters, domain, time and receipt id")

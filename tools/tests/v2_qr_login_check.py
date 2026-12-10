@@ -77,7 +77,7 @@ String(location.search||"").replace(/^\?/,"").split("&").forEach(function(kv){
 var CFG={};try{CFG=JSON.parse(localStorage.getItem("__qr_cfg")||"{}");}catch(e){CFG={};}
 var M=window.__M={creates:0,polls:0,authorizes:[],denies:0,external:[],mode:CFG.mode||"ok",auth:CFG.auth||"",t:"",seq:0};
 function newT(){M.seq++;var s=("0000000000000000"+M.seq.toString(16)).slice(-16);return s+s;}
-try{
+if(window===window.top)try{
   if(CFG.id==="1"){
     localStorage.setItem("zq_class_identity",JSON.stringify({token:"qa-token",sid:"9999000001",name:"测试同学",role:"班长",badge:"班委",is_admin:false,ts:Date.now()}));
   }else{
@@ -120,6 +120,7 @@ window.fetch=function(u,o){
     if(path==="/qr/deny"){M.denies++;return resp(200,{ok:true});}
   }
   if(s.indexOf("v1/rdb/rest")>=0){
+    if(s.indexOf("rpc/auth_ok")>=0)return resp(200,["qa-token","qa-new-token","qr-token"].includes(headers["x-device-id"]));
     if(s.indexOf("rpc/class_verify")>=0)return resp(200,{ok:true,token:"qa-new-token",sid:"9999000001",name:"测试同学",role:"班长",badge:"班委",is_admin:false});
     if(s.indexOf("rpc/class_whoami")>=0)return resp(200,{ok:true,sid:"9999000001",name:"测试同学"});
     if(s.indexOf("rpc/class_members")>=0)return resp(200,MEMBERS);

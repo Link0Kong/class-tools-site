@@ -7858,7 +7858,10 @@ function readHash(){
     VCOURSE=[]; VTERM=""; VIEW=true;
     try{ var b64=h.slice(4).replace(/-/g,"+").replace(/_/g,"/"); while(b64.length%4)b64+="=";
       var o=JSON.parse(decodeURIComponent(escape(atob(b64))));
-      if(o&&Array.isArray(o.c)) VCOURSE=o.c; VTERM=o.t||"";
+      if(o&&Array.isArray(o.c)){
+        VCOURSE=o.c; VTERM=o.t||"";
+        if(AUTH.ready&&!nativeTool){CURTAB="tt";LANDING=false;}
+      }
     }catch(e){}
   } else if(h==="#edit"&&(location.hostname==="127.0.0.1"||location.hostname==="localhost")){ VIEW=false; DEVEDIT=true; }
   else { VIEW=true; VCOURSE=null; }
@@ -11125,7 +11128,6 @@ function enterClass(r){
   if(r.sid!==AUTH.sid){CM_LEAGUE=null;CM_LEAGUE_ERR="";CM_LEAGUE_P=null;CM_EDIT=false;rosterChoiceVersion++;resetRosterSearch("cmSearch");}
   AUTH.acc=r.sid; AUTH.sid=r.sid; AUTH.name=r.name||""; AUTH.role=r.role||""; AUTH.badge=r.badge||""; AUTH.is_admin=!!r.is_admin; AUTH.token=r.token; AUTH.ready=true;
   identityStore({token:r.token,sid:r.sid,name:r.name,role:r.role||"",badge:r.badge||"",is_admin:!!r.is_admin,ts:Date.now()});
-  if(!nativeTool && location.hash==="#tab=knowledge"){setTimeout(function(){try{gotoTab("knowledge");}catch(e){}},0);return;}
   if(!nativeTool)try{localStorage.setItem("zq_last_identity",JSON.stringify({sid:r.sid,name:r.name}));}catch(e){}
   document.body.classList.remove("id-locked");
   var g=$("#idgate"); if(g)g.style.display="none";
@@ -11138,6 +11140,10 @@ function enterClass(r){
     document.documentElement.classList.add("mobile-tool");
     CURTAB=nativeTool[1]==="ntadmin"&&!canManage()?"nt":nativeTool[1];
     LANDING=false;
+  }else if(location.hash==="#tab=knowledge"){
+    CURTAB="knowledge";LANDING=false;
+    // A cached login can run before the embedded reader has initialized.
+    setTimeout(function(){if(AUTH.ready&&CURTAB==="knowledge")KNOWLEDGE.ensure();},0);
   }else{try{POS.begin();}catch(e){}}
   bucketInit(); accUi(); applyMode();
   try{if(window.NTADMIN&&window.NTADMIN.syncEntry)window.NTADMIN.syncEntry();}catch(e){}
@@ -15448,7 +15454,7 @@ function optSaveCanvas(c,o){
         setTimeout(function(){ try{URL.revokeObjectURL(url);}catch(e){} if(a.parentNode)a.parentNode.removeChild(a); },5000);
         return;
       }
-      if(typeof window.__opt2ShowImage==="function") window.__opt2ShowImage(url,o);
+      if(typeof window.__opt2ShowImage==="function") window.__opt2ShowImage(url,o,b);
     },"image/png");
   }catch(e){ toast("导出失败，请重试","error"); }
 }
@@ -15463,22 +15469,50 @@ function optSaveCanvas(c,o){
 
   /* ---------- 1. 微信内导出图：显示 + 长按保存 ---------- */
   function opt2InWX(){return O2.wx;}
-  function opt2ShowImage(url,o){
+  var exportFile=null, exportTrigger=null;
+  function opt2ShowImage(url,o,blob){
     var ov=el("opt2ExpOv");
+    if(!ov||ov.style.display!=="flex")exportTrigger=document.activeElement;
     if(!ov){
       ov=document.createElement("div"); ov.id="opt2ExpOv"; ov.className="opt2-ov";
       ov.innerHTML='<div class="opt2-card" role="dialog" aria-modal="true" aria-label="导出图片">'+
         '<h3>导出图片</h3><img id="opt2ExpImg" alt="导出的图片">'+
         '<div class="opt2-hint">长按图片保存（或截屏）</div>'+
-        '<div class="row"><button type="button" class="btn ghost sm" id="opt2ExpClose">关闭</button></div></div>';
+        '<div class="row"><button type="button" class="btn sm" id="opt2ExpShare" hidden>系统分享</button>'+
+        '<button type="button" class="btn ghost sm" id="opt2ExpClose">关闭</button></div></div>';
       document.body.appendChild(ov);
       ov.addEventListener("click",function(e){ if(e.target===ov) opt2CloseImage(); });
       el("opt2ExpClose").addEventListener("click",opt2CloseImage);
+      el("opt2ExpShare").addEventListener("click",function(){
+        var file=exportFile;
+        if(!file)return;
+        function failed(error){
+          if(exportFile===file&&(!error||error.name!=="AbortError"))toast("可长按图片保存后分享");
+        }
+        try{navigator.share({files:[file]}).catch(failed);}catch(error){failed(error);}
+      });
+      ov.addEventListener("keydown",function(e){
+        if(e.key!=="Tab")return;
+        var first=el("opt2ExpShare").hidden?el("opt2ExpClose"):el("opt2ExpShare"),last=el("opt2ExpClose");
+        if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+        else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+      });
     }
+    var prior=ov.getAttribute("data-url");
+    if(prior&&prior!==url){try{URL.revokeObjectURL(prior);}catch(e){}}
+    exportFile=null;
+    try{
+      if(blob&&typeof navigator.share==="function"&&typeof navigator.canShare==="function"){
+        var file=new File([blob],o&&o.file||"班级工具.png",{type:"image/png"});
+        if(navigator.canShare({files:[file]}))exportFile=file;
+      }
+    }catch(e){}
+    el("opt2ExpShare").hidden=!exportFile;
     el("opt2ExpImg").src=url;
     el("opt2ExpImg").setAttribute("alt",o&&o.file?o.file:"导出图片");
     ov.style.display="flex"; ov.setAttribute("data-url",url);
     O2.inert.exp=true; opt2SyncInert();
+    (exportFile?el("opt2ExpShare"):el("opt2ExpClose")).focus();
   }
   window.__opt2ShowImage=opt2ShowImage; /* 供外层 optSaveCanvas 调用（跨 IIFE 作用域） */
   function opt2CloseImage(){
@@ -15487,6 +15521,9 @@ function optSaveCanvas(c,o){
     ov.style.display="none"; ov.removeAttribute("data-url");
     var img=el("opt2ExpImg"); if(img)img.removeAttribute("src");
     O2.inert.exp=false; opt2SyncInert();
+    exportFile=null;
+    if(exportTrigger&&exportTrigger.isConnected)exportTrigger.focus();
+    exportTrigger=null;
   }
 
   /* ---------- 3. inert 背景隔离 ---------- */
@@ -18043,8 +18080,8 @@ function optSaveCanvas(c,o){
   /* Esc 关闭演示/导出图 */
   document.addEventListener("keydown",function(e){
     if(e.key!=="Escape")return;
+    if(el("opt2ExpOv")&&el("opt2ExpOv").style.display!=="none"){ opt2CloseImage(); return; }
     if(el("opt2Stage")&&el("opt2Stage").style.display!=="none"){ opt2StageClose(); return; }
-    if(el("opt2ExpOv")&&el("opt2ExpOv").style.display!=="none"){ opt2CloseImage(); }
   });
 
   O2.api={stage:opt2StageOpen,print:opt2Print,rollSum:opt2RollSummary,waterSum:opt2WaterSummary};

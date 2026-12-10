@@ -99,11 +99,17 @@ class Browser(object):
     def close(self):
         try:
             if self.proc and self.proc.poll() is None:
-                self.proc.terminate()
                 try:
+                    endpoint = self._http("/json/version")["webSocketDebuggerUrl"]
+                    connection = websocket.create_connection(endpoint, timeout=2, suppress_origin=True)
+                    try:
+                        connection.send(json.dumps({"id": 1, "method": "Browser.close"}))
+                    finally:
+                        connection.close(timeout=1)
                     self.proc.wait(timeout=8)
-                except Exception:
+                except (OSError, KeyError, ValueError, subprocess.TimeoutExpired, websocket.WebSocketException):
                     self.proc.kill()
+                    self.proc.wait(timeout=15)
         finally:
             try:
                 self._errf.close()
@@ -373,11 +379,13 @@ class Page(object):
     def close(self):
         if self._closed:
             return
-        self._closed = True
         try:
-            self.ws.close()
-        except Exception:
+            self.send("Page.close", timeout=3)
+        except (RuntimeError, TimeoutError, OSError, websocket.WebSocketException):
             pass
+        finally:
+            self._closed = True
+            self.ws.close()
 
 
 # urllib.parse import 延迟（避免顶部多行 import 顺序）

@@ -109,7 +109,8 @@ python setup_tool_site.py       # 建 Bucket + 传文件 + 签 LE 证书 + 绑�
 
 ```powershell
 cd %USERPROFILE%\.openclaw\workspace\web\tools
-python tests\selfcheck.py       # 交互冒烟：模拟点击全部按钮，断言 0 JS 报错 + 旧数据迁移 + 无底部栏
+python tests\selfcheck.py       # 旧账号缓存、抽签导出、分组、课表、作业、通知和体测的交互冒烟
+python tests\release_navigation_check.py  # 在 Edge 分别点开普通账号和管理员可见的全部工具卡，验证微信浏览器图片系统分享与键盘焦点
 python tests\overflow_check.py 430  # 横向溢出审计（逐 tab 收集，overflowCount=0）
 python tests\shots.py           # 各档宽度截图（iframe 固定宽度，HUD 显示 viewport/scrollW/overflow）
 python tests\export_check.py draw   # 抓出导出图片存盘核查（draw/group/flow/tt/hw/ft）

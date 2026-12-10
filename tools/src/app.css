@@ -1493,6 +1493,8 @@ body.rst-lock{overflow:hidden}
   pointer-events:auto;-webkit-touch-callout:default;user-select:auto}
 .opt2-hint{font-size:12.5px;color:var(--ink2);font-weight:700;margin-top:10px}
 .opt2-card .row{justify-content:center;margin-top:10px}
+#opt2ExpOv{z-index:105}
+#opt2ExpOv .row button{min-width:44px;min-height:44px}
 /* 大屏 V3（团日主持台 · 可自定义面板 · 墨夜雾青） */
 .opt2-stage{position:fixed;top:0;right:0;bottom:0;left:0;z-index:95;display:flex;flex-direction:column;overflow:hidden;
   padding:clamp(12px,1.8vw,24px) clamp(14px,2.2vw,32px) clamp(8px,1.2vw,16px);color:#F4F7F6;
