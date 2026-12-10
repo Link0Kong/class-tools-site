@@ -2004,6 +2004,7 @@ function sameSyncIdentity(a,b){
 function syncOwner(){
   return activeSyncOwner&&sameSyncIdentity(activeSyncOwner,AUTH)&&sameSyncIdentity(activeSyncOwner,identityGet())?activeSyncOwner:null;
 }
+function currentShareOwner(){return AUTH.ready?syncOwner():null;}
 /* ---------------- 失效会话（2026-12-08）：缓存身份直接进班后，读接口空/401 时清身份回门禁 ----------------
    线上安卓 Chrome 的班级 token 失效后，页面凭本机 zq_class_identity 直接进班（29 天内不再校验），
    所有读请求返回空/401，只反复提示「稍后重试」，用户回不到登录页。
@@ -2046,6 +2047,7 @@ function beginSyncIdentity(r){
   UD._cache=null;UD._view=null;UD._cacheSid="";UD._pull=null;UD._push=null;UD._recover=null;UD._recoverPower=null;
   UD._pendKeys={};UD._userGesture=false;
   if(activeSyncOwner){
+    window.dispatchEvent(new Event("classtools:sessionchange"));
     AN_DONE={};AN_DONE_MIGRATE=null;HW.marks={};NT.marks={};NT.done={};
     AUTO_NOTICES=[];NT_META={};NT_HIDDEN=[];NT.sig="";NT._fresh=false;NT.hydrated=false;NT.pulling=null;NT._waitCache=null;
     __bootCacheP=null;__bootCacheSettled=false;
@@ -2698,7 +2700,7 @@ var DEVEDIT=false;
 function cbById(t,id,extra){return fetch(CB+t+"?select=*&id=eq."+encodeURIComponent(id),{headers:cbH(false,extra),cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http"+r.status);return r.json();}).then(function(a){return a[0]||null;});}
 function identityGet(){try{var x=nativeTool?nativeIdentity:JSON.parse(localStorage.getItem("zq_class_identity")||"null");return (x&&x.token&&x.sid)?x:null;}catch(e){return null;}}
 function identityStore(x){if(nativeTool){nativeIdentity=x;return;}try{localStorage.setItem("zq_class_identity",JSON.stringify(x));}catch(e){}}
-function identityClear(){if(window.CTRemote)window.CTRemote.reset();if(nativeTool){nativeIdentity=null;return;}try{
+function identityClear(){window.dispatchEvent(new Event("classtools:sessionchange"));if(window.CTRemote)window.CTRemote.reset();if(nativeTool){nativeIdentity=null;return;}try{
   var previous=identityGet();
   if(previous)Object.keys(localStorage).forEach(function(key){
     if(["recovery","recent","session"].some(function(kind){return key.indexOf("ct.knowledge."+kind+"."+previous.sid+".")===0;}))localStorage.removeItem(key);
@@ -15442,7 +15444,10 @@ function rndInt(n){
 }
 function opt2InWX(){ return /MicroMessenger/i.test(navigator.userAgent); }
 function optSaveCanvas(c,o){
-  try{    c.toBlob(function(b){
+  var owner=currentShareOwner();
+  if(!owner)return;
+  try{ c.toBlob(function(b){
+      if(owner!==currentShareOwner())return;
       if(!b){ toast("导出失败，请重试","error"); return; }
       var url="";
       try{ url=URL.createObjectURL(b); }catch(e){}
@@ -15454,7 +15459,7 @@ function optSaveCanvas(c,o){
         setTimeout(function(){ try{URL.revokeObjectURL(url);}catch(e){} if(a.parentNode)a.parentNode.removeChild(a); },5000);
         return;
       }
-      if(typeof window.__opt2ShowImage==="function") window.__opt2ShowImage(url,o,b);
+      if(typeof window.__opt2ShowImage==="function") window.__opt2ShowImage(url,o,b,owner);
     },"image/png");
   }catch(e){ toast("导出失败，请重试","error"); }
 }
@@ -15469,8 +15474,9 @@ function optSaveCanvas(c,o){
 
   /* ---------- 1. 微信内导出图：显示 + 长按保存 ---------- */
   function opt2InWX(){return O2.wx;}
-  var exportFile=null, exportTrigger=null;
-  function opt2ShowImage(url,o,blob){
+  var exportFile=null, exportTrigger=null, exportOwner=null;
+  function opt2ShowImage(url,o,blob,owner){
+    if(!owner||owner!==currentShareOwner()){try{URL.revokeObjectURL(url);}catch(e){}return;}
     var ov=el("opt2ExpOv");
     if(!ov||ov.style.display!=="flex")exportTrigger=document.activeElement;
     if(!ov){
@@ -15485,9 +15491,10 @@ function optSaveCanvas(c,o){
       el("opt2ExpClose").addEventListener("click",opt2CloseImage);
       el("opt2ExpShare").addEventListener("click",function(){
         var file=exportFile;
+        if(!exportOwner||exportOwner!==currentShareOwner()){opt2CloseImage();return;}
         if(!file)return;
         function failed(error){
-          if(exportFile===file&&(!error||error.name!=="AbortError"))toast("可长按图片保存后分享");
+          if(exportFile===file&&exportOwner===currentShareOwner()&&(!error||error.name!=="AbortError"))toast("可长按图片保存后分享");
         }
         try{navigator.share({files:[file]}).catch(failed);}catch(error){failed(error);}
       });
@@ -15500,7 +15507,7 @@ function optSaveCanvas(c,o){
     }
     var prior=ov.getAttribute("data-url");
     if(prior&&prior!==url){try{URL.revokeObjectURL(prior);}catch(e){}}
-    exportFile=null;
+    exportOwner=owner;exportFile=null;
     try{
       if(blob&&typeof navigator.share==="function"&&typeof navigator.canShare==="function"){
         var file=new File([blob],o&&o.file||"班级工具.png",{type:"image/png"});
@@ -15521,10 +15528,11 @@ function optSaveCanvas(c,o){
     ov.style.display="none"; ov.removeAttribute("data-url");
     var img=el("opt2ExpImg"); if(img)img.removeAttribute("src");
     O2.inert.exp=false; opt2SyncInert();
-    exportFile=null;
+    exportOwner=null;exportFile=null;
     if(exportTrigger&&exportTrigger.isConnected)exportTrigger.focus();
     exportTrigger=null;
   }
+  window.addEventListener("classtools:sessionchange",function(){if(exportOwner)opt2CloseImage();});
 
   /* ---------- 3. inert 背景隔离 ---------- */
   function opt2SyncInert(){
@@ -21110,7 +21118,7 @@ var TK=(function(){
   /* 统一内容链接（docs/app-links/CONTRACT.md §3）：新分享用 /l/task-share#s=，
      旧 #task-share= 继续可读，两个入口共用同一载荷与"预览→确认"流程。 */
   var taskSharePath="/l/task-share",taskSharePathPrefix="#s=";
-  var shareMode="",sharedDraft=null,shareOwner="",shareFocus=null;
+  var taskShare=null,shareFocus=null;
   function shareText(x,limit){return typeof x==="string"?x.trim().slice(0,limit).replace(/[\uD800-\uDBFF]$/,""):"";}
   function taskShareUrl(t){
     var due=tkDueMeta(t);
@@ -21136,9 +21144,10 @@ var TK=(function(){
     }catch(e){return null;}
   }
   function showTaskShare(mode,link,draft){
-    if(!AUTH.ready)return;
-    if(!shareMode)shareFocus=document.activeElement;
-    shareMode=mode;sharedDraft=draft||null;shareOwner=AUTH.sid;
+    var owner=currentShareOwner();
+    if(!owner)return;
+    if(!taskShare)shareFocus=document.activeElement;
+    taskShare={mode:mode,owner:owner,url:link||"",draft:draft||null};
     var input=$("#tkShareLink"),preview=mode==="preview",send=mode==="send";
     $("#tkShareTitle").textContent=preview?"分享的任务":(send?"分享任务":"从链接添加任务");
     $("#tkShareField").hidden=preview;input.value=link||"";input.readOnly=send;
@@ -21155,34 +21164,39 @@ var TK=(function(){
     (mode==="paste"?input:$("#tkShareAct")).focus();
   }
   function closeTaskShare(){
-    shareMode="";sharedDraft=null;shareOwner="";$("#tkShareLink").value="";
+    taskShare=null;$("#tkShareLink").value="";
     tkCloseModal("#tkSharePanel");
     if(shareFocus&&shareFocus.isConnected)shareFocus.focus();
     shareFocus=null;
   }
-  function copyTaskShare(){
-    var input=$("#tkShareLink"),url=input.value;
+  window.addEventListener("classtools:sessionchange",function(){if(taskShare)closeTaskShare();});
+  function currentTaskShare(ctx){return !!(ctx&&ctx===taskShare&&ctx.owner===currentShareOwner());}
+  function canSendTaskShare(ctx){return currentTaskShare(ctx)&&ctx.mode==="send"&&$("#tkShareLink").value===ctx.url;}
+  function copyTaskShare(ctx){
+    if(!canSendTaskShare(ctx))return;
+    var input=$("#tkShareLink"),url=ctx.url;
     function selectLink(){
-      if(shareMode!=="send"||input.value!==url)return;
+      if(!canSendTaskShare(ctx))return;
       input.focus();input.select();input.setSelectionRange(0,url.length);
       var ok=false;try{ok=document.execCommand("copy");}catch(e){}
       toast(ok?"链接已复制":"链接已选中，可手动复制");
     }
     if(navigator.clipboard&&navigator.clipboard.writeText){
-      try{navigator.clipboard.writeText(url).then(function(){toast("链接已复制");},selectLink);return;}catch(e){}
+      try{navigator.clipboard.writeText(url).then(function(){if(canSendTaskShare(ctx))toast("链接已复制");},selectLink);return;}catch(e){}
     }
     selectLink();
   }
   function actTaskShare(){
-    if(!shareMode||!AUTH.ready||AUTH.sid!==shareOwner){closeTaskShare();return;}
-    if(shareMode==="send"){copyTaskShare();return;}
-    if(shareMode==="paste"){
+    var ctx=taskShare;
+    if(!currentTaskShare(ctx)){closeTaskShare();return;}
+    if(ctx.mode==="send"){copyTaskShare(ctx);return;}
+    if(ctx.mode==="paste"){
       var incoming=readTaskShare($("#tkShareLink").value);
       if(incoming){showTaskShare("preview","",incoming);return;}
       var err=$("#tkShareError");err.textContent="请输入有效的班级工具任务分享链接";err.hidden=false;return;
     }
-    if(!sharedDraft)return;
-    var draft=sharedDraft;
+    if(!ctx.draft)return;
+    var draft=ctx.draft;
     closeTaskShare();
     var item=taskNormItem({title:draft.title,notes:draft.notes,steps:draft.steps,order:tkNextOrder()},[],0);
     if(!item){toast("分享的任务缺少标题");return;}
@@ -22058,12 +22072,13 @@ var TK=(function(){
       }
     });
     $("#tkShareSystem").addEventListener("click",function(){
-      if(shareMode!=="send"||!navigator.share)return;
-      var url=$("#tkShareLink").value;
+      var ctx=taskShare;
+      if(!currentTaskShare(ctx)){closeTaskShare();return;}
+      if(!canSendTaskShare(ctx)||!navigator.share)return;
       function fallback(error){
-        if((!error||error.name!=="AbortError")&&shareMode==="send"&&$("#tkShareLink").value===url)copyTaskShare();
+        if(!error||error.name!=="AbortError")copyTaskShare(ctx);
       }
-      try{navigator.share({title:"班级工具 · 任务",url:url}).catch(fallback);}catch(error){fallback(error);}
+      try{navigator.share({title:"班级工具 · 任务",url:ctx.url}).catch(fallback);}catch(error){fallback(error);}
     });
     window.addEventListener("hashchange",acceptTaskShareHash);
     var fdone=$("#tkFDone");if(fdone)fdone.addEventListener("click",function(){

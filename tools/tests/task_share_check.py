@@ -29,7 +29,16 @@ if(shareCase==='login'){
   };
 }
 window.__copyResult='';
-Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:function(){return Promise.reject(Error('denied'));}}});
+window.copyWrites=0;window.shareCalls=0;
+Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:function(){
+  window.copyWrites++;
+  if(window.holdCopy)return new Promise((_,reject)=>{window.rejectCopy=reject;});
+  return Promise.reject(Error('denied'));
+}}});
+Object.defineProperty(navigator,'share',{configurable:true,value:function(data){
+  window.shareCalls++;window.sharedURL=data.url;
+  return new Promise((_,reject)=>{window.rejectShare=reject;});
+}});
 document.execCommand=function(cmd){if(cmd==='copy'){window.__copyResult=document.activeElement.value;return true;}return false;};
 </script>"""
 
@@ -61,6 +70,31 @@ window.addEventListener('load',async function(){
       check(obj.t==='标'.repeat(59)&&obj.s[0]==='步'.repeat(39),'unicode limits');
       check(obj.n===''&&!JSON.stringify(obj).includes('PRIVATE_NOTE')&&obj.s.length===3,'private fields/steps');
       click('#tkShareAct');await pause(25);check(window.__copyResult===u,'copy fallback');
+      const original=localStorage.getItem('zq_class_identity');
+      const rotate=()=>{const id=JSON.parse(original);id.token='fixture-renewed';localStorage.setItem('zq_class_identity',JSON.stringify(id));};
+      const restore=()=>localStorage.setItem('zq_class_identity',original);
+      const openSend=()=>click('[data-tkdtshare]');
+      click('#tkShareSystem');
+      check(window.sharedURL===u&&window.shareCalls===1,'task URL system payload');
+      window.rejectShare(new DOMException('cancel','AbortError'));await pause(10);
+      check(window.copyWrites===1,'cancel leaves clipboard alone');
+      click('#tkShareSystem');window.rejectShare(Error('unavailable'));await pause(10);
+      check(window.copyWrites===2&&window.__copyResult===u,'owner retained system to clipboard fallback');
+      window.__copyResult='';
+      click('#tkShareSystem');rotate();window.rejectShare(Error('unavailable'));await pause(10);
+      check(window.copyWrites===2&&!window.__copyResult,'renewed session declines delayed copy');
+      click('#tkShareSystem');check(window.shareCalls===3&&!visible('#tkSharePanel'),'no system call after session renewal');
+      restore();openSend();window.holdCopy=true;click('#tkShareAct');
+      localStorage.removeItem('zq_class_identity');window.rejectCopy(Error('denied'));await pause(10);
+      check(!window.__copyResult,'expired session declines manual copy fallback');
+      click('#tkShareSystem');check(window.shareCalls===3&&!visible('#tkSharePanel'),'expired session closes dialog');
+      restore();openSend();window.holdCopy=false;
+      click('#tkShareSystem');click('#tkShareClose');openSend();window.rejectShare(Error('late'));await pause(10);
+      check(window.copyWrites===3,'reopened same URL does not receive previous dialog fallback');
+      const alternate=JSON.parse(original);alternate.sid='9999000101';alternate.token='fixture-b';
+      localStorage.setItem('zq_class_identity',JSON.stringify(alternate));click('#tkShareSystem');
+      check(window.shareCalls===4&&!visible('#tkSharePanel'),'switched test account cannot share previous link');
+      restore();openSend();
       click('#tkShareClose');click('#tkDtClose');paste();
       await tryLink('https://example.org/#task-share=%7B%22t%22%3A%22x%22%7D');
       check(visible('#tkShareError')&&TASK.items().length===n,'reject wrong origin');

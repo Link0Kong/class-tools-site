@@ -83,10 +83,20 @@ def check_png_sharing(open_page, output):
     seed = """
     Object.defineProperty(navigator,'userAgent',{value:navigator.userAgent+' MicroMessenger'});
     window.fileShareEnabled=true;
+    window.fileShareCalls=0;
+    const originalToBlob=HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
+      return originalToBlob.call(this,blob=>{
+        if(window.holdImage){window.finishImage=()=>{callback(blob);window.imageCallbackComplete=true;};}
+        else callback(blob);
+      },...args);
+    };
     Object.defineProperty(navigator,'canShare',{value:({files})=>fileShareEnabled&&files.length===1});
     Object.defineProperty(navigator,'share',{value:async ({files})=>{
+      window.fileShareCalls++;
       window.receivedFile=[files[0].name,files[0].type,files[0].size];
       if(window.shareCancelled)throw new DOMException('cancel','AbortError');
+      if(window.holdFileShare)await new Promise((_,reject)=>{window.rejectFileShare=reject;});
     }});
     """
     page = open_page(seed=seed)
@@ -110,9 +120,28 @@ def check_png_sharing(open_page, output):
     click(page, "#aImg")
     wait(page, "document.activeElement.id==='opt2ExpClose' && document.querySelector('#opt2ExpShare').hidden")
     click(page, "#opt2ExpClose")
+    page.evaluate("window.fixtureIdentity=localStorage.getItem('zq_class_identity');window.fileShareEnabled=true;window.shareCancelled=false")
+    click(page, "#aImg")
+    wait(page, "document.activeElement.id==='opt2ExpShare'")
+    page.evaluate("localStorage.setItem('zq_class_identity',JSON.stringify({...JSON.parse(fixtureIdentity),sid:'9999000101',token:'fixture-b'}))")
+    click(page, "#opt2ExpShare")
+    wait(page, "fileShareCalls===2 && document.querySelector('#opt2ExpOv').style.display==='none' && !document.querySelector('#opt2ExpImg').hasAttribute('src')")
+    page.evaluate("localStorage.setItem('zq_class_identity',fixtureIdentity);window.holdFileShare=true")
+    click(page, "#aImg")
+    wait(page, "document.activeElement.id==='opt2ExpShare'")
+    click(page, "#opt2ExpShare")
+    page.evaluate("localStorage.removeItem('zq_class_identity');window.rejectFileShare(Error('unavailable'))")
+    wait(page, "fileShareCalls===3 && !document.querySelector('#toast').textContent.includes('可长按图片保存后分享')")
+    click(page, "#opt2ExpShare")
+    wait(page, "fileShareCalls===3 && !document.querySelector('#opt2ExpImg').hasAttribute('src')")
+    page.evaluate("localStorage.setItem('zq_class_identity',fixtureIdentity);window.holdImage=true")
+    click(page, "#aImg")
+    wait(page, "typeof window.finishImage==='function'")
+    page.evaluate("localStorage.removeItem('zq_class_identity');window.finishImage()")
+    wait(page, "imageCallbackComplete && !document.querySelector('#opt2ExpImg').hasAttribute('src') && document.querySelector('#opt2ExpOv').style.display==='none'")
     assert not page.evaluate("window.jsErrors"), page.evaluate("window.jsErrors")
     page.close()
-    print("PASS PNG export and file-share API payload, cancellation, unsupported file sharing and focus")
+    print("PASS PNG payload, cancellation, unsupported state, focus, account switch, expired session and delayed canvas encoding")
 
 
 if __name__ == "__main__":
