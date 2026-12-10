@@ -1,5 +1,6 @@
 """Validate canonical KMD and produce safe SVG bytes before storage or distribution."""
 
+import ast
 import copy
 import json
 import math
@@ -261,6 +262,62 @@ def asset_ids(value, field):
     }
 
 
+def validate_sweep_expression(source, field):
+    functions = {
+        "sin",
+        "cos",
+        "tan",
+        "asin",
+        "acos",
+        "atan",
+        "atan2",
+        "sqrt",
+        "abs",
+        "min",
+        "max",
+        "round",
+        "floor",
+        "ceil",
+        "exp",
+        "log",
+        "pow",
+    }
+    allowed = (
+        ast.Expression,
+        ast.BinOp,
+        ast.UnaryOp,
+        ast.Add,
+        ast.Sub,
+        ast.Mult,
+        ast.Div,
+        ast.Mod,
+        ast.Pow,
+        ast.UAdd,
+        ast.USub,
+        ast.Name,
+        ast.Load,
+        ast.Constant,
+        ast.Call,
+    )
+    try:
+        tree = ast.parse(source.strip().replace("^", "**"), mode="eval")
+    except (SyntaxError, ValueError, RecursionError):
+        invalid(field, "参数扫描表达式格式错误")
+    nodes = list(ast.walk(tree))
+    calls = {n.func for n in nodes if isinstance(n, ast.Call)}
+    for n in nodes:
+        if len(nodes) > 128 or not isinstance(n, allowed):
+            invalid(field, "参数扫描仅支持有界的数学运算")
+        if isinstance(n, ast.Call) and (
+            not isinstance(n.func, ast.Name) or n.func.id not in functions or n.keywords or not n.args
+        ):
+            invalid(field, "参数扫描函数无效")
+        if isinstance(n, ast.Name) and n not in calls and n.id not in {"x", "e", "pi"}:
+            invalid(field, "参数扫描仅使用 x、e、pi 或已注册的数学函数")
+        if isinstance(n, ast.Constant) and (type(n.value) not in {int, float} or not math.isfinite(n.value)):
+            invalid(field, "参数扫描常量必须是有限数字")
+
+
 def validate_document(document, article=None):
     inspect_tree(document)
     if not isinstance(document, dict):
@@ -375,6 +432,61 @@ def validate_document(document, article=None):
                     path + ".props" + ("." + bad if bad else ""),
                     str(error.message)[:300],
                 )
+            if kind == "branching":
+                nodes = {node["id"]: node["choices"] for node in props["nodes"]}
+                visited = set()
+
+                def traverse(key, active):
+                    if key not in nodes or key in active:
+                        invalid(path + ".props.nodes", "分支存在循环或目标不存在")
+                    if key not in visited:
+                        for choice in nodes[key]:
+                            traverse(choice["to"], active | {key})
+                        visited.add(key)
+
+                traverse(props["start"], set())
+                if len(nodes) != len(props["nodes"]) or len(visited) != len(nodes):
+                    invalid(path + ".props.nodes", "节点 ID 重复或节点不可达")
+            if kind == "unit-converter":
+                allowed = {
+                    "length": {"mm", "cm", "m", "km"},
+                    "mass": {"mg", "g", "kg"},
+                    "time": {"s", "min", "h"},
+                    "temperature": {"°C", "K", "°F"},
+                }[props["dimension"]]
+                if not {props["from"], props["to"]} <= allowed:
+                    invalid(path + ".props", "单位必须属于选定量纲")
+            if kind == "order-practice" and len(set(props["steps"])) != len(props["steps"]):
+                invalid(path + ".props.steps", "排序步骤需可区分")
+            if kind == "parameter-sweep":
+                if props["from"] == props["to"]:
+                    invalid(path + ".props", "参数扫描需要非零区间")
+                validate_sweep_expression(props["expression"], path + ".props.expression")
+            if kind == "linear-fit" and len({p["x"] for p in props["points"]}) < 2:
+                invalid(path + ".props.points", "需要至少两个不同的横坐标")
+            if kind == "source-card":
+                for entry in props["sources"]:
+                    try:
+                        link = urlsplit(entry["url"])
+                        valid = (
+                            link.scheme in {"https", "http"}
+                            and link.hostname
+                            and not (link.username or link.password)
+                        )
+                    except ValueError:
+                        valid = False
+                    if not valid:
+                        invalid(path + ".props.sources", "来源需要有效的 HTTP(S) 地址")
+            if spec.get("editor") == "learning" and not block["fallback"].strip():
+                # Older clients display this text even when they do not know the block type.
+                def leaf_text(value):
+                    if isinstance(value, dict):
+                        return " · ".join(leaf_text(v) for v in value.values())
+                    if isinstance(value, list):
+                        return "\n".join(leaf_text(v) for v in value)
+                    return str(value)
+
+                block["fallback"] = (spec["label"] + "\n" + leaf_text(props))[:10000]
             if kind == "markdown" and "asset:" in props["source"]:
 
                 def check_ref(key, path=path):

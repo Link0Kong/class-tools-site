@@ -7,6 +7,7 @@ import threading
 from urllib.parse import parse_qs,urlsplit
 from playwright.sync_api import expect,sync_playwright
 from werkzeug.serving import make_server
+from knowledge_fixture import console_context
 from knowledge_fixture import fixture,Database
 from knowledge_browser import DOCS,EDGE
 
@@ -20,13 +21,14 @@ def run():
         site=f"http://127.0.0.1:{server.server_port}"
         browser=pw.chromium.launch(executable_path=EDGE if Path(EDGE).exists() else None)
         ctx=browser.new_context()
+        console_context(ctx,site,'test-admin')
         ctx.add_init_script("if (window===top) localStorage.setItem('zq_class_identity',JSON.stringify({sid:'99990001',token:'test-admin'}))")
         def page(route):
             p=ctx.new_page();p.set_default_timeout(8500);p.goto(site+route);return p
         def click(p,text): p.get_by_role("button",name=text,exact=True).click()
         # Create through the real API, then edit independently from two ordinary pages.
         source=json.loads((DOCS/"lessons/quadratic.json").read_text(encoding="utf8"))
-        client=app.test_client();auth={"X-Class-Token":"test-admin"}
+        client=app.test_client();auth={"X-Class-Token":"test-admin", "X-Knowledge-Console": "qa-loopback-console"}
         path="/knowledge-api/articles/quadratic"
         assert client.put(path+"/draft",json={"document":source,"baseRevision":0},headers=auth).status_code==200
         p=page("/knowledge/?article=quadratic#edit")

@@ -3,13 +3,16 @@ import { el, lifecycle, applyPresentation } from "../tools/knowledge/core/surfac
 import { experiment } from "../tools/knowledge/core/experiment.js";
 import { quiz, sequence } from "../tools/knowledge/core/reading.js";
 
+import { learningLabels } from "../tools/knowledge/core/learning-types.js";
+import { learningReader } from "../tools/knowledge/core/learning-reader.js";
 const experiments = new Set(["function", "geometry", "controls", "interactive"]);
 const sequences = new Set(["steps", "code-trace", "animation"]);
 const mounted = new WeakMap();
 export function canRender(block) {
   if (!block || block.version !== 1 || !block.props || typeof block.props !== "object") return false;
   return (
-    (experiments.has(block.type) && !block.props.chart) || sequences.has(block.type) || block.type === "quiz"
+    (experiments.has(block.type) && !block.props.chart) || sequences.has(block.type) || block.type === "quiz" ||
+    (Object.hasOwn(learningLabels, block.type) && block.type !== "lab-notebook")
   );
 }
 export function dispose(host) {
@@ -34,6 +37,7 @@ export async function render(host, block) {
     view.setAttribute("aria-label", block.alt || "离线知识实验");
     if (experiments.has(block.type)) await experiment(view, block.props, scope);
     else if (sequences.has(block.type)) await sequence(view, block.props, scope, block.type);
+    else if (Object.hasOwn(learningLabels, block.type)) learningReader(view, block, {}, scope);
     else quiz(view, block.props);
     if (scope.closed) return false;
     host.replaceChildren(view);

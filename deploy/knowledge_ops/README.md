@@ -1,5 +1,11 @@
 # 知识服务的节点安装与恢复
 
+## 控制台登记与撤销
+
+控制台「知识管理」的「复制本机登记指纹」提供当前 Windows 用户设备的 SHA-256 指纹。由节点管理员把允许的指纹写入 `/etc/class-tools/knowledge-consoles.json`，内容为 JSON 字符串数组。可用 `KNOWLEDGE_CONSOLE_REGISTRY` 指向其他受保护的文件。由管理员持有写权限，`ctknowledge` 需要读权限。可通过同目录临时文件原子替换清单。
+
+设备凭据使用 Windows DPAPI 的 CurrentUser 范围保护，注册文件只保存摘要。移除指纹后，下次管理请求和排程执行都会重新检查。升级前创建的排程缺少设备绑定，到期会取消，管理员可在登记后重新安排。草稿、已发布版本和历史阅读数据继续使用原表。这次源代码交付的登记文件由实际部署时按设备配置。
+
 ## 生产盘点
 
 2026-12-03 通过云助手只读检查确认 ECS 使用 Ubuntu 26.04 x86_64、Python 3.14.4、PostgreSQL 与本机 PostgREST。网关当前指向 `class_tools_cut`，班级身份和管理员 RPC 均存在。库中尚无 `knowledge_studio`，18762 端口当时空闲，服务目录、systemd 单元和环境文件均未安装。既有 PostgreSQL 备份存在。本次盘点没有读取真实账号、凭据或文章。

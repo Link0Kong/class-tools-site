@@ -4119,3 +4119,14 @@ dialog > .stack {
     scroll-behavior: auto;
   }
 }
+.continue-reading {display:flex;flex-wrap:wrap;align-items:center;gap:.8rem;margin:1rem 0;padding:1rem 1.4rem;border-inline-start:4px solid var(--accent);background:var(--panel);color:inherit;text-decoration:none}
+.continue-reading span{display:flex;align-items:center;gap:.4rem}.continue-reading svg{width:1.15rem;height:1.15rem}.continue-reading small{margin-inline-start:auto}
+@media(min-width:800px){.articles:has(.discovery-reason) .story:first-child .story-body h2{font-size:clamp(1.5rem,2.5vw,2.2rem)}}
+.discovery-reason,.discovery-feedback,.related-reading a {display:flex;align-items:center;gap:.6rem}
+.discovery-reason {color:var(--accent);font-size:.82rem;margin:.4rem 0}
+.discovery-reason svg {width:1.1rem;height:1.1rem}.discovery-reason button {margin-inline-start:auto}
+.discovery-feedback:not(:empty),.note-entry,.related-reading {padding:1rem;margin-block:1rem;border-block-start:1px solid var(--line)}
+.related-reading a {justify-content:space-between;padding:.65rem 0}.related-reading small,.note-entry time {opacity:.75}
+.note-entry p {white-space:pre-wrap}.reader-discuss summary {cursor:pointer;font-weight:600}.reader-discuss textarea {display:block;width:100%;margin-block:.75rem}
+.learning-form fieldset {min-width:0;margin:.6rem 0;padding:.75rem;border:1px solid var(--line);border-radius:.5rem}
+.learning-form input,.learning-form select {max-width:100%}

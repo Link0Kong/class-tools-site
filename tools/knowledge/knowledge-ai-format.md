@@ -2,7 +2,7 @@
 
 - 规范版本：1
 - 内容协议：Knowledge Markdown 1（KMD v1）
-- 组件数量：23 种
+- 组件数量：32 种
 - 机器可读注册表：`/knowledge/core/registry.json`
 - 静态文件地址：`/knowledge/knowledge-ai-format.md`
 - 生成来源：`tools/knowledge/core/registry.js` → `knowledge-build/build.mjs`
@@ -456,6 +456,15 @@ Schema 使用 JSON Schema 的常用关键字：`type`、`required`、`properties
 
 | 类型 | 名称 | 典型用途 | 必填 props | 主要限额 |
 | --- | --- | --- | --- | --- |
+| `flashcards` | 记忆卡 | 记忆卡 | cards | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `glossary` | 术语表 | 术语表 | entries | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `source-card` | 资料来源 | 资料来源 | sources | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `order-practice` | 排序练习 | 排序练习 | prompt, steps | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `branching` | 分支推演 | 分支推演 | start, nodes | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `parameter-sweep` | 参数扫描 | 参数扫描 | expression, from, to, samples, xLabel, yLabel | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `linear-fit` | 线性拟合 | 线性拟合 | xLabel, yLabel, points | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `unit-converter` | 单位换算 | 单位换算 | dimension, from, to, value | 数组长度、数值范围和字符串长度见本节 Schema。 |
+| `lab-notebook` | 实验记录 | 实验记录 | prompt, prompts | 数组长度、数值范围和字符串长度见本节 Schema。 |
 | `markdown` | 正文 | 正文、标题、链接、表格、脚注与公式。 | source | source ≤ 65,536 字符；图片只能引用已上传资源。 |
 | `svg` | SVG 图形 | 矢量示意图、坐标图、流程图等静态图形。 | source | source ≤ 65,536 字符；节点 ≤ 1,800；嵌套 ≤ 32 层；每节点属性 ≤ 45。 |
 | `mermaid` | 结构图 | 流程图、时序图、状态图、类图、ER 图、思维导图、甘特图等。 | source | source ≤ 20,000 字符且 ≤ 350 行（客户端比服务端更严）。 |
@@ -470,7 +479,787 @@ Schema 使用 JSON Schema 的常用关键字：`type`、`required`、`properties
 | `drawing` | 自由绘图 | 自由绘图：矩形、椭圆、线、箭头和文字，可导出 SVG。 | shapes | shapes ≤ 256；坐标限制在 -8192..8192；画布宽高至少 32。 |
 | `sandbox` | 高级实验静态说明 | 历史存档类型；当前部署不执行任意作者代码，只显示 fallback。 | source | 仅存档，不应生成。 |
 
-### 6.1 正文
+### 6.1 记忆卡
+
+- 类型：`flashcards`
+- 用途：记忆卡
+- 必填 props：cards
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "front": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "back": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          }
+        },
+        "required": [
+          "front",
+          "back"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 48
+    }
+  },
+  "required": [
+    "cards"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: flashcards -->
+```json
+{
+  "id": "ex-flashcards",
+  "type": "flashcards",
+  "version": 1,
+  "props": {
+    "cards": [
+      {
+        "front": "速度的国际单位是什么？",
+        "back": "米每秒，记作 m/s。"
+      },
+      {
+        "front": "匀速运动中，怎样求路程？",
+        "back": "路程等于速度乘时间。"
+      }
+    ]
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "记忆卡",
+  "fallback": "速度的国际单位是什么？ — 米每秒，记作 m/s。\n匀速运动中，怎样求路程？ — 路程等于速度乘时间。"
+}
+```
+
+注意：
+
+- 每张卡只问一个可回忆的问题，背面给出答案和简短解释。
+
+### 6.2 术语表
+
+- 类型：`glossary`
+- 用途：术语表
+- 必填 props：entries
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "definition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          }
+        },
+        "required": [
+          "term",
+          "definition"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 48
+    }
+  },
+  "required": [
+    "entries"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: glossary -->
+```json
+{
+  "id": "ex-glossary",
+  "type": "glossary",
+  "version": 1,
+  "props": {
+    "entries": [
+      {
+        "term": "斜率",
+        "definition": "横坐标每增加一个单位时，直线上纵坐标的改变量。"
+      }
+    ]
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "术语表",
+  "fallback": "斜率 · 横坐标每增加一个单位时，直线上纵坐标的改变量。"
+}
+```
+
+注意：
+
+- 术语可检索，每条定义应能独立阅读。
+
+### 6.3 资料来源
+
+- 类型：`source-card`
+- 用途：资料来源
+- 必填 props：sources
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "publisher": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https?://"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          }
+        },
+        "required": [
+          "title",
+          "publisher",
+          "url",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 24
+    }
+  },
+  "required": [
+    "sources"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: source-card -->
+```json
+{
+  "id": "ex-source-card",
+  "type": "source-card",
+  "version": 1,
+  "props": {
+    "sources": [
+      {
+        "title": "国际单位制",
+        "publisher": "国际计量局",
+        "url": "https://www.bipm.org/en/measurement-units",
+        "note": "用于核对单位名称、符号和量纲。"
+      }
+    ]
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "资料来源",
+  "fallback": "国际单位制（国际计量局） 用于核对单位名称、符号和量纲。 https://www.bipm.org/en/measurement-units"
+}
+```
+
+注意：
+
+- 说明每条来源支持哪个结论，填写可核验的资料名、发布方和 HTTP(S) 地址。
+
+### 6.4 排序练习
+
+- 类型：`order-practice`
+- 用途：排序练习
+- 必填 props：prompt, steps
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1200
+      },
+      "minItems": 2,
+      "maxItems": 20
+    }
+  },
+  "required": [
+    "prompt",
+    "steps"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: order-practice -->
+```json
+{
+  "id": "ex-order-practice",
+  "type": "order-practice",
+  "version": 1,
+  "props": {
+    "prompt": "按测量流程排列操作",
+    "steps": [
+      "检查零点",
+      "进行测量",
+      "记录读数与单位"
+    ]
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "排序练习",
+  "fallback": "按测量流程排列操作\n1. 检查零点\n2. 进行测量\n3. 记录读数与单位"
+}
+```
+
+注意：
+
+- steps 按正确顺序写入，阅读器打乱展示。每一步须可区分。
+
+### 6.5 分支推演
+
+- 类型：`branching`
+- 用途：分支推演
+- 必填 props：start, nodes
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "start": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1200
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+                }
+              },
+              "required": [
+                "label",
+                "to"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "choices"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 32
+    }
+  },
+  "required": [
+    "start",
+    "nodes"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: branching -->
+```json
+{
+  "id": "ex-branching",
+  "type": "branching",
+  "version": 1,
+  "props": {
+    "start": "start",
+    "nodes": [
+      {
+        "id": "start",
+        "text": "两组测量相差较大，可以先检查什么？",
+        "choices": [
+          {
+            "label": "量程和单位",
+            "to": "units"
+          },
+          {
+            "label": "测量条件",
+            "to": "condition"
+          }
+        ]
+      },
+      {
+        "id": "units",
+        "text": "统一量程与单位后再比较读数。",
+        "choices": []
+      },
+      {
+        "id": "condition",
+        "text": "记录环境与操作差异，控制条件后重复测量。",
+        "choices": []
+      }
+    ]
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "分支推演",
+  "fallback": "两组测量相差较大，可以先检查什么？ → 量程和单位 / 测量条件\n统一量程与单位后再比较读数。\n记录环境与操作差异，控制条件后重复测量。"
+}
+```
+
+注意：
+
+- 节点 id 唯一，所有分支从 start 可达并到达终点。终点 choices 为空。
+
+### 6.6 参数扫描
+
+- 类型：`parameter-sweep`
+- 用途：参数扫描
+- 必填 props：expression, from, to, samples, xLabel, yLabel
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "expression": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "from": {
+      "type": "number",
+      "minimum": -1000000000000,
+      "maximum": 1000000000000
+    },
+    "to": {
+      "type": "number",
+      "minimum": -1000000000000,
+      "maximum": 1000000000000
+    },
+    "samples": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 64
+    },
+    "xLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    },
+    "yLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    }
+  },
+  "required": [
+    "expression",
+    "from",
+    "to",
+    "samples",
+    "xLabel",
+    "yLabel"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: parameter-sweep -->
+```json
+{
+  "id": "ex-parameter-sweep",
+  "type": "parameter-sweep",
+  "version": 1,
+  "props": {
+    "expression": "x^2",
+    "from": -2,
+    "to": 2,
+    "samples": 5,
+    "xLabel": "x",
+    "yLabel": "x²"
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "参数扫描",
+  "fallback": "x² = x^2\nx ∈ [-2, 2]"
+}
+```
+
+注意：
+
+- 只使用白名单数学表达式和自变量 x。说明输入、输出和单位，区间含两个端点。
+
+### 6.7 线性拟合
+
+- 类型：`linear-fit`
+- 用途：线性拟合
+- 必填 props：xLabel, yLabel, points
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "xLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    },
+    "yLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number",
+            "minimum": -1000000000000,
+            "maximum": 1000000000000
+          },
+          "y": {
+            "type": "number",
+            "minimum": -1000000000000,
+            "maximum": 1000000000000
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 2,
+      "maxItems": 64
+    }
+  },
+  "required": [
+    "xLabel",
+    "yLabel",
+    "points"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: linear-fit -->
+```json
+{
+  "id": "ex-linear-fit",
+  "type": "linear-fit",
+  "version": 1,
+  "props": {
+    "xLabel": "时间 (s)",
+    "yLabel": "路程 (m)",
+    "points": [
+      {
+        "x": 0,
+        "y": 0.1
+      },
+      {
+        "x": 1,
+        "y": 2
+      },
+      {
+        "x": 2,
+        "y": 4.1
+      }
+    ]
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "线性拟合",
+  "fallback": "时间 (s) / 路程 (m)\n0, 0.1\n1, 2\n2, 4.1"
+}
+```
+
+注意：
+
+- 写明坐标单位，至少使用两个不同的横坐标。检查斜率、截距、残差与决定系数。
+
+### 6.8 单位换算
+
+- 类型：`unit-converter`
+- 用途：单位换算
+- 必填 props：dimension, from, to, value
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "dimension": {
+      "enum": [
+        "length",
+        "mass",
+        "time",
+        "temperature"
+      ]
+    },
+    "from": {
+      "enum": [
+        "mm",
+        "cm",
+        "m",
+        "km",
+        "mg",
+        "g",
+        "kg",
+        "s",
+        "min",
+        "h",
+        "°C",
+        "K",
+        "°F"
+      ]
+    },
+    "to": {
+      "enum": [
+        "mm",
+        "cm",
+        "m",
+        "km",
+        "mg",
+        "g",
+        "kg",
+        "s",
+        "min",
+        "h",
+        "°C",
+        "K",
+        "°F"
+      ]
+    },
+    "value": {
+      "type": "number",
+      "minimum": -1000000000000,
+      "maximum": 1000000000000
+    }
+  },
+  "required": [
+    "dimension",
+    "from",
+    "to",
+    "value"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: unit-converter -->
+```json
+{
+  "id": "ex-unit-converter",
+  "type": "unit-converter",
+  "version": 1,
+  "props": {
+    "dimension": "length",
+    "from": "cm",
+    "to": "m",
+    "value": 125
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "单位换算",
+  "fallback": "125 cm → m"
+}
+```
+
+注意：
+
+- 仅比较同一量纲的单位。温度采用含偏移量的换算。
+
+### 6.9 实验记录
+
+- 类型：`lab-notebook`
+- 用途：实验记录
+- 必填 props：prompt, prompts
+- 限额：数组长度、数值范围和字符串长度见本节 Schema。
+
+JSON Schema：
+
+<!-- validate-schema -->
+```json
+{
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    },
+    "prompts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1200
+      },
+      "minItems": 1,
+      "maxItems": 8
+    }
+  },
+  "required": [
+    "prompt",
+    "prompts"
+  ],
+  "additionalProperties": false
+}
+```
+
+可直接导入的组件示例：
+
+<!-- validate-component: lab-notebook -->
+```json
+{
+  "id": "ex-lab-notebook",
+  "type": "lab-notebook",
+  "version": 1,
+  "props": {
+    "prompt": "记录小车运动实验",
+    "prompts": [
+      "写下实验假设和单位。",
+      "记录一次测量和可能的误差。",
+      "比较观察结果与预测。"
+    ]
+  },
+  "layout": {},
+  "theme": {},
+  "assets": [],
+  "alt": "实验记录",
+  "fallback": "记录小车运动实验\n写下实验假设和单位。\n记录一次测量和可能的误差。\n比较观察结果与预测。"
+}
+```
+
+注意：
+
+- 只写实验要求和记录提纲。成员的作答保存在个人实验记录中。
+
+### 6.10 正文
 
 - 类型：`markdown`
 - 用途：正文、标题、链接、表格、脚注与公式。
@@ -518,7 +1307,7 @@ JSON Schema：
 - HTML 会被净化，不要依赖 HTML 排版；外部图片不会加载。
 - 图片写作 `![说明](asset:资源ID)`，资源必须已在文档 `assets` 中。AI 不应生成图片资源，建议改用文字或 SVG。
 
-### 6.2 SVG 图形
+### 6.11 SVG 图形
 
 - 类型：`svg`
 - 用途：矢量示意图、坐标图、流程图等静态图形。
@@ -566,7 +1355,7 @@ JSON Schema：
 - 颜色使用十六进制、rgb()/hsl() 或本文档内 `url(#id)`；不要外链、CSS 类或 `style` 属性。
 - 可用 `theme.diagramInk` 取 text、accent、muted、danger 跟随宿主文字色；可用 `theme.diagramBackground: "surface"` 跟随宿主底色。显式填色会保留。
 
-### 6.3 结构图
+### 6.12 结构图
 
 - 类型：`mermaid`
 - 用途：流程图、时序图、状态图、类图、ER 图、思维导图、甘特图等。
@@ -613,7 +1402,7 @@ JSON Schema：
 - 图形在隔离 iframe 中渲染；不要依赖点击、跳转或自定义主题。
 - 复杂布局优先用 SVG 或普通文字，避免不同 Mermaid 版本的渲染差异。
 
-### 6.4 数学公式
+### 6.13 数学公式
 
 - 类型：`math`
 - 用途：需要放大展示的独立数学公式。
@@ -660,7 +1449,7 @@ JSON Schema：
 - 行内公式应写在 markdown 块中；本组件用于独立公式。
 - 公式过长时拆分；不要依赖外部宏包或自定义命令。
 
-### 6.5 代码
+### 6.14 代码
 
 - 类型：`code`
 - 用途：展示代码，带行号、语法高亮和复制按钮。
@@ -711,7 +1500,7 @@ JSON Schema：
 - `language` 使用 highlight.js 语言名，例如 python、javascript、c、cpp、java、sql；未知语言按纯文本显示。
 - 代码只展示，不执行。普通 Markdown 语言围栏不会变成 code 组件；需要 code 组件时使用 `kmd:code`。
 
-### 6.6 数据图表
+### 6.15 数据图表
 
 - 类型：`chart`
 - 用途：柱形、折线、面积、饼图、散点、雷达、热力、直方、箱线、关系图、桑基图和指标卡。
@@ -856,7 +1645,7 @@ JSON Schema：
 - 关系图/桑基图用 `links: [{source, target, value}]`，source/target 写节点名。
 - 提供 `source` 说明数据为虚构或给出处；`xLabel`/`yLabel` 可选。
 
-### 6.7 数据表格
+### 6.16 数据表格
 
 - 类型：`data-table`
 - 用途：可筛选、排序、分页和导出 CSV 的数据表。
@@ -945,7 +1734,7 @@ JSON Schema：
 - 每行长度应与列数一致，不要用对象作为单元格。
 - 提供 `source` 说明虚构数据或来源。
 
-### 6.8 函数实验 / 几何实验 / 交互实验 / 参数控制器
+### 6.17 函数实验 / 几何实验 / 交互实验 / 参数控制器
 
 - 类型：`function`、`geometry`、`interactive`、`controls`
 - 用途：声明式参数实验：控件改变曲线、几何图元、表格、图表和读数。
@@ -1524,7 +2313,7 @@ JSON Schema：
 - `bindings` 只允许白名单 SVG 属性；`onSelect.key` 接收读者选取的图元 ID。
 - 类型选择：函数曲线用 function，几何图元用 geometry，表格/图表联动用 interactive，只提供参数控件用 controls。
 
-### 6.9 分步讲解 / 动画演示 / 代码追踪
+### 6.18 分步讲解 / 动画演示 / 代码追踪
 
 - 类型：`steps`、`animation`、`code-trace`
 - 用途：分步讲解、动画演示和代码执行轨迹。
@@ -1687,7 +2476,7 @@ JSON Schema：
 - steps 用于静态分步，animation 用于数值/柱形动画，code-trace 用于代码执行轨迹。
 - 不要把完整代码重复放进每个 step；code-trace 的代码放 `source`，并可用 `language` 指定语言。
 
-### 6.10 自测
+### 6.19 自测
 
 - 类型：`quiz`
 - 用途：单选、多选、判断和填空自测，在设备上评分。
@@ -1803,7 +2592,7 @@ JSON Schema：
 - boolean 的 `answer` 用 true/false；text 的 `answer` 是标准答案字符串，比较时去空格、NFKC 规范化并转小写。
 - 提供 `explanation` 和可选 `hints`；题目图形可放在 `svg`。
 
-### 6.11 标签页 / 折叠 / 对比 / 多列 / 卡片组合 / 提示说明
+### 6.20 标签页 / 折叠 / 对比 / 多列 / 卡片组合 / 提示说明
 
 - 类型：`tabs`、`collapse`、`comparison`、`columns`、`cards`、`callout`
 - 用途：标签页、折叠、对比、多列、卡片和提示说明等容器。
@@ -1898,7 +2687,7 @@ JSON Schema：
 - tabs/collapse 在首次展开时才初始化子块；comparison/columns/cards/callout 直接显示。
 - 容器内不要嵌套过深；阅读器最多处理八层。
 
-### 6.12 自由绘图
+### 6.21 自由绘图
 
 - 类型：`drawing`
 - 用途：自由绘图：矩形、椭圆、线、箭头和文字，可导出 SVG。
@@ -2058,7 +2847,7 @@ JSON Schema：
 - text 的 h 决定字号（10–120），text 是文字内容；颜色用 fill/stroke 的十六进制或颜色名。
 - `background` 是画布底色；`backdrop` 只接受安全 SVG 底图，AI 不应生成。
 
-### 6.13 高级实验静态说明
+### 6.22 高级实验静态说明
 
 - 类型：`sandbox`
 - 用途：历史存档类型；当前部署不执行任意作者代码，只显示 fallback。

@@ -1,4 +1,5 @@
 // Runtime descriptors are also exported to registry.json by knowledge-build/build.mjs.
+import { learningTypes } from "./learning-types.js";
 const text = { type: "string", maxLength: 65536 };
 const number = { type: "number" };
 const bool = { type: "boolean" };
@@ -182,6 +183,7 @@ const experiment = {
 const exampleStep = { steps: [{ title: "第一步", text: "说明本步观察到的变化。" }] };
 const sections = { items: [{ title: "第一部分", blocks: [] }] };
 const names = [
+  ...learningTypes,
   ["markdown", "正文", source, { source: "" }, "文档链接、公式、表格与脚注"],
   [
     "svg",
@@ -273,7 +275,7 @@ export const registry = Object.freeze(
         defaults,
         interaction,
         version: 1,
-        editor: type === "drawing" ? "drawing" : "properties",
+        editor: learningTypes.some(([name]) => name === type) ? "learning" : type === "drawing" ? "drawing" : "properties",
         reader: type,
         theme: "inherit",
         security: type === "sandbox" ? "disabled" : "declarative",

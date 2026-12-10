@@ -55,7 +55,7 @@ def preview(database):
             },
         )
 
-    admin = {"X-Class-Token": CHOICES["creator"]}
+    admin = {"X-Class-Token": CHOICES["creator"], "X-Knowledge-Console": "qa-loopback-console"}
     with app.test_client() as client:
         for path in sorted((WEB / "docs/knowledge-studio/lessons").glob("*.json")):
             document = json.loads(path.read_text(encoding="utf8"))

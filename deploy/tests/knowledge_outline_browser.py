@@ -35,7 +35,7 @@ def run():
     seed.update(id="outline", title="文章跳转测试", blocks=blocks)
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         app = fixture(Database(str(Path(tmp) / "outline.sqlite")))
-        client, auth = app.test_client(), {"X-Class-Token": "test-admin"}
+        client, auth = app.test_client(), {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
         path = "/knowledge-api/articles/outline"
         saved = client.put(path + "/draft", json={"document": seed, "baseRevision": 0}, headers=auth)
         assert saved.status_code == 200, saved.json

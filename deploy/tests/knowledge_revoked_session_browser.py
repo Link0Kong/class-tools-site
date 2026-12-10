@@ -21,7 +21,7 @@ def run():
     try:
         with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             app = fixture(Database(str(Path(tmp) / "sessions.sqlite")))
-            client, auth = app.test_client(), {"X-Class-Token": "test-admin"}
+            client, auth = app.test_client(), {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
             doc = json.loads((DOCS / "lessons/quadratic.json").read_text(encoding="utf8"))
             path = "/knowledge-api/articles/quadratic"
             saved = client.put(path + "/draft", json={"document": doc, "baseRevision": 0}, headers=auth)
@@ -33,6 +33,8 @@ def run():
             url = f"http://127.0.0.1:{server.server_port}/knowledge/"
             browser = pw.chromium.launch(executable_path=EDGE if Path(EDGE).exists() else None)
             ctx = browser.new_context()
+            from knowledge_fixture import console_context
+            console_context(ctx,url.removesuffix("/knowledge/"),"test-admin")
             ctx.add_init_script("""
               if(window===top&&!localStorage.getItem('zq_class_identity')){
                 localStorage.setItem('zq_class_identity',JSON.stringify({sid:'99990001',token:'test-admin'}));
@@ -81,6 +83,8 @@ def run():
             print("PASS real 401 removes active page content in both tabs and seals offline recovery after reload")
             # Fresh credential for the same member. It verifies online and can store only its own new drafts.
             reader.close()
+            ctx.unroute_all()
+            console_context(ctx,url.removesuffix("/knowledge/"),"test-rotated")
             editor.evaluate("""() => localStorage.setItem('zq_class_identity',
               JSON.stringify({sid:'99990001',token:'test-rotated'}))""")
             editor.reload()

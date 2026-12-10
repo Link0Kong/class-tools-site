@@ -1,3 +1,4 @@
+import { learningTypes, learningSummary } from "./learning-types.js";
 import { registry } from "./registry.js";
 
 // The AI format document is generated from the same registry as the reader and
@@ -165,6 +166,10 @@ const DRAWING_PROPS = {
 };
 
 const COMPONENT_EXAMPLES = {
+  ...Object.fromEntries(learningTypes.map(([type, label, , props]) => [type, {
+    id: "ex-" + type, type, version: 1, props, layout: {}, theme: {}, assets: [], alt: label,
+    fallback: learningSummary(type, props).join("\n"),
+  }])),
   markdown: {
     id: "ex-markdown",
     type: "markdown",
@@ -384,6 +389,8 @@ const KMD_LOSSLESS_EXAMPLE = [
 ].join("\n");
 
 const COMPONENT_GROUPS = [
+  ...learningTypes.map(([type, label, schema, , guidance]) => ({ types: [type], summary: label,
+    required: schema.required.join(", "), limits: "数组长度、数值范围和字符串长度见本节 Schema。", notes: [guidance] })),
   {
     types: ["markdown"],
     summary: "正文、标题、链接、表格、脚注与公式。",

@@ -1,4 +1,6 @@
 import { node, btn, dialog, copy, download, toast, icon } from "./ui.js";
+import { learningLabels } from "./core/learning-types.js";
+import { learningReader } from "./core/learning-reader.js";
 import { exportKmd, exportMarkdown, renderDocument } from "./core/index.js";
 import { coverId } from "./assets.js";
 
@@ -380,7 +382,7 @@ async function mountSnapshot(doc, resources, withCover = false) {
         ),
       ),
     );
-  const stop = renderDocument(out, doc, { eager: true, resolveAsset: resources.resolveAsset });
+  const stop = renderDocument(out, doc, { eager: true, staticLearning: true, resolveAsset: resources.resolveAsset });
   try {
     const cover = withCover && coverId(doc.cover);
     if (cover)
@@ -583,6 +585,7 @@ async function staticHTML(doc, resources) {
         "steps",
         "code-trace",
         "quiz",
+        ...Object.keys(learningLabels).filter(type=>type !== "lab-notebook"),
       ].includes(b.type) &&
       !b.props.chart
     ) {
@@ -598,7 +601,9 @@ async function staticHTML(doc, resources) {
         },
       ]);
     }
-    if (b.type === "quiz") {
+    if (Object.hasOwn(learningLabels,b.type)) {
+      learningReader(target,b,{staticLearning:true},null);
+    } else if (b.type === "quiz") {
       for (const q of b.props.questions) {
         target.append(
           node("h3", {}, q.prompt),
@@ -789,7 +794,7 @@ export function exportDialog({ authorizeExport, assets }) {
   );
   dialog(
     "导出文章",
-    node("p", { class: "muted export-intro" }, "静态格式使用实验的初始状态。离线 HTML 保留可用的参数实验、步骤和自测。"),
+    node("p", { class: "muted export-intro" }, "静态格式使用实验的初始状态。离线 HTML 可继续操作记忆卡、分支、换算和实验。个人记录可在「我的实验记录」单独导出。"),
     imageGroup,
     textGroup,
     state,

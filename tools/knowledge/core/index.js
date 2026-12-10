@@ -1,3 +1,5 @@
+import { learningLabels } from "./learning-types.js";
+import { learningReader } from "./learning-reader.js";
 import { registry } from "./registry.js";
 import { el, button, figure, serialize, exportGuards, lifecycle, applyPresentation } from "./surface.js";
 import { markdown, formula, code, quiz, sequence, markdownHeadings, focusTarget } from "./reading.js";
@@ -221,7 +223,8 @@ export function renderDocument(container, doc, options = {}) {
               figure(base, serialize(drawingSvg(p)), b.alt || "自由绘图");
               break;
             default:
-              layout(base, b.type, p, depth, view);
+              if (Object.hasOwn(learningLabels, b.type)) learningReader(base, b, options, local);
+              else layout(base, b.type, p, depth, view);
           }
           if (scope.closed) return;
           for (const h of base.querySelectorAll("h1,h2,h3,h4,h5,h6")) {

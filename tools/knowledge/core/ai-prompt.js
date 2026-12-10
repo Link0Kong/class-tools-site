@@ -93,6 +93,8 @@ export function buildAiPrompt({
       "。",
     "解释结论、假设和单位，使用虚构教学数据；图形和交互块提供 alt 与 fallback；引用可核验的原始资料。",
   ];
+  if (single) part.push(registry[componentType].interaction);
+  else part.push("根据学习目标选择互动。记忆用记忆卡，辨析用排序或分支，数据实验可用扫描和拟合。实验记录只生成提纲。");
   if (!single)
     part.push(
       "封面与正文分开：如需要封面，按规范第 3.2 节另生成 cover.svg（安全 SVG，约 2.4:1，不要外链或脚本）；正文 JSON 或 KMD 中不要写 assets/cover，作者上传封面后再设置资源。",

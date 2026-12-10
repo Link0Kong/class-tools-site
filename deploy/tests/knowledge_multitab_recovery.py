@@ -24,13 +24,15 @@ def run():
         origin = f"http://127.0.0.1:{server.server_port}"
         edit = "/knowledge/?article=quadratic#edit"
         client = app.test_client()
-        headers = {"X-Class-Token": "test-admin"}
+        headers = {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
         endpoint = "/knowledge-api/articles/quadratic/draft"
         doc = json.loads((DOCS / "lessons/quadratic.json").read_text(encoding="utf8"))
         created = client.put(endpoint, json={"document": doc, "baseRevision": 0}, headers=headers)
         assert created.status_code == 200
         browser = pw.chromium.launch(executable_path=EDGE if Path(EDGE).exists() else None)
         ctx = browser.new_context()
+        from knowledge_fixture import console_context
+        console_context(ctx,origin,"test-admin")
         ctx.add_init_script("""
           if (window===top) localStorage.setItem('zq_class_identity',JSON.stringify({
             sid:'99990001',token:'test-admin'
@@ -167,7 +169,7 @@ def run():
         legacy = {**doc, "title": "旧版恢复记录"}
         awaitable = """async document => {
           const text=new TextEncoder(), iv=crypto.getRandomValues(new Uint8Array(12));
-          const digest=await crypto.subtle.digest('SHA-256',text.encode('knowledge-recovery/v1/test-admin'));
+          const digest=await crypto.subtle.digest('SHA-256',text.encode('knowledge-recovery/v1/'+window.__ctKnowledgeAccount));
           const key=await crypto.subtle.importKey('raw',digest,{name:'AES-GCM'},false,['encrypt']);
           const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,
             text.encode(JSON.stringify({document,raw:null,revision:2,unfinished:{}})));

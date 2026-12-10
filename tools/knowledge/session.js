@@ -1,6 +1,12 @@
 import { id } from "./ui.js";
 export const nativeMode = new URL(location.href).searchParams.get("native") === "1";
+export const consoleMode = !!window.chrome?.webview && new URL(location.href).searchParams.get("console") === "1";
+const consolePreview = !!window.chrome?.webview && new URL(location.href).searchParams.get("console") === "preview";
 export const embedMode = new URL(location.href).searchParams.get("embed") === "1";
+export function viewHeaders() {
+  return (consoleMode || consolePreview) && window.__ctKnowledgeView ?
+    { "X-Knowledge-View": window.__ctKnowledgeView } : {};
+}
 let embedded = null;
 let embeddedReady;
 const nativeReady = new Promise((resolve) => (embeddedReady = resolve));
@@ -18,7 +24,7 @@ function theme(value) {
     meta.setAttribute("content", chrome);
 }
 export function identity() {
-  if (nativeMode) return embedded;
+  if (nativeMode || consoleMode || consolePreview) return embedded;
   try {
     return JSON.parse(localStorage.getItem("zq_class_identity") || "null");
   } catch {
@@ -60,6 +66,26 @@ if (nativeMode)
     if (changed) location.reload();
   });
 export async function waitSession() {
+  if ((consoleMode || consolePreview) && !embedded) {
+    const alias=window.__ctKnowledgeAccount;
+    const cacheKey=consoleMode && /^[a-f0-9]{64}$/.test(alias || "") ? "ct.knowledge.console."+alias : null;
+    try {
+      const response=await fetch("/knowledge-api/me",{headers:viewHeaders(),cache:"no-store",credentials:"omit",redirect:"error"});
+      const json=await response.json();
+      if(!response.ok || (consoleMode && (!json.console || !json.localSession))) {
+        if(cacheKey && (response.status<500)) localStorage.removeItem(cacheKey);
+        throw new ApiError(response.status,json.error || {message:"请核对控制台设备登记与班级身份"});
+      }
+      embedded={sid:json.sid,token:json.localSession || "preview-"+json.classId+"-"+json.sid};
+      if(cacheKey && alias===json.localSession)localStorage.setItem(cacheKey,JSON.stringify(embedded));
+    } catch(e) {
+      const old=cacheKey && (e instanceof TypeError || e.status>=500) && stored(cacheKey);
+      if(!old)throw e;
+      const saved=JSON.parse(old);
+      if(saved.token!==alias || !saved.sid)throw e;
+      embedded=saved;
+    }
+  }
   if (nativeMode && !embedded) await Promise.race([nativeReady, new Promise((r) => setTimeout(r, 3000))]);
   await localAccess(identity());
 }
@@ -141,7 +167,7 @@ export function activeToken() {
 export async function api(path, method = "GET", body, options = {}) {
   if (!path.startsWith("/") || path.startsWith("//")) throw Error("知识接口路径无效");
   const session = identity();
-  const headers = { Accept: "application/json" };
+  const headers = { ...viewHeaders(), Accept: "application/json" };
   if (activeToken()) headers["X-Class-Token"] = activeToken();
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET") headers["Idempotency-Key"] = options.key || id();

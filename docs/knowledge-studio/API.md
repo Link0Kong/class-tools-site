@@ -6,13 +6,13 @@
 
 网页带 `X-Device-Id` 或 `X-Class-Token`，原生端沿用现有班级会话。服务对班级网关调用 `class_whoami` 和 `auth_is_admin`。当前账号表 `private.class_ids` 是单班名单，`class_whoami` 返回本人 sid、seat、name。服务绑定的 `KNOWLEDGE_CLASS_ID` 作为该名册的班级标识。接入其他班级时应从受信任的名册服务获得实际班级归属。业务请求中的 classId 不授予身份。
 
-未登录用户凭仍有效的公开分享钥匙读取指定文章；其余读取遵循发布范围。作者须具有管理员或当前班级的创作者授权。管理员可管理本班创作内容。响应主体为 JSON 对象。错误为 `{"error":{"code":"revision_conflict","message":"…","field":"baseRevision"}}`，诊断可附 `line`。错误状态使用 401、403、404、409、413、422 与 503。受保护对象的访问拒绝和不存在统一返回 404。正文、私有图片和查询的 HTTP 响应均为 `private, no-store`。
+未登录用户凭仍有效的公开分享钥匙读取指定文章；其余读取遵循发布范围。创作和内容管理须在已登记的 WPF 服务控制台内使用。管理员或获得本班创作授权的作者可编辑，发布由本班管理员确认。响应主体为 JSON 对象。错误为 `{"error":{"code":"revision_conflict","message":"…","field":"baseRevision"}}`，诊断可附 `line`。错误状态使用 401、403、404、409、413、422 与 503。受保护对象的访问拒绝和不存在统一返回 404。正文、私有图片和查询的 HTTP 响应均为 `private, no-store`。
 
 下表省略 `/knowledge-api`。列表使用 `limit` 和 `offset`，默认 30、上限 100。目录会返回启用条目和当前身份能读取的文章中使用的分类、专栏。管理目录详情使用 `?all=1`。
 
 | 方法与路径 | 输入及结果 |
 | --- | --- |
-| GET /me | sid、name、classId、canCreate、isAdmin、aiEnabled |
+| GET /me | sid、name、classId、console、feedEnabled、canCreate、isAdmin、aiEnabled、scheduleEnabled。管理能力需要已登记设备和对应班级角色 |
 | GET /compatibility | 当前 protocolVersion、rendererVersion、components 注册表 |
 | PUT /admin/components/{type} | 本班管理员提交 `{enabled}`。兼容接口对各类型返回 enabled。停用后禁止新发布、回滚发布和推广含该组件的共享模板，同时保留已发布文章的显示 |
 | POST /ai/assist | 仅授权创作者。提交 `{instruction,mode:"article"或"block",document?或block?,componentType?,confirmExternal:true}`。返回校验后的 `{document,block?}` 供预览 |
@@ -23,7 +23,7 @@
 | GET /articles/{id}/draft | 当前可编辑文档、服务器修订号、发布范围、指定成员 |
 | GET /articles/{id}/drafts 或 /drafts/{revision} | 列出最近四十次保存，或读取单次草稿。创作者可将指定文稿以当前 baseRevision 保存为新修订 |
 | POST /articles/{id}/review | `{baseRevision}` 送交管理员。已发布版本在审核期间继续按原范围展示 |
-| POST /articles/{id}/publish | `{baseRevision,scope,members?}`。scope 取 self、members、class、site、public。缺省沿用当前范围，初次是 class。members 是本班可匹配的成员标识。明确送审的文章由管理员发布 |
+| POST /articles/{id}/publish | `{baseRevision,scope,members?}`。scope 取 self、members、class、site、public。缺省沿用当前范围，初次是 class。members 是本班可匹配的成员标识。管理员在已登记控制台确认发布 |
 | GET /articles/{id} 或 /articles/{id}/export | 返回已授权的 document、version、revision、scope、status、canEdit、bookmarked、liked、progress。公开链接传 `share`；导出传 `format`，JSON/KMD/Markdown 资源包规则见下 |
 | GET /articles/{id}/access | 每次复验当前凭证或公开 share，返回发布版本及个人互动状态，SQL 仅读元信息。缓存的版本号不同须重新获取正文；撤权和内容关闭返回 404 |
 | GET /articles/{id}/versions 或 /versions/{version} | 发布版本列表或快照，仅作者与本班管理员 |
@@ -33,20 +33,26 @@
 | GET /articles/{id}/assets、/assets/{key} | 前者为编辑用资源列表；后者返回授权图片字节，公开分享须带 share。仅当前发布文稿引用的图片可由读者访问 |
 | DELETE /articles/{id}/assets/{key} | JSON 空对象。当前草稿、保留草稿或任何历史发布仍引用时返回 409 |
 | PUT /articles/{id}/bookmark、/like | `{enabled:true/false}`，更新当前身份的状态 |
-| POST /articles/{id}/read | `{progress:0..1}`，每人每篇一行，最近访问时间与进度覆盖更新 |
-| GET 或 POST /articles/{id}/comments，POST /articles/{id}/corrections | POST 使用 `{text}`。评论只向可读文章的登录成员展示。纠错进入本班管理队列 |
+| POST /articles/{id}/read | `{progress:0..1}` 推进阅读最高进度。附加 `version,blockId,positionRevision` 时以修订号保存本次位置，旧设备打开文章不会清零 |
+| GET /feed | mode 支持 for_you、related、trending。related 需要 article。可带 q、category、collection、tag、limit。续页使用 nextCursor，同一身份和查询有效 15 分钟，过期返回 409，每页重新核对可见性 |
+| GET 或 PUT /preferences | 本人个性化开关 personalized 和最多 32 个学科或标签 interests |
+| PUT 或 POST /articles/{id}/dismiss | `{enabled:true}` 减少此文推荐，false 撤销 |
+| GET /notes/export | 同一数据库快照内导出本人的全部非空记录 |
+| GET /notes | 按修订时间分页读取本人记录，含 article、block、text、revision、updatedAt |
+| GET 或 PUT /notes/{id}/{block} | 按身份独立保存。写入需要 text 和 baseRevision，修订冲突返回 409。已撤回文章的原记录可从个人入口读取、导出或清空 |
+| POST /articles/{id}/corrections | 登录读者通过 `{text}` 私下提交纠错，由本班管理员处理 |
 | GET /articles/{id}/stats | 返回 readers、bookmarks、likes 的汇总。作者和本班管理员可查 |
 | GET /catalog/{categories,collections,templates} | `{items:[{id,name,enabled,document?,shared?}]}`。个人模板对创建者可见 |
 | PUT /catalog/{kind}/{id} | `{name,enabled,document?,shared?}`。管理员管理班级目录。授权创作者可保存与修改自己的自包含模板；管理员可设 shared=true 将模板共享给全班 |
 | GET /admin/creators，PUT /admin/creators/{sid} | 授予或撤销本班创作者资格，写入 `{enabled}` |
-| GET /admin/feedback，PATCH /admin/feedback/{id} | 聚合本班评论与纠错，`{hidden?,resolved?}` 控制显示和处理状态 |
+| GET /admin/feedback，PATCH /admin/feedback/{id} | 读取本班纠错队列，`{hidden?,resolved?}` 控制显示和处理状态 |
 | POST /articles/{id}/recommend，GET /admin/audit | 推荐使用 `{enabled}`，审计列出本班的文章、操作者、动作与时间 |
 
 每次草稿保存、发布、撤回、恢复、回滚、送审均可传 `Idempotency-Key`。同一成员、请求路径、方法、请求体和编号的重试返回原回执；不同内容重用编号返回 409。数据库事务同时写入快照、行版本、受众、审计与回执。并发保存的失败端可下载当前草稿并合并。客户端可以把失败的原始输入留在按身份隔离的恢复区。
 
 ## 定时发布
 
-`GET /me` 的 `scheduleEnabled` 表示当前站点和创作者可用定时发布。三种排程操作只对文章的授权编辑者开放。每篇文章可保留一个待执行排程。
+`GET /me` 的 `scheduleEnabled` 表示本站已启用排程，当前操作者为登记控制台的管理员。执行时重新核验班级角色与排程设备指纹。每篇文章可保留一个待执行排程。
 
 | 请求 | 请求体或效果 |
 | --- | --- |

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 from knowledge_browser import DOCS, EDGE
+from knowledge_fixture import console_context
 from knowledge_fixture import Database, fixture
 
 
@@ -28,6 +29,7 @@ def run():
             ctx = browser.new_context(timezone_id="Asia/Shanghai")
             data = json.dumps({"sid": sid, "token": token})
             ctx.add_init_script("if (window === top) localStorage.setItem('zq_class_identity'," + json.dumps(data) + ")")
+            if token in {'test-admin','test-creator'}: console_context(ctx,site,token)
             page = ctx.new_page()
             page.on("pageerror", lambda err: errors.append(str(err)))
             return page
@@ -73,7 +75,7 @@ def run():
                 checks.append("取消成功，原链接保持不可读")
                 schedule(8)
                 draft = author.context.request
-                hdr = {"X-Class-Token": "test-admin"}
+                hdr = {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
                 deadline = time.monotonic() + 25
                 while True:
                     job = draft.get(site + "/knowledge-api/articles/" + article + "/schedule", headers=hdr).json()["scheduled"]

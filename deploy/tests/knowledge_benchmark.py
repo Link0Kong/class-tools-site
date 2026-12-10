@@ -34,7 +34,7 @@ def measure():
     with temporary_database() as store:
         app = fixture(store)
         with app.test_client() as client:
-            admin = {"X-Class-Token": "test-admin"}
+            admin = {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
             reader = {"X-Class-Token": "test-reader"}
             doc = lesson("quadratic")
             example = doc["blocks"][0]

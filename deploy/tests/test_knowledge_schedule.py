@@ -106,9 +106,9 @@ class ScheduleTest(unittest.TestCase):
         )
         self.assertEqual(self.worker.run_due(), 0)
         self.call("GET", self.root, "test-reader", status=404)
-        self.read("test-reader", 404)
+        self.read("test-reader", 403)
         self.at += timedelta(minutes=1)
-        restored = Scheduler(self.store, self.worker.authority, self.worker.clock)
+        restored = Scheduler(self.store, self.worker.authority, self.worker.clock, self.worker.device_active)
         with ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda w: w.run_due(), (self.worker, restored)))
         self.assertEqual(sum(results), 1)
@@ -165,10 +165,11 @@ class ScheduleTest(unittest.TestCase):
 
     def test_draft_review_manual_release_withdraw_and_archive_invalidate(self):
         self.save(token="test-creator")
-        self.plan(token="test-creator")
+        self.plan(token="test-creator", status=403)
+        self.plan()
         self.save(rev=2, token="test-creator")
         self.check_terminal("cancelled", "draft_changed")
-        self.plan(3, token="test-creator")
+        self.plan(3)
         self.call("POST", self.root + "/review", "test-creator", {"baseRevision": 4})
         self.plan(5, token="test-creator", status=403)
         self.check_terminal("cancelled", "review")
@@ -184,14 +185,12 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.tick(), 0)
         self.call("GET", self.root, "test-reader", status=404)
 
-    def test_local_creator_revocation_cannot_be_undone_by_regrant(self):
-        self.save(token="test-creator")
-        self.plan(token="test-creator")
-        path = "/admin/creators/" + ACCOUNTS["test-creator"].sid
-        self.call("PUT", path, body={"enabled": False})
-        self.call("PUT", path, body={"enabled": True})
-        self.check_terminal("cancelled", "creator_revoked")
-        self.assertEqual(self.tick(), 0)
+    def test_device_revocation_prevents_execution(self):
+        self.save()
+        self.plan()
+        self.worker.device_active = lambda device: False
+        self.assertEqual(self.tick(), 1)
+        self.check_terminal("cancelled", "console_revoked")
         self.call("GET", self.root, "test-reader", status=404)
 
     def test_unavailable_verifier_defers_and_unverified_or_stale_jobs_never_publish(

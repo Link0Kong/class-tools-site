@@ -19,7 +19,7 @@ from knowledge.__main__ import authenticator
 from knowledge.assistant import Assistant, configured_adapter
 from knowledge.protocol import Problem, validate_document
 from knowledge.templates import seed_templates
-from knowledge_fixture import ACCOUNTS, DEPLOY, Database, fixture
+from knowledge_fixture import ACCOUNTS, FIXTURE_CONSOLE, DEPLOY, Database, fixture
 from PIL import Image
 
 LESSONS = DEPLOY.parent / "docs/knowledge-studio/lessons"
@@ -72,6 +72,8 @@ class KnowledgeTest(unittest.TestCase):
     ):
         with self.app.test_client() as client:
             actual = {"X-Class-Token": token} if token else {}
+            if token in {"test-admin", "test-creator", "other-admin"}:
+                actual["X-Knowledge-Console"] = FIXTURE_CONSOLE
             actual.update(headers or {})
             reply = client.open(
                 "/knowledge-api" + path, method=method, json=body, headers=actual
@@ -274,15 +276,12 @@ class KnowledgeTest(unittest.TestCase):
         self.assertEqual(
             self.call("GET", "/articles?view=history", "test-creator").json["total"], 0
         )
-        self.call("POST", path + "/comments", "test-reader", {"text": "已核对公式。"})
-        self.call(
-            "POST", path + "/corrections", "test-reader", {"text": "建议标明单位。"}
-        )
-        comment = self.call("GET", path + "/comments", "test-reader").json["items"][0]
-        self.call("PATCH", "/admin/feedback/" + comment["id"], body={"hidden": True})
-        self.assertEqual(
-            self.call("GET", path + "/comments", "test-reader").json["items"], []
-        )
+        self.call("POST", path + "/comments", "test-reader", {"text":"测试"}, 404)
+        correction = self.call("POST", path + "/corrections", "test-reader", {"text":"建议标明单位。"}).json
+        self.call("GET", path + "/comments", "test-reader", status=404)
+        self.call("GET", "/admin/feedback", "test-reader", status=403)
+        self.call("PATCH", "/admin/feedback/" + correction["id"], body={"resolved":True})
+        self.assertTrue(self.call("GET", "/admin/feedback").json["items"][0]["resolved"])
         self.call("POST", path + "/recommend", body={"enabled": True})
         self.assertEqual(
             self.call("GET", "/articles?view=recommended", "test-reader").json["total"],
@@ -375,18 +374,19 @@ class KnowledgeTest(unittest.TestCase):
 
     def test_template_seed_preserves_edits_and_toggle(self):
         item = self.call("GET", "/catalog/templates").json["items"]
-        self.assertEqual(len(item), 24)
+        self.assertEqual(len(item), 33)
         self.assertEqual(
             sum(i["document"]["metadata"]["templateKind"] == "component" for i in item),
-            14,
+            23,
         )
         chosen = item[0]
         chosen.update(name="本班自定义", enabled=False)
         path = "/catalog/templates/" + chosen["id"]
         self.call("PUT", path, body=chosen)
         seed_templates(self.store, "class")
-        visible = self.call("GET", "/catalog/templates", "test-reader").json["items"]
-        self.assertEqual(len(visible), 23)
+        self.call("GET", "/catalog/templates", "test-reader", status=403)
+        visible = self.call("GET", "/catalog/templates", "test-creator").json["items"]
+        self.assertEqual(len(visible), 32)
         admin_items = self.call("GET", "/catalog/templates?all=1").json["items"]
         self.assertTrue(
             any(i["name"] == "本班自定义" and not i["enabled"] for i in admin_items)
@@ -399,14 +399,7 @@ class KnowledgeTest(unittest.TestCase):
         )
         own = self.call("GET", "/catalog/templates", "test-creator").json["items"]
         self.assertTrue(any(i["id"] == "personal" and not i["shared"] for i in own))
-        self.assertFalse(
-            any(
-                i["id"] == "personal"
-                for i in self.call("GET", "/catalog/templates", "test-reader").json[
-                    "items"
-                ]
-            )
-        )
+        self.call("GET", "/catalog/templates", "test-reader", status=403)
 
     def test_exchange_images_roundtrip_and_rollback(self):
         source = base64.b64encode(

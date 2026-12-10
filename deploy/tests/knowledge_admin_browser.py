@@ -71,6 +71,9 @@ def run():
                 + json.dumps(identity)
                 + ")"
             )
+            if token in {"test-admin","test-creator"}:
+                from knowledge_fixture import console_context
+                console_context(context,site,token)
             page = context.new_page()
             page.set_default_timeout(10000)
             page.on("pageerror", lambda error: errors.append(str(error)))
@@ -159,9 +162,9 @@ def run():
             expect(template).to_have_count(0)
 
             def public_catalog():
-                response = reader.request.get(
+                response = admin.request.get(
                     site + "/knowledge-api/catalog/templates",
-                    headers={"X-Class-Token": "test-reader"},
+                    headers={"X-Class-Token":"test-admin","X-Knowledge-Console":"qa-loopback-console"},
                 )
                 assert response.ok
                 return [
@@ -182,7 +185,7 @@ def run():
                 shared["shared"]
                 and shared["document"]["blocks"][0]["props"]["source"] == REVISED
             )
-            checks.append("创作者保存个人模板；管理员通过管理界面推广后本班成员可获取")
+            checks.append("创作者保存个人模板，管理员通过管理界面推广为控制台共享模板")
 
             author.locator("summary").filter(has_text="更多操作").click()
             button(author, "提交审核").click()
@@ -201,9 +204,7 @@ def run():
             )
             assert private_queue.status == 403
             assert reader.get_by_text(TITLE, exact=True).count() == 0
-            button(author, "发布").click()
-            button(author, "确认发布").click()
-            expect(author.get_by_role("dialog", name="发布设置")).to_contain_text("管理员确认发布")
+            expect(button(author,"发布")).to_have_count(0)
             assert stored()[0]["public_version"] == 0
             checks.append("送审后未出现在成员广场，创作者自行发布被服务端拒绝")
 

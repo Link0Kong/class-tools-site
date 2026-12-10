@@ -1,5 +1,5 @@
 import { main, node, btn, select, route, toast, dateLabel, icon } from "./ui.js";
-import { api, identity, waitSession, nativeMode, embedMode, recoverAll, activeToken, loadArticle } from "./session.js";
+import { api, identity, waitSession, nativeMode, embedMode, consoleMode, recoverAll, activeToken, loadArticle } from "./session.js";
 import { articleAssets, coverId } from "./assets.js";
 
 const statusLabels = {
@@ -90,7 +90,7 @@ function readerSkeleton() {
     node("p", { class: "reader-skeleton-label" }, "正在载入文章与互动内容…"),
   );
 }
-function card(item, view, covers) {
+function card(item, view, covers, hide) {
   const url = route(view === "drafts" ? "edit" : "read", item.id);
   const key = coverId(item.cover);
   const coverBox = node("div", { class: "story-cover" });
@@ -120,6 +120,8 @@ function card(item, view, covers) {
         item.interactive ? node("span", { class: "card-badge" }, icon("bolt"), "互动") : null,
       ),
       node("h2", {}, node("a", { href: url, "data-nav": true }, item.title || "无标题")),
+      item.reason ? node("div", { class: "discovery-reason" }, icon("bookOpen"), item.reason,
+        hide ? btn("减少推荐", () => hide(item), "quiet") : null) : null,
       item.summary ? node("p", { class: "card-summary" }, item.summary) : null,
       node(
         "div",
@@ -175,7 +177,7 @@ async function plaza(ctx, studio = false) {
   const eyebrow = studio ? "作者空间" : "班级知识库";
   const lede = studio
     ? "继续编辑本机草稿或云端草稿，也可以从 Markdown、KMD 或 AI 对话开始一篇新文章。"
-    : "阅读同学与老师发布的可交互讲解，按学科、专栏或标签快速找到需要的内容。";
+    : "按学科、专栏或标签找文章，也可以从推荐和阅读记录继续学习。";
   const header = node(
     "div",
     { class: "page-head" },
@@ -249,17 +251,34 @@ async function plaza(ctx, studio = false) {
     node("div", { class: "filter-selects" }, category, collection, node("div", { class: "tag-wrap" }, icon("tag"), tag)),
     node("div", { class: "filter-actions" }, reset, node("button", { class: "primary", type: "submit" }, icon("search"), "搜索")),
   );
-  main.replaceChildren(header, filterForm, tabs, local, state, list, pages);
+  const feedback = node("div", { class: "discovery-feedback", role: "status" });
+  if (!studio && ctx.me?.feedEnabled) {
+    const member = await import("./member.js");
+    if (!ctx.alive()) return;
+    header.append(node("div",{class:"hero-actions"},btn("阅读偏好",()=>member.interests(start)),btn("实验记录",()=>navigate(route("notes")))));
+  }
+  main.replaceChildren(header, filterForm, tabs, local, feedback, state, list, pages);
+  const cursors = new Map();
+  async function hide(item) {
+    await api("/articles/"+encodeURIComponent(item.id)+"/dismiss","PUT",{enabled:true});
+    if (!ctx.alive()) return;
+    feedback.replaceChildren("已减少推荐《"+item.title+"》",btn("撤销",async()=>{
+      await api("/articles/"+encodeURIComponent(item.id)+"/dismiss","PUT",{enabled:false});
+      feedback.replaceChildren(); start();
+    }));
+    start();
+  }
   let offset = 0,
     seq = 0,
-    view = studio ? "drafts" : "latest",
+    view = studio ? "drafts" : ctx.name === "history" ? "history" : ctx.me?.feedEnabled ? "for_you" : "latest",
     delay,
     covers = [];
   const views = studio
     ? [["drafts", "我的草稿"]]
     : [
+        ...(ctx.me?.feedEnabled ? [["for_you", "为你推荐"]] : []),
         ["latest", "最新发布"],
-        ["recommended", "推荐"],
+        ["recommended", "编辑精选"],
         ["popular", "热门"],
         ["recent", "最近更新"],
         ...(ctx.me
@@ -283,6 +302,7 @@ async function plaza(ctx, studio = false) {
     Boolean(search.value.trim() || tag.value.trim() || category.value || collection.value);
   function start() {
     offset = 0;
+    cursors.clear();
     void load();
   }
   async function load() {
@@ -307,10 +327,13 @@ async function plaza(ctx, studio = false) {
         limit: "24",
         offset: String(offset),
       });
-      const data = await api("/articles?" + qs);
+      const ranked = view === "for_you";
+      if (ranked && cursors.get(offset)) qs.set("cursor",cursors.get(offset));
+      const data = await api((ranked ? "/feed?" : "/articles?") + qs);
       if (!ctx.alive() || thisSeq !== seq) return;
       list.removeAttribute("aria-busy");
-      list.replaceChildren(...data.items.map((i) => card(i, view, covers)));
+      if (ranked) cursors.set(offset+24,data.nextCursor);
+      list.replaceChildren(...data.items.map((i) => card(i, view, covers, ranked ? hide : null)));
       state.textContent = data.total
         ? studio
           ? "共 " + data.total + " 份草稿"
@@ -355,7 +378,7 @@ async function plaza(ctx, studio = false) {
             "arrowLeft",
           ),
         );
-      if (offset + 24 < data.total)
+      if (ranked ? data.nextCursor : offset + 24 < data.total)
         pages.append(
           btn(
             "下一页",
@@ -372,6 +395,7 @@ async function plaza(ctx, studio = false) {
         list.removeAttribute("aria-busy");
         state.textContent = "";
         list.replaceChildren(errorPanel(e));
+        if (e.code === "feed_expired") list.append(btn("刷新推荐",start));
       }
     }
   }
@@ -397,6 +421,15 @@ async function plaza(ctx, studio = false) {
         if (ctx.alive()) for (const it of items) el.append(node("option", { value: it.name }, it.name));
       })
       .catch(() => {});
+  }
+  if (ctx.name === "preferences" && ctx.me?.feedEnabled) (await import("./member.js")).interests(start).catch(e=>toast(e.message));
+  if (!studio && ctx.me?.feedEnabled && ctx.name !== "history") {
+    api("/articles?view=history&limit=4").then(({items})=>{
+      const last=items.find(v=>v.progress<.99);
+      if(ctx.alive() && last)local.append(node("a",{class:"continue-reading",href:route("read",last.id),"data-nav":true},
+        node("span",{},icon("bookOpen"),"继续上次学习"),node("strong",{},last.title),
+        node("small",{},"已读 "+Math.round(last.progress*100)+"%")));
+    }).catch(()=>{});
   }
   if (studio) {
     const records = await recoverAll();
@@ -469,8 +502,10 @@ async function openPage(to, replace = false) {
       } catch (e) {
         if (e.status === 401) {
           if (!aid || !share) throw e;
+          articlePromise = loadArticle(aid, share);
+          articlePromise.catch(() => {});
         } else if (e instanceof TypeError || e.status >= 500) {
-          const local = await recoverAll();
+          const local = consoleMode ? await recoverAll() : [];
           if (!alive()) return;
           if (!local.length) throw e;
           if (name === "recover" && local.some((r) => r.document.id === aid)) {
@@ -494,7 +529,13 @@ async function openPage(to, replace = false) {
       }
     }
     if (!alive()) return;
+    if (consoleMode && me?.canCreate) {
+      const nav = document.querySelector("header nav");
+      for (const [section,label] of [["studio","创作工作台"],["admin","内容管理"]])
+        if (!nav.querySelector('a[href="#'+section+'"]') && (section !== "admin" || me.isAdmin)) nav.append(node("a",{href:"#"+section},label));
+    }
     for (const a of document.querySelectorAll("nav a")) {
+      if (a.hash === "#studio" || a.hash === "#admin") a.hidden = !(consoleMode && me?.canCreate && (a.hash !== "#admin" || me?.isAdmin));
       a.removeAttribute("aria-current");
       const target =
         name === "read" ? "square" : ["edit", "new", "import", "recover"].includes(name) ? "studio" : name;
@@ -517,11 +558,12 @@ async function openPage(to, replace = false) {
       close = await (await import("./reader.js")).reader(ctx);
     } else if (["studio", "edit", "new", "import", "recover", "admin"].includes(name)) {
       if (!me) throw Object.assign(Error("请先登录班级工具站。"), { status: 401 });
-      if (!me.canCreate || (name === "admin" && !me.isAdmin)) throw Error("当前账号没有此项创作或管理权限。");
+      if (!consoleMode || !me.canCreate || (name === "admin" && !me.isAdmin)) { navigate(route("square"), true); return; }
       if (name === "studio") close = await plaza(ctx, true);
       else if (name === "admin") close = await (await import("./admin.js")).admin(ctx);
       else close = await (await import("./editor.js")).editor(ctx);
-    } else close = await plaza(ctx);
+    } else if (name === "notes" && me) await (await import("./member.js")).personalNotes(main, alive);
+    else close = await plaza(ctx);
     if (alive()) cleanup = close || (() => {});
     else close?.();
   } catch (e) {

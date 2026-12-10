@@ -1,5 +1,5 @@
 /* Public shell only. Every document, image, export and ACL request goes to the API. */
-const cacheName = "ct-knowledge-static-v1";
+const cacheName = "ct-knowledge-static-v2";
 const base = new URL("./", self.location.href);
 const shell = [
   "./",
@@ -10,6 +10,11 @@ const shell = [
   "studio.css",
   "editor.js",
   "authoring.js",
+  "member.js",
+  "learning-form.js",
+  "core/learning-types.js",
+  "core/learning-model.js",
+  "core/learning-reader.js",
   "chatgpt.js",
   "reader.js",
   "core/index.js",

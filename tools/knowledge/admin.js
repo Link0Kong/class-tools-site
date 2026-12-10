@@ -27,7 +27,7 @@ export async function admin(ctx) {
     ["collections", "专栏"],
     ["templates", "模板"],
     ["creators", "创作者权限"],
-    ["feedback", "评论与纠错"],
+    ["feedback", "成员纠错"],
     ["compatibility", "组件协议"],
     ["audit", "操作审计"],
   ];
@@ -319,7 +319,7 @@ export async function admin(ctx) {
                   node(
                     "div",
                     {},
-                    node("b", {}, i.kind === "corrections" ? "纠错" : "评论"),
+                    node("b", {}, "纠错"),
                     node("p", {}, i.text),
                     node("small", {}, i.author),
                   ),

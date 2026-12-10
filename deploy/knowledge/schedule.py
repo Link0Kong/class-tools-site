@@ -129,7 +129,8 @@ def create_schedule(db, who, aid, body, token, current):
 
 
 class Scheduler:
-    def __init__(self, database, authority, clock=None):
+    def __init__(self, database, authority, clock=None, device_active=None):
+        self.device_active = device_active
         self.database = database
         self.authority = authority
         self.clock = clock or (lambda: datetime.now(UTC))
@@ -201,9 +202,13 @@ class Scheduler:
         from .app import audience, editor, fetch_article, publish
 
         aid = job["article"]
+        binding = db.one("SELECT fingerprint FROM knowledge_schedule_devices WHERE article=? AND job=?", (aid,job["id"]))
+        if not binding or not self.device_active or not self.device_active(binding["fingerprint"]):
+            return "console_revoked"
         row = fetch_article(db, aid)
         if (
             not who
+            or not who.admin
             or who.sid != job["actor"]
             or who.class_id != job["class_id"]
             or not editor(db, who, row)

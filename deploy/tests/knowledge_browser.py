@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright, expect
 from werkzeug.serving import make_server
+from knowledge_fixture import console_context
 from knowledge_fixture import fixture, Database
 
 WEB = Path(__file__).resolve().parents[2]
@@ -37,6 +38,7 @@ def run():
                                       color_scheme="dark" if mobile else "light", reduced_motion="reduce",
                                       permissions=["clipboard-read","clipboard-write"])
             ctx.add_init_script("if (window === window.top) localStorage.setItem('zq_class_identity',"+json.dumps(json.dumps({"sid":sid,"token":token}))+")")
+            if token in {'test-admin','test-creator'}: console_context(ctx,site,token)
             page = ctx.new_page()
             page.on("pageerror",lambda e: errors.append(str(e)))
             page.set_default_timeout(9000)

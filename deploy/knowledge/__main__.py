@@ -11,6 +11,7 @@ from task_ai_app import post_json
 
 from .app import Identity, create_app
 from .assistant import configured_adapter
+from .console_access import registered_console
 from .protocol import Problem
 from .schedule import database_authority
 from .store import Database
@@ -96,6 +97,7 @@ def main():
             os.environ.get("KNOWLEDGE_STATIC_DIR"),
             configured_adapter(),
             schedule_authority,
+            registered_console(os.environ.get("KNOWLEDGE_CONSOLE_REGISTRY", "/etc/class-tools/knowledge-consoles.json")),
         )
         scheduler = app.extensions["knowledge_scheduler"]
         with scheduler.running() if scheduler else nullcontext():

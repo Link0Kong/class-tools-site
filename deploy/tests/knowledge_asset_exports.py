@@ -34,7 +34,7 @@ def run():
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         app = fixture(Database(str(Path(tmp) / "images.db")))
         base = "/knowledge-api/articles/" + doc["id"]
-        admin = {"X-Class-Token": "test-admin"}
+        admin = {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
         with app.test_client() as client:
             res = client.put(base + "/draft", json={"baseRevision": 0, "document": doc}, headers=admin)
             assert res.status_code == 200, res.json

@@ -2,6 +2,8 @@ import { registry } from "./registry.js";
 import { md, csv, htmlText } from "./vendor/text.js";
 import { validateExchange, byteLength, MAX_FILE_BYTES } from "./exchange.js";
 export { registry };
+import { expression } from "./expression.js";
+import { learningLabels, learningSummary, units } from "./learning-types.js";
 export const PROTOCOL = 1;
 const uid = () =>
   globalThis.crypto?.randomUUID?.() ??
@@ -38,8 +40,8 @@ export function createBlock(type = "markdown") {
     props: clone(entry?.defaults ?? {}),
     layout: {},
     theme: {},
-    alt: "",
-    fallback: "",
+    alt: learningLabels[type] || "",
+    fallback: learningLabels[type] ? learningSummary(type, entry.defaults).join("\n") : "",
     assets: [],
   };
 }
@@ -56,13 +58,14 @@ function validate(schema, value, path, issue) {
   if (schema.enum && !schema.enum.includes(value)) issue(path, "允许值：" + schema.enum.join(" / "));
   if (
     kind === "string" &&
-    (value.length > (schema.maxLength ?? 100000) ||
+    (value.length < (schema.minLength ?? 0) || value.length > (schema.maxLength ?? 100000) ||
       (schema.pattern && !new RegExp(schema.pattern).test(value)))
   )
     issue(path, "文字长度或格式不符合要求");
-  if (kind === "number" && (!Number.isFinite(value) || value < (schema.minimum ?? -Infinity)))
+  if (kind === "number" && (!Number.isFinite(value) || value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity)))
     issue(path, "数值超出范围");
   if (kind === "array") {
+    if (value.length < (schema.minItems ?? 0)) issue(path, "项目数量不足");
     if (value.length > (schema.maxItems ?? 2048)) {
       issue(path, "项目数量超限");
       return;
@@ -75,6 +78,7 @@ function validate(schema, value, path, issue) {
       const field = Object.hasOwn(schema.properties ?? {}, k)
         ? schema.properties[k]
         : schema.additionalProperties;
+      if (field === false) issue(path + "." + k, "未知字段");
       if (field && typeof field === "object") validate(field, v, path + "." + k, issue);
     }
   }
@@ -105,7 +109,34 @@ function validateTree(doc, issues) {
         add(loc, "当前阅读器使用该组件的降级说明", "warning");
         return;
       }
+      const countBefore=issues.length;
       validate(registry[b.type].schema, b.props, loc + ".props", add);
+      if (learningLabels[b.type] && countBefore===issues.length && (!b.fallback ||
+          b.fallback===learningSummary(b.type,registry[b.type].defaults).join("\n")))
+        b.fallback=learningSummary(b.type,b.props).join("\n").slice(0,10000);
+      if (learningLabels[b.type] && countBefore===issues.length) {
+        const p=b.props;
+        if (b.type==="branching") {
+          const nodes=new Map(p.nodes.map(n=>[n.id,n])), reached=new Set();
+          function visit(key,active) {
+            if (active.has(key) || !nodes.has(key)) return false;
+            if (reached.has(key)) return true;
+            const path=new Set(active);path.add(key);
+            if (!nodes.get(key).choices.every(c=>visit(c.to,path)))return false;
+            reached.add(key);return true;
+          }
+          if (!visit(p.start,new Set()) || nodes.size!==p.nodes.length || reached.size!==nodes.size) add(loc+".props.nodes","分支目标无效、循环或不可达");
+        }
+        if (b.type==="unit-converter" && (![p.from,p.to].every(u=>Object.hasOwn(units[p.dimension],u)))) add(loc+".props","单位必须属于同一量纲");
+        if (b.type==="order-practice" && new Set(p.steps).size!==p.steps.length) add(loc+".props.steps","排序步骤需可区分");
+        if (b.type==="linear-fit" && new Set(p.points.map(point=>point.x)).size<2) add(loc+".props.points","至少需要两个不同的横坐标");
+        if (b.type==="parameter-sweep") {
+          try {
+            if(p.from===p.to || !/^[\da-z+*/^%().,\s-]+$/i.test(p.expression))throw Error();
+            expression(p.expression)({x:p.from});
+          } catch {add(loc+".props.expression","请检查数学表达式、自变量 x 与扫描区间");}
+        }
+      }
       if (b.type === "mermaid" && !validMermaid(b.props.source))
         add(loc + ".props.source", "不允许图表配置、外部链接或交互指令");
       if (
@@ -151,6 +182,7 @@ export function importContent(input, filename = "") {
   const append = (type, props) => {
     const b = createBlock(type);
     b.props = props;
+    if (learningLabels[type]) b.fallback = "";
     document.blocks.push(b);
     return b;
   };

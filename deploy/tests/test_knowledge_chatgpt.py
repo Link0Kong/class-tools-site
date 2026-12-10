@@ -192,7 +192,7 @@ class ShareTest(unittest.TestCase):
                 return client.post(
                     "/knowledge-api/import/chatgpt",
                     json={"url": URL},
-                    headers={"X-Class-Token": token} if token else {},
+                    headers={"X-Class-Token": token, "X-Knowledge-Console":"qa-loopback-console"} if token else {},
                 )
 
             self.assertEqual(fetch(None).status_code, 401)

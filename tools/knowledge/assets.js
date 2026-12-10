@@ -1,4 +1,4 @@
-import { activeToken, articlePath, rejectSessionToken } from "./session.js";
+import { viewHeaders, activeToken, articlePath, rejectSessionToken } from "./session.js";
 export function coverId(value) {
   if (value && typeof value === "object") value = value.id;
   if (typeof value !== "string") return "";
@@ -23,7 +23,7 @@ export function articleAssets(articleId, share = "") {
         articlePath(articleId, "/assets/" + encodeURIComponent(aid)) +
         (share ? "?share=" + encodeURIComponent(share) : "");
       const r = await fetch(url, {
-        headers: token ? { "X-Class-Token": token } : {},
+        headers: { ...viewHeaders(), ...(token ? { "X-Class-Token": token } : {}) },
         credentials: "omit",
         redirect: "error",
         cache: "no-store",

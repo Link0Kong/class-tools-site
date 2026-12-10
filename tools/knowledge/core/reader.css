@@ -789,3 +789,8 @@
     break-inside: avoid;
   }
 }
+.ks-learning {border-inline-start:3px solid var(--accent,currentColor);padding:.5rem 1rem}
+.ks-learning h3 {margin:.2em 0 .7em}.ks-learning p {margin:.45em 0;overflow-wrap:anywhere}
+.ks-learning-fields {display:flex;flex-wrap:wrap;gap:.7em}.ks-learning-fields label {display:grid;gap:.25em}
+.ks-learning input,.ks-learning select,.ks-learning textarea {font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.4em;padding:.4em}
+.ks-learning textarea {display:block;width:100%;box-sizing:border-box}.ks-learning pre {white-space:pre-wrap}.ks-learning output {padding:.4em}

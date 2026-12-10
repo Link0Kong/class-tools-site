@@ -156,6 +156,10 @@ export async function reader(ctx) {
   const stop = renderDocument(body, doc, {
     resolveAsset: assets.resolveAsset,
     authorizeExport: () => authorizeExport("component"),
+    notes: me && !response.offline ? block => {
+      const path="/notes/"+encodeURIComponent(aid)+"/"+encodeURIComponent(block)+args;
+      return {get:()=>api(path),save:(text,baseRevision)=>api(path,"PUT",{text,baseRevision})};
+    } : null,
     theme: document.documentElement.dataset.theme,
   });
   let attachMenu = null;
@@ -457,64 +461,20 @@ export async function reader(ctx) {
     me ? engage("like", "liked", "点赞", "已点赞") : null,
   );
   actions.append(actionsMain, actionsAside);
-  async function comments() {
-    const result = await api(endpoint("/comments"));
-    if (!alive()) return;
-    const input = node("textarea", {
-      rows: 3,
-      maxlength: 2000,
-      placeholder: "写下评论或指出需要更正的内容",
-      "aria-label": "评论或纠错内容",
-    });
-    const send = async (kind) => {
-      if (!input.value.trim()) throw Error("请填写内容");
-      await api(endpoint("/" + kind), "POST", { text: input.value.trim() });
-      toast(kind === "comments" ? "评论已提交" : "纠错已提交");
-      await comments();
-    };
-    feedback.replaceChildren(
-      node(
-        "div",
-        { class: "discuss-head" },
-        node("h2", {}, "讨论与纠错"),
-        node("span", { class: "count-pill" }, result.items.length + " 条"),
-      ),
-      ...result.items.map((c) =>
-        node(
-          "div",
-          { class: "comment" },
-          node("span", { class: "avatar", "aria-hidden": "true" }, String(c.author || "读").slice(0, 1)),
-          node(
-            "div",
-            { class: "comment-body" },
-            node("div", { class: "comment-meta" }, node("b", {}, c.author)),
-            node("p", {}, c.text),
-          ),
-        ),
-      ),
-      node(
-        "div",
-        { class: "comment-form" },
-        input,
-        node(
-          "div",
-          { class: "actions" },
-          btn("发表评论", () => send("comments"), "primary", "comment"),
-          btn("提交纠错", () => send("corrections"), "", "check"),
-        ),
-      ),
-    );
+  if (me) {
+    const input=node("textarea",{rows:3,maxlength:4000,placeholder:"指出具体段落和需要更正之处","aria-label":"私下纠错内容"});
+    feedback.append(node("details",{},node("summary",{},"向管理员纠错"),input,btn("提交纠错",async()=>{
+      if(!input.value.trim()) throw Error("请填写纠错内容");
+      await api(endpoint("/corrections"),"POST",{text:input.value.trim()}); input.value=""; toast("纠错已发给管理员");
+    })));
+    if(me.feedEnabled) api("/feed?"+new URLSearchParams({mode:"related",article:aid,limit:"4",...(share?{share}:{})})).then(data=>{
+      if(alive() && data.items.length)feedback.append(node("section",{class:"related-reading"},node("h2",{},"延伸阅读"),
+        ...data.items.map(item=>node("a",{href:route("read",item.id),"data-nav":true},item.title,node("small",{},item.reason)))));
+    }).catch(()=>{});
   }
-  if (me)
-    comments().catch((e) => {
-      if (alive())
-        feedback.replaceChildren(
-          node("div", { class: "discuss-head" }, node("h2", {}, "讨论与纠错")),
-          node("p", { class: "err" }, e.message),
-          btn("重试评论", comments, "", "refresh"),
-        );
-    });
-  const initialProgress = Number(response.progress || 0);
+  const initialProgress = Number(response.position ?? response.progress ?? 0);
+  let positionRevision = response.positionRevision || 0;
+  let positionLocked = false;
   let last = initialProgress,
     readTimer,
     tocFrame = 0,
@@ -534,6 +494,18 @@ export async function reader(ctx) {
       else link.removeAttribute("aria-current");
     }
   }
+  let savingPosition=false, pendingPosition=null;
+  async function savePosition(value) {
+    if(positionLocked || !alive())return;
+    if(savingPosition){pendingPosition=value;return;}
+    savingPosition=true;
+    try {
+      const current=[...paper.querySelectorAll("[data-block-id]")].filter(el=>el.getBoundingClientRect().top<200).at(-1);
+      const row=await api(endpoint("/read"),"POST",{progress:value,version:response.version,blockId:current?.dataset.blockId || "",positionRevision});
+      positionRevision=row.positionRevision; last=value;
+    } catch(e){ if(e.status===409)positionLocked=true; }
+    finally { savingPosition=false; if(pendingPosition!==null){const next=pendingPosition;pendingPosition=null;void savePosition(next);} }
+  }
   const scroll = (event) => {
     const max = document.documentElement.scrollHeight - innerHeight;
     const value = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 1;
@@ -545,9 +517,7 @@ export async function reader(ctx) {
       clearTimeout(readTimer);
       readTimer = setTimeout(() => {
         if (alive())
-          api(endpoint("/read"), "POST", { progress: value })
-            .then(() => (last = value))
-            .catch(() => {});
+          savePosition(value);
       }, 950);
     }
     if (!tocFrame)
@@ -562,7 +532,11 @@ export async function reader(ctx) {
       actionsAside.prepend(
         btn(
           "继续上次阅读",
-          () => window.scrollTo(0, initialProgress * (document.documentElement.scrollHeight - innerHeight)),
+          () => {
+            const target=response.blockId && response.positionVersion===response.version &&
+              [...paper.querySelectorAll("[data-block-id]")].find(e=>e.dataset.blockId===response.blockId);
+            if(target)target.scrollIntoView();else window.scrollTo(0,initialProgress*(document.documentElement.scrollHeight-innerHeight));
+          },
           "",
           "bookOpen",
         ),

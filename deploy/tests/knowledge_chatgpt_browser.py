@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from knowledge_browser import EDGE
+from knowledge_fixture import console_context
 from knowledge_fixture import Database, fixture
 from knowledge_paste_browser import button, save
 from playwright.sync_api import expect, sync_playwright
@@ -74,6 +75,7 @@ def run(public_url):
                 + json.dumps(json.dumps({"sid": "99990003", "token": "test-creator"}))
                 + ")"
             )
+            console_context(ctx,site,'test-creator')
             page = ctx.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -101,7 +103,7 @@ def run(public_url):
             client = app.test_client()
             endpoint = "/knowledge-api/articles/" + aid
             doc = client.get(
-                endpoint + "/draft", headers={"X-Class-Token": "test-creator"}
+                endpoint + "/draft", headers={"X-Class-Token": "test-creator", "X-Knowledge-Console": "qa-loopback-console"}
             ).json["document"]
             blocks = doc["blocks"]
             assert (
@@ -131,6 +133,10 @@ def run(public_url):
                     "source": "print(2 * 3)",
                 }
                 assert mock.call_count == 1
+                approver = browser.new_context()
+                console_context(approver,site,"test-admin")
+                page = approver.new_page()
+                page.goto(site+"/knowledge/?article="+aid+"#edit")
                 button(page, "发布").click()
                 page.get_by_label("可见范围").select_option("class")
                 button(page, "确认发布").click()

@@ -13,6 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from knowledge_browser import DOCS, EDGE
+from knowledge_fixture import console_context
 from knowledge_fixture import Database, fixture
 
 
@@ -94,6 +95,7 @@ def run():
                                       reduced_motion="reduce", color_scheme="dark" if width < 500 else "light")
             ctx.add_init_script("localStorage.setItem('zq_class_identity',"
                                 + json.dumps(json.dumps({"sid": sid, "token": token})) + ")")
+            if token in {'test-admin','test-creator'}: console_context(ctx,site,token)
             p = ctx.new_page()
             p.set_default_timeout(12000)
             p.on("pageerror", lambda error: errors.append(str(error)))
@@ -103,7 +105,7 @@ def run():
         member = session("test-reader", "99990002", 390)
         creator.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=site)
         client = app.test_client()
-        admin = {"X-Class-Token": "test-admin"}
+        admin = {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
         reader = {"X-Class-Token": "test-reader"}
         try:
             creator.goto(site + "/knowledge/#new")

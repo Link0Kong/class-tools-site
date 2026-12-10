@@ -15,12 +15,37 @@ from knowledge.schedule import proof_for
 from knowledge.store import Database
 from knowledge.templates import seed_templates
 
+FIXTURE_CONSOLE = "qa-loopback-console"
+
 ACCOUNTS = {
     "test-admin": Identity("99990001", "测试管理员", "class", True),
     "test-reader": Identity("99990002", "测试读者", "class"),
     "test-creator": Identity("99990003", "测试作者", "class"),
     "test-outsider": Identity("99990004", "测试外班成员", "other"),
 }
+
+
+def console_context(context, site, token):
+    """Playwright counterpart of the native host, limited to the disposable loopback server."""
+    from hashlib import sha256
+    from urllib.parse import urlsplit
+    if urlsplit(site).hostname != "127.0.0.1" or token not in {"test-admin","test-creator","test-rotated"}:
+        raise ValueError("fictional loopback console required")
+    alias = sha256(("knowledge-draft:"+token).encode()).hexdigest()
+    context.add_init_script("""
+      if(window===top && location.pathname==='/knowledge/') {
+        window.chrome=window.chrome || {};
+        window.chrome.webview={};
+        window.__ctKnowledgeAccount='%s';window.__ctKnowledgeView='fixture-view';
+        const u=new URL(location.href);u.searchParams.set('console','1');history.replaceState(null,'',u);
+      }
+    """ % alias)
+    def route_api(route):
+        headers = dict(route.request.headers)
+        if headers.pop("x-knowledge-view", "") == "fixture-view":
+            headers.update({"X-Class-Token":token, "X-Knowledge-Console":FIXTURE_CONSOLE})
+        route.continue_(headers=headers)
+    context.route(site+"/knowledge-api/**", route_api)
 
 
 class PrivateRequestLog(WSGIRequestHandler):
@@ -56,8 +81,12 @@ def fixture(database, assistant=None, schedule=True):
         if callable(schedule)
         else None
     )
+    def verify_console(value):
+        return "qa-device" if value in {FIXTURE_CONSOLE, "e" * 64} else None
+    verify_console.accepts = lambda fingerprint: fingerprint == "qa-device"
     return create_app(
-        database, ACCOUNTS.get, assistant=assistant, schedule_authority=verify
+        database, ACCOUNTS.get, assistant=assistant, schedule_authority=verify,
+        console_verify=verify_console
     )
 
 

@@ -72,7 +72,7 @@ def main():
         tempfile.TemporaryDirectory() as td,
     ):
         client = fixture(source).test_client()
-        admin = {"X-Class-Token": "test-admin"}
+        admin = {"X-Class-Token": "test-admin", "X-Knowledge-Console": "qa-loopback-console"}
         member = {"X-Class-Token": "test-reader"}
         doc = lesson()
         doc["assets"] = ["picture"]

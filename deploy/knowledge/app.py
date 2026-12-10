@@ -14,6 +14,9 @@ from flask import Flask, Response, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from .chatgpt_share import read_share
+from .console_access import member_request
+from .discovery import register_discovery
+from .notebook import register_notebook
 from .exchange import append_exchange, image_payload, prepare_exchange, put_asset
 from .schedule import (
     Scheduler,
@@ -200,7 +203,15 @@ def activity(db, who, aid):
         "bookmarked": bool(row and row["bookmarked"]),
         "liked": bool(row and row["liked"]),
         "progress": row["progress"] if row else 0,
+        **reading_position(db, who, aid),
     }
+
+
+def reading_position(db, who, aid):
+    row = who and db.one("SELECT position,block_id,version,revision FROM knowledge_positions WHERE article=? AND sid=?",
+                         (aid, who.account_key))
+    return {"position": row["position"], "blockId": row["block_id"], "positionVersion": row["version"],
+            "positionRevision": row["revision"]} if row else {}
 
 
 def check_assets(db, doc, aid):
@@ -312,7 +323,8 @@ def card(doc):
                 "interactive",
                 "quiz",
                 "animation",
-                "code-trace",
+                "code-trace", "flashcards", "order-practice", "branching", "parameter-sweep",
+                "linear-fit", "unit-converter", "lab-notebook",
                 "controls",
             }
             for b in doc["blocks"]
@@ -462,10 +474,10 @@ def check_components(db, who, doc):
 
 
 def create_app(
-    database, authenticate, static_folder=None, assistant=None, schedule_authority=None
+    database, authenticate, static_folder=None, assistant=None, schedule_authority=None, console_verify=None
 ):
     app = Flask(__name__, static_folder=None)
-    scheduler = Scheduler(database, schedule_authority) if schedule_authority else None
+    scheduler = Scheduler(database, schedule_authority, device_active=getattr(console_verify, "accepts", None)) if schedule_authority else None
     app.extensions["knowledge_scheduler"] = scheduler
     app.json.ensure_ascii = False
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY
@@ -519,6 +531,10 @@ def create_app(
         g.who = authenticate(token) if token else None
         if token and not g.who:
             raise Problem(401, "unauthorized", "班级凭据已失效")
+        g.console = console_verify(request.headers.get("X-Knowledge-Console", "")) if g.who and console_verify else None
+        if request.endpoint and not member_request(app.view_functions[request.endpoint].__name__) and not g.console:
+            require(g.who)
+            deny()
 
     def endpoint(path, method="GET"):
         def register(fn):
@@ -550,7 +566,7 @@ def create_app(
                         inspect_tree(validate_body)
                 else:
                     body = {}
-                with database.transaction(write=write) as db:
+                with database.transaction(write=write or fn.__name__ == "feed") as db:
                     key = (
                         request.headers.get("Idempotency-Key")
                         if write
@@ -594,6 +610,8 @@ def create_app(
                                 "cancel_schedule",
                             }:
                                 edit_article(db, g.who, kw["aid"])
+                            if fn.__name__ in {"publish_article", "rollback", "enqueue"}:
+                                admin(g.who)
                             return jsonify(json.loads(prior["response"])), prior["code"]
                     if write and db.postgres and "aid" in kw:
                         db.execute(
@@ -625,10 +643,14 @@ def create_app(
             "sid": who.sid,
             "name": who.name,
             "classId": who.class_id,
-            "canCreate": can_create(db, who),
-            "isAdmin": who.admin,
-            "scheduleEnabled": scheduler is not None and can_create(db, who),
-            "aiEnabled": assistant is not None and can_create(db, who),
+            "canCreate": bool(g.console and can_create(db, who)),
+            "console": bool(g.console),
+            "localSession": hashlib.sha256(("knowledge-draft:" + (request.headers.get("X-Class-Token") or
+                                     request.headers.get("X-Device-Id") or "")).encode()).hexdigest() if g.console else None,
+            "feedEnabled": True,
+            "isAdmin": bool(g.console and who.admin),
+            "scheduleEnabled": bool(g.console and scheduler is not None and who.admin),
+            "aiEnabled": bool(g.console and assistant is not None and can_create(db, who)),
         }
 
     @endpoint("/compatibility")
@@ -861,6 +883,7 @@ def create_app(
 
     @endpoint("/articles/<aid>/publish", "POST")
     def publish_article(db, who, body, aid):
+        admin(who)
         row = edit_article(db, who, aid)
         check_revision(body, row)
         if row["status"] == "archived":
@@ -881,12 +904,16 @@ def create_app(
 
     @endpoint("/articles/<aid>/schedule", "POST")
     def enqueue(db, who, body, aid):
+        admin(who)
         if scheduler is None:
             raise Problem(503, "schedule_disabled", "本站未配置定时发布的身份复核服务")
         token = request.headers.get("X-Class-Token") or request.headers.get(
             "X-Device-Id"
         )
-        return create_schedule(db, who, aid, body, token, scheduler.clock())
+        value = create_schedule(db, who, aid, body, token, scheduler.clock())
+        db.execute("INSERT INTO knowledge_schedule_devices VALUES(?,?,?) ON CONFLICT(article) DO UPDATE SET "
+                   "job=excluded.job,fingerprint=excluded.fingerprint", (aid, value["scheduled"]["id"], g.console))
+        return value
 
     @endpoint("/articles/<aid>/schedule/cancel", "POST")
     def cancel_schedule(db, who, body, aid):
@@ -935,6 +962,7 @@ def create_app(
 
     @endpoint("/articles/<aid>/rollback", "POST")
     def rollback(db, who, body, aid):
+        admin(who)
         row = edit_article(db, who, aid)
         check_revision(body, row)
         if row["status"] == "archived":
@@ -1003,12 +1031,12 @@ def create_app(
             "id": aid,
             "version": row["public_version"],
             "revision": row["revision"]
-            if editor(db, who, row)
+            if g.console and editor(db, who, row)
             else row["public_version"],
             "status": released_status(row),
             "scope": row["scope"],
             "share": row["share"] if row["scope"] == "public" else "",
-            "canEdit": editor(db, who, row),
+            "canEdit": bool(g.console and editor(db, who, row)),
             "publishedAt": row["published_at"],
             "updatedAt": row["released_at"],
             **activity(db, who, aid),
@@ -1022,6 +1050,8 @@ def create_app(
             response["document"] = doc
         return response
 
+    register_discovery(endpoint)
+    register_notebook(endpoint)
     register_lists(endpoint)
     register_interaction(endpoint)
     register_catalog(endpoint)
@@ -1113,7 +1143,7 @@ def register_lists(endpoint):
         rows = db.all(
             f"SELECT {card_col} AS card,a.status,a.revision,a.public_version,a.updated_at,a.recommended,"
             "(SELECT created_at FROM knowledge_versions f WHERE f.article=a.id AND f.version=1) AS published_at,"
-            "v.created_at AS released_at,u.liked,u.bookmarked"
+            "v.created_at AS released_at,u.liked,u.bookmarked,u.progress"
             + join
             + "WHERE "
             + predicate
@@ -1132,6 +1162,7 @@ def register_lists(endpoint):
                     "recommended": bool(r["recommended"]),
                     "bookmarked": bool(r["bookmarked"]),
                     "liked": bool(r["liked"]),
+                    "progress": r["progress"] or 0,
                     "publishedAt": r["published_at"],
                     "updatedAt": r["updated_at"] if drafts else r["released_at"],
                 }
@@ -1156,49 +1187,56 @@ def register_interaction(endpoint):
 
     @endpoint("/articles/<aid>/read", "POST")
     def record_read(db, who, body, aid):
-        published(db, who, aid)
+        publication = published(db, who, aid)
         progress = body.get("progress", 0)
         if type(progress) not in (int, float) or not 0 <= progress <= 1:
             invalid("progress", "阅读进度范围为 0–1")
         db.execute(
             "INSERT INTO knowledge_activity(article,sid,progress,last_read) VALUES(?,?,?,?) "
-            "ON CONFLICT(article,sid) DO UPDATE SET progress=excluded.progress,last_read=excluded.last_read",
+            "ON CONFLICT(article,sid) DO UPDATE SET progress=CASE WHEN excluded.progress>knowledge_activity.progress "
+            "THEN excluded.progress ELSE knowledge_activity.progress END,last_read=excluded.last_read",
             (aid, who.account_key, progress, now()),
         )
-        return {"progress": progress}
+        if "positionRevision" in body:
+            revision = body["positionRevision"]
+            if (
+                type(revision) is not int
+                or revision < 0
+                or body.get("version") != publication["public_version"]
+            ):
+                raise Problem(409, "position_changed", "阅读版本已变化")
+            block = body.get("blockId", "")
+            if block:
+                identifier(block, "blockId")
+            elif block != "":
+                invalid("blockId", "阅读位置无效")
+            params = (aid, who.account_key, progress, block, publication["public_version"])
+            if revision == 0:
+                saved = db.execute(
+                    "INSERT INTO knowledge_positions(article,sid,position,block_id,version,revision) "
+                    "VALUES(?,?,?,?,?,1) ON CONFLICT DO NOTHING",
+                    params,
+                )
+            else:
+                saved = db.execute(
+                    "UPDATE knowledge_positions SET position=?,block_id=?,version=?,revision=revision+1 "
+                    "WHERE article=? AND sid=? AND revision=?",
+                    (*params[2:], *params[:2], revision),
+                )
+            if saved.rowcount != 1:
+                raise Problem(409, "position_changed", "另一设备已更新阅读位置")
+        return activity(db, who, aid)
 
-    @endpoint("/articles/<aid>/<any(comments,corrections):kind>", "POST")
-    def write_feedback(db, who, body, aid, kind):
+    @endpoint("/articles/<aid>/corrections", "POST")
+    def write_feedback(db, who, body, aid):
         published(db, who, aid)
         text = string(body.get("text"), "text", 4000, True)
         fid = uuid4().hex
         db.execute(
             "INSERT INTO knowledge_feedback(id,article,sid,author_name,kind,body,created_at) VALUES(?,?,?,?,?,?,?)",
-            (fid, aid, who.sid, who.name, kind, text.strip(), now()),
+            (fid, aid, who.sid, who.name, "corrections", text.strip(), now()),
         )
         return {"id": fid}
-
-    @endpoint("/articles/<aid>/comments")
-    def comments(db, who, body, aid):
-        require(who)
-        published(db, who, aid)
-        limit, offset = bounds()
-        rows = db.all(
-            "SELECT id,author_name,body,created_at FROM knowledge_feedback WHERE article=? AND kind='comments'"
-            " AND hidden=0 ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
-            (aid, limit, offset),
-        )
-        return {
-            "items": [
-                {
-                    "id": r["id"],
-                    "author": r["author_name"],
-                    "text": r["body"],
-                    "createdAt": r["created_at"],
-                }
-                for r in rows
-            ]
-        }
 
     @endpoint("/articles/<aid>/stats")
     def stats(db, who, body, aid):
@@ -1229,7 +1267,7 @@ def register_interaction(endpoint):
         limit, offset = bounds()
         rows = db.all(
             "SELECT f.* FROM knowledge_feedback f JOIN knowledge_articles a ON a.id=f.article "
-            "WHERE a.class_id=? ORDER BY f.created_at DESC LIMIT ? OFFSET ?",
+            "WHERE a.class_id=? AND f.kind='corrections' ORDER BY f.created_at DESC LIMIT ? OFFSET ?",
             (who.class_id, limit, offset),
         )
         return {
@@ -1253,7 +1291,7 @@ def register_interaction(endpoint):
         admin(who)
         row = db.one(
             "SELECT f.* FROM knowledge_feedback f JOIN knowledge_articles a ON a.id=f.article "
-            "WHERE f.id=? AND a.class_id=?",
+            "WHERE f.id=? AND a.class_id=? AND f.kind='corrections'",
             (fid, who.class_id),
         )
         if not row:
@@ -1429,7 +1467,7 @@ def register_assets(endpoint):
     @endpoint("/articles/<aid>/assets/<key>")
     def asset(db, who, body, aid, key):
         row = fetch_article(db, aid)
-        if not editor(db, who, row):
+        if not g.console or not editor(db, who, row):
             release = published(db, who, aid, content=True)
             if key not in asset_ids(
                 json.loads(release["document"]).get("assets", []), "assets"

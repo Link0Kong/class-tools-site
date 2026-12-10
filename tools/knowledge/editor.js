@@ -1,3 +1,4 @@
+import { learningForm } from "./learning-form.js";
 import { main, node, btn, select, field, dialog, toast, copy, id, route, formText, icon } from "./ui.js";
 import {
   api,
@@ -519,6 +520,10 @@ export async function editor(ctx) {
     });
   }
   function editText(block) {
+    if (registry[block.type]?.editor === "learning" && block.version === 1) {
+      try { return learningForm(block,registry[block.type],()=>{ raw=null; dirty(); },remember); }
+      catch { /* An incomplete imported block can still be corrected in the JSON field. */ }
+    }
     const textBased =
       registry[block.type]?.version === block.version &&
       typeof block.props?.source === "string" &&
@@ -666,7 +671,7 @@ export async function editor(ctx) {
           {},
           icon(b.type === "markdown" ? "pen" : "sliders"),
           node("span", {}, b.type === "markdown" ? "编辑正文" : "编辑内容与参数"),
-          node("span", { class: "edit-hint" }, b.type === "markdown" ? "Markdown" : "JSON 参数"),
+          node("span", { class: "edit-hint" }, b.type === "markdown" ? "Markdown" : registry[b.type]?.editor === "learning" ? "组件字段" : "JSON 参数"),
         ),
         node("div", { class: "edit-body" }, input),
       );
@@ -746,7 +751,7 @@ export async function editor(ctx) {
       observer.observe(row);
       input.addEventListener("input", () => {
         clearTimeout(timer);
-        if (!input.validity.customError) timer = setTimeout(paint, 240);
+        if (!input.validity?.customError) timer = setTimeout(paint, 240);
       });
       blockDisposers.push(() => {
         observer.disconnect();
@@ -1314,7 +1319,7 @@ export async function editor(ctx) {
                 "div",
                 { class: "listrow" },
                 "v" + it.version + " · " + it.title,
-                btn("回滚到此版", async () => {
+                me.isAdmin ? btn("回滚到此版", async () => {
                   if (!confirm("将此历史版本重新设为发布内容？")) return;
                   await save();
                   const result = await api(articlePath(doc.id, "/rollback"), "POST", {
@@ -1324,7 +1329,7 @@ export async function editor(ctx) {
                   rev = result.revision;
                   d.close();
                   navigate(route("edit", doc.id), true);
-                }),
+                }) : null,
               ),
             )
           : node("p", {}, "还没有发布版本。"),
@@ -1677,7 +1682,7 @@ export async function editor(ctx) {
     saveButton.title = "保存草稿（Ctrl+S）";
     const actionGroup = toolgroup(
       saveButton,
-      btn("发布", publish, "primary", "globe"),
+      me.isAdmin ? btn("发布", publish, "primary", "globe") : null,
       btn("发布历史", historyDialog, "", "clock"),
       more,
     );

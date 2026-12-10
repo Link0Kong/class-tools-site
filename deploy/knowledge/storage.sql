@@ -66,4 +66,28 @@ CREATE TABLE IF NOT EXISTS knowledge_schedules (
     state TEXT NOT NULL, scope TEXT NOT NULL, members TEXT NOT NULL, snapshot TEXT NOT NULL,
     proof TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS knowledge_schedule_devices (
+    article TEXT PRIMARY KEY REFERENCES knowledge_articles(id), job TEXT NOT NULL, fingerprint TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS knowledge_positions (
+    article TEXT NOT NULL REFERENCES knowledge_articles(id), sid TEXT NOT NULL, position REAL NOT NULL,
+    block_id TEXT NOT NULL, version INTEGER NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(article,sid)
+);
+CREATE TABLE IF NOT EXISTS knowledge_preferences (
+    sid TEXT PRIMARY KEY, personalized INTEGER NOT NULL, interests TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS knowledge_hidden (
+    sid TEXT NOT NULL, article TEXT NOT NULL REFERENCES knowledge_articles(id), PRIMARY KEY(sid,article)
+);
+CREATE TABLE IF NOT EXISTS knowledge_feed_pages (
+    id TEXT PRIMARY KEY, sid TEXT NOT NULL, filters TEXT NOT NULL, expires INTEGER NOT NULL, items TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS knowledge_feed_expiry_idx ON knowledge_feed_pages(expires);
+CREATE INDEX IF NOT EXISTS knowledge_feed_actor_idx ON knowledge_feed_pages(sid,expires);
+CREATE INDEX IF NOT EXISTS knowledge_bookmark_idx ON knowledge_activity(sid,article) WHERE bookmarked=1;
+CREATE TABLE IF NOT EXISTS knowledge_notes (
+    sid TEXT NOT NULL, article TEXT NOT NULL, block TEXT NOT NULL, body TEXT NOT NULL, revision INTEGER NOT NULL,
+    updated_at TEXT NOT NULL, PRIMARY KEY(sid,article,block)
+);
+CREATE INDEX IF NOT EXISTS knowledge_notes_owner_idx ON knowledge_notes(sid,updated_at);
 CREATE INDEX IF NOT EXISTS knowledge_due_idx ON knowledge_schedules(state,retry_at);

@@ -24,6 +24,8 @@ def run():
         browser = pw.chromium.launch(executable_path=EDGE, headless=True)
         try:
             desktop = browser.new_page(viewport={"width": 1440, "height": 960}, reduced_motion="reduce")
+            from knowledge_fixture import console_context
+            console_context(desktop.context,site,"test-admin")
             desktop.goto(site + "/test-session/creator")
             desktop.goto(site + "/knowledge/?article=quadratic#edit")
             desktop.get_by_role("button", name="多端预览").click()

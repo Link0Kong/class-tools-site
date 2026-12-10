@@ -1,4 +1,595 @@
 {
+  "flashcards": {
+    "type": "flashcards",
+    "label": "记忆卡",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "cards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "front": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              },
+              "back": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              }
+            },
+            "required": [
+              "front",
+              "back"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 48
+        }
+      },
+      "required": [
+        "cards"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "cards": [
+        {
+          "front": "速度的国际单位是什么？",
+          "back": "米每秒，记作 m/s。"
+        },
+        {
+          "front": "匀速运动中，怎样求路程？",
+          "back": "路程等于速度乘时间。"
+        }
+      ]
+    },
+    "interaction": "每张卡只问一个可回忆的问题，背面给出答案和简短解释。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "flashcards",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "glossary": {
+    "type": "glossary",
+    "label": "术语表",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "term": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              },
+              "definition": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              }
+            },
+            "required": [
+              "term",
+              "definition"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 48
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "entries": [
+        {
+          "term": "斜率",
+          "definition": "横坐标每增加一个单位时，直线上纵坐标的改变量。"
+        }
+      ]
+    },
+    "interaction": "术语可检索，每条定义应能独立阅读。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "glossary",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "source-card": {
+    "type": "source-card",
+    "label": "资料来源",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              },
+              "publisher": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^https?://"
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              }
+            },
+            "required": [
+              "title",
+              "publisher",
+              "url",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 24
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "sources": [
+        {
+          "title": "国际单位制",
+          "publisher": "国际计量局",
+          "url": "https://www.bipm.org/en/measurement-units",
+          "note": "用于核对单位名称、符号和量纲。"
+        }
+      ]
+    },
+    "interaction": "说明每条来源支持哪个结论，填写可核验的资料名、发布方和 HTTP(S) 地址。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "source-card",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "order-practice": {
+    "type": "order-practice",
+    "label": "排序练习",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "minItems": 2,
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "prompt",
+        "steps"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "prompt": "按测量流程排列操作",
+      "steps": [
+        "检查零点",
+        "进行测量",
+        "记录读数与单位"
+      ]
+    },
+    "interaction": "steps 按正确顺序写入，阅读器打乱展示。每一步须可区分。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "order-practice",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "branching": {
+    "type": "branching",
+    "label": "分支推演",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1200
+                    },
+                    "to": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "choices"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 32
+        }
+      },
+      "required": [
+        "start",
+        "nodes"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "start": "start",
+      "nodes": [
+        {
+          "id": "start",
+          "text": "两组测量相差较大，可以先检查什么？",
+          "choices": [
+            {
+              "label": "量程和单位",
+              "to": "units"
+            },
+            {
+              "label": "测量条件",
+              "to": "condition"
+            }
+          ]
+        },
+        {
+          "id": "units",
+          "text": "统一量程与单位后再比较读数。",
+          "choices": []
+        },
+        {
+          "id": "condition",
+          "text": "记录环境与操作差异，控制条件后重复测量。",
+          "choices": []
+        }
+      ]
+    },
+    "interaction": "节点 id 唯一，所有分支从 start 可达并到达终点。终点 choices 为空。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "branching",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "parameter-sweep": {
+    "type": "parameter-sweep",
+    "label": "参数扫描",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "from": {
+          "type": "number",
+          "minimum": -1000000000000,
+          "maximum": 1000000000000
+        },
+        "to": {
+          "type": "number",
+          "minimum": -1000000000000,
+          "maximum": 1000000000000
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 64
+        },
+        "xLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "yLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        }
+      },
+      "required": [
+        "expression",
+        "from",
+        "to",
+        "samples",
+        "xLabel",
+        "yLabel"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "expression": "x^2",
+      "from": -2,
+      "to": 2,
+      "samples": 5,
+      "xLabel": "x",
+      "yLabel": "x²"
+    },
+    "interaction": "只使用白名单数学表达式和自变量 x。说明输入、输出和单位，区间含两个端点。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "parameter-sweep",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "linear-fit": {
+    "type": "linear-fit",
+    "label": "线性拟合",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "xLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "yLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": -1000000000000,
+                "maximum": 1000000000000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -1000000000000,
+                "maximum": 1000000000000
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 2,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "xLabel",
+        "yLabel",
+        "points"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "xLabel": "时间 (s)",
+      "yLabel": "路程 (m)",
+      "points": [
+        {
+          "x": 0,
+          "y": 0.1
+        },
+        {
+          "x": 1,
+          "y": 2
+        },
+        {
+          "x": 2,
+          "y": 4.1
+        }
+      ]
+    },
+    "interaction": "写明坐标单位，至少使用两个不同的横坐标。检查斜率、截距、残差与决定系数。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "linear-fit",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "unit-converter": {
+    "type": "unit-converter",
+    "label": "单位换算",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "dimension": {
+          "enum": [
+            "length",
+            "mass",
+            "time",
+            "temperature"
+          ]
+        },
+        "from": {
+          "enum": [
+            "mm",
+            "cm",
+            "m",
+            "km",
+            "mg",
+            "g",
+            "kg",
+            "s",
+            "min",
+            "h",
+            "°C",
+            "K",
+            "°F"
+          ]
+        },
+        "to": {
+          "enum": [
+            "mm",
+            "cm",
+            "m",
+            "km",
+            "mg",
+            "g",
+            "kg",
+            "s",
+            "min",
+            "h",
+            "°C",
+            "K",
+            "°F"
+          ]
+        },
+        "value": {
+          "type": "number",
+          "minimum": -1000000000000,
+          "maximum": 1000000000000
+        }
+      },
+      "required": [
+        "dimension",
+        "from",
+        "to",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "dimension": "length",
+      "from": "cm",
+      "to": "m",
+      "value": 125
+    },
+    "interaction": "仅比较同一量纲的单位。温度采用含偏移量的换算。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "unit-converter",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
+  "lab-notebook": {
+    "type": "lab-notebook",
+    "label": "实验记录",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "prompts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "prompt",
+        "prompts"
+      ],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "prompt": "记录小车运动实验",
+      "prompts": [
+        "写下实验假设和单位。",
+        "记录一次测量和可能的误差。",
+        "比较观察结果与预测。"
+      ]
+    },
+    "interaction": "只写实验要求和记录提纲。成员的作答保存在个人实验记录中。",
+    "version": 1,
+    "editor": "learning",
+    "reader": "lab-notebook",
+    "theme": "inherit",
+    "security": "declarative",
+    "fallback": "text",
+    "export": "static"
+  },
   "markdown": {
     "type": "markdown",
     "label": "正文",
