@@ -105,6 +105,15 @@ def check_page(path: Path) -> list[str]:
         if req not in text:
             errors.append("缺少必要信息：%s" % req)
 
+    if path.name == "privacy.html":
+        for service in ("班级自建 PostgreSQL", "阿里云 ECS", "班级课件", "个人 PPT 转换机按任务取件"):
+            if service not in text:
+                errors.append("缺少业务数据或文件处理说明：%s" % service)
+        if "ap-shanghai" in text or "CloudBase PostgreSQL" in text:
+            errors.append("班级数据库仍引用已停用的 CloudBase 部署")
+        if path.parent.name == "mp" and "微信云开发（CloudBase）环境" not in text:
+            errors.append("缺少独立的微信订阅服务说明")
+
     # 每个文档页应有 5 个端切换链接
     if path.name in ("privacy.html", "terms.html"):
         ends = doc.xpath("//nav[contains(@class,'ends')]/a")
