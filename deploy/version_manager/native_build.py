@@ -49,6 +49,24 @@ def read_result(path):
         return {}  # The producer may still be writing the short receipt.
 
 
+def compile_error(project, exc):
+    output = (exc.stdout or b"") + b"\n" + (exc.stderr or b"")
+    if project in ("console","windows"):
+        code = re.search(rb"\b(?:NU|CS|NETSDK|MSB)\d{4,6}\b",output,re.I)
+        if code:
+            name = code[0].decode("ascii").upper()
+            return ("NuGet 离线源缺少所需包或版本 " if name in ("NU1101","NU1102") else "Windows 编译错误 ") + name
+    if project=="android":
+        if b"Failed to create MD5 hash for file" in output:
+            return "Gradle 无法读取依赖文件，请核对构建账户的缓存权限"
+        if b"could not resolve plugin" in output.lower() or b"No cached version" in output:
+            return "Gradle 离线依赖不可用，请核对缓存内容和构建账户的读取权限"
+        task = re.search(rb"Execution failed for task ':app:([A-Za-z0-9]{1,65})'",output)
+        if task:
+            return "Gradle 任务失败 " + task[1].decode("ascii")
+    return "本机编译失败，退出码 " + str(exc.returncode)
+
+
 def run_job(project, profile, root, inputs, draft, destination):
     from adapters import file_hash
     with tempfile.TemporaryDirectory(prefix="job-", dir=SPOOL) as directory:
@@ -190,7 +208,8 @@ def worker():
 
     try:
         with tempfile.TemporaryDirectory(prefix="ct-build-", ignore_cleanup_errors=True) as tmp:
-            output = compile_candidate(job, json.loads((job/"build.json").read_text("utf8")), Path(tmp),
+            spec = json.loads((job/"build.json").read_text("utf8"))
+            output = compile_candidate(job, spec, Path(tmp),
                                        lambda stage: record("progress.json", {"stage": stage}))
             with output.open("rb") as src, (job/"candidate").open("r+b") as dest:
                 shutil.copyfileobj(src, dest)
@@ -210,7 +229,7 @@ def worker():
             pass
         message = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
         if isinstance(exc, subprocess.CalledProcessError):
-            message = "本机编译失败，退出码 " + str(exc.returncode)
+            message = compile_error(spec["project"], exc)
         record("result.json", {"job": name, "ok": False, "error": message[:140]})
 
 

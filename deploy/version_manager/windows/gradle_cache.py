@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile, ZIP_STORED
@@ -51,6 +52,14 @@ def install_cache(tools, archive, expected):
         stream.seek(0)
         with tempfile.TemporaryDirectory(dir=tools) as tmp, ZipFile(stream) as z:
             new = Path(tmp)/"cache"
+            new.mkdir()
+            if os.name == "nt":
+                # mkdtemp is private on Python 3.13. The installed cache keeps the staged DACL
+                # across rename. Grant read access before extracting so every artifact inherits it.
+                acl = Path(os.environ["SystemRoot"])/"System32/icacls.exe"
+                subprocess.run([str(acl),str(new),"/grant:r","*S-1-5-19:(OI)(CI)RX",
+                                "*S-1-5-80-3673863064-3440841933-3797192532-3612331751-2154640038:(OI)(CI)RX"],
+                               check=True,capture_output=True)
             for member in z.infolist():
                 if not allowed(member.filename):
                     raise ValueError("Gradle 依赖包内存在无效路径")

@@ -53,8 +53,21 @@ class WindowsApproval(unittest.TestCase):
             target = install_cache(base,archive,checksum)
             jar.unlink()
             self.assertEqual((target/"modules-2"/jar.relative_to(modules)).read_bytes(),b"test dependency")
+            if os.name=="nt":
+                child = target/"modules-2"/jar.relative_to(modules)
+                result = subprocess.run(["icacls",str(child),"/findsid","*S-1-5-19"],check=True,capture_output=True)
+                self.assertIn(child.name.encode(),result.stdout)
             self.assertFalse((target/"modules-2/modules-2.lock").exists())
             self.assertEqual(install_cache(base,archive,checksum),target)
+
+    def test_build_errors_show_the_failed_step_without_tool_output(self):
+        from native_build import compile_error
+        for key,log,message in (("windows",b"error NU1101 source", "NU1101"),
+                                ("android",b"Failed to create MD5 hash for file: PRIVATE", "缓存权限"),
+                                ("android",b"Execution failed for task ':app:mergeReleaseResources'", "mergeReleaseResources")):
+            exc = subprocess.CalledProcessError(1,["tool"],stderr=log)
+            self.assertIn(message,compile_error(key,exc))
+            self.assertNotIn("PRIVATE",compile_error(key,exc))
 
     def test_upgrade_keeps_pending_snapshots_and_rolls_back_both_copies(self):
         import os

@@ -49,7 +49,10 @@ def check(stage):
                     if digest(failed) != ident:
                         raise ValueError("失败构建的源码快照摘要不符")
                     out = Path(tmp)/key
-                    manager.life.adapters[key].builder.build(manager.life.workspace(key),failed,out)
+                    try:
+                        manager.life.adapters[key].builder.build(manager.life.workspace(key),failed,out)
+                    except ValueError as exc:
+                        raise ValueError(key+" 原失败快照的隔离构建未通过："+str(exc)) from exc
                     with zipfile.ZipFile(out) as archive:
                         required = "AndroidManifest.xml" if key=="android" else "ClassTools.exe"
                         if archive.testzip() or required not in archive.namelist():
