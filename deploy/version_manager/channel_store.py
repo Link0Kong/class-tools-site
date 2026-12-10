@@ -6,7 +6,10 @@ import os
 import re
 import shutil
 import tempfile
+import time
+import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 from adapters import file_hash
@@ -115,11 +118,32 @@ class OssStore:
             "Content-Type": mimetypes.guess_type(name)[0] or "application/octet-stream", "Cache-Control": "no-cache"})
 
 
-def public_digest(url):
-    req = urllib.request.Request(url, headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
-    # Public readback must not depend on a developer machine's HTTP proxy.
+def _read_public(url, consume):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(req, timeout=45) as response:
-        if response.status != 200 or response.geturl() != url:
-            raise ValueError("公开地址未直接返回目标文件")
-        return hashlib.file_digest(response, "sha256").hexdigest()
+    for attempt in range(3):
+        target = url + "?ct_read=" + uuid.uuid4().hex if url.endswith("/latest.json") else url
+        req = urllib.request.Request(target, headers={"Accept-Encoding":"identity", "Cache-Control":"no-cache"})
+        try:
+            with opener.open(req, timeout=45) as response:
+                if response.status != 200 or response.geturl() != target:
+                    raise ValueError("公开地址未直接返回目标文件")
+                return consume(response)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (502, 503, 504) or attempt == 2:
+                raise
+            exc.close()
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 2:
+                raise
+        time.sleep(attempt + 1)
+
+
+def public_digest(url):
+    return _read_public(url, lambda response: hashlib.file_digest(response, "sha256").hexdigest())
+
+
+def public_bytes(url, limit):
+    data = _read_public(url, lambda response: response.read(limit + 1))
+    if len(data) > limit:
+        raise ValueError("公开渠道文件超过读取上限")
+    return data

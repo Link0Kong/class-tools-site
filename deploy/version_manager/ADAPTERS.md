@@ -40,7 +40,7 @@ ClassToolsRelease 保管正式账本、回执和渠道身份。经人工确认�
 |---|---|---|
 |HarmonyOS|离线 Hvigor assembleApp 生成 APP。应用市场单渠道对原始 APP 整包签名；包含本机交付时，先签 HAP/HSP，再签外层 APP。SDK 回读整包证书、授权描述和所有模块的版本，另验本机交付模块的签名|delivery 为独占交付目录，核验版本化 APP 和 latest.json。应用市场另有审核流程|
 |Windows|在固定源码导出中调用原 .NET SDK 的 dotnet publish，回读 PE ProductVersion 与内部编号后打 ZIP|delivery 核对版本化交付包和目录清单；其他平台分别核验正式分发回执|
-|电脑控制端|从 service-console、Windows Visits/版本视图及 Web 版本管理代码固定构建 WPF，交付包内包含版本管理 Python 目录|delivery 与客户端各用独立目录和基线，控制端宿主需先有受保护 Git 镜像|
+|电脑控制端|从 service-console、Windows 共享的 Visits、Knowledge、版本视图及 Web 版本管理代码固定构建 WPF，交付包内包含版本管理 Python 目录|delivery 与客户端各用独立目录和基线，控制端宿主需先有受保护 Git 镜像|
 |微信小程序|从固定提交导出客户端，排除 cloudfunctions；在临时副本写入显示版本并冻结上传 ZIP|wechat 用开发者工具 CLI 上传，描述含快照和候选摘要片段。只读平台观察器用该关联查询真实票据。开发版上传、平台审核中均须等待正式可用证据|
 |网页|按核定静态组件文件列表打包，每个渠道显式映射包内文件到公开路径|ecs 与 oss 独立。先写新资源或确认已有同名文件字节一致，再切换指定 HTML 入口并逐文件公网回读。复用同名可变资产须先调整为可并存的资源名|
 |共享服务|按已登记 Git 源逐文件生成组件 ZIP；预检核对本次提交范围与组件清单|ecs 在受管卷保留版本目录，切换后重载特定服务并核验运行版本和健康状态；cloud-functions 按环境和函数名调用 tcb fn deploy 并另行观察云端运行版本|

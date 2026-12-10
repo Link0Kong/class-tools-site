@@ -1,6 +1,8 @@
 """Build an offline update of an existing host for manually confirmed releases."""
 import argparse
+import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -8,6 +10,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from assemble import CSC, HERE, VM, MODULES, compile_cs
 from sources import git
+from upgrade import NUGET_PACKAGES
 
 def assemble(folder, retire_old_sdk=False, refresh_console_sources=False, channel_plan=None):
     workspace=VM.parents[2]
@@ -18,9 +21,12 @@ def assemble(folder, retire_old_sdk=False, refresh_console_sources=False, channe
         if not (repo/".git").exists(): continue
         if not {"origin","gitee"}.issubset(git(repo,"remote").splitlines()): continue
         urls=[git(repo,"remote","get-url",remote) for remote in ("origin","gitee")]
-        if not all(re.fullmatch(r"https://(?:github|gitee)\.com/[\w.-]+/[\w.-]+",u) for u in urls):
+        if not all(re.fullmatch(r"https://"+re.escape(site)+r"/[\w.-]+/[\w.-]+",url)
+                   for site,url in zip(("github.com","gitee.com"),urls)):
             raise ValueError("只支持已核实的 HTTPS 源码地址")
         remotes[name]={"branch":git(repo,"symbolic-ref","--short","HEAD"),"urls":urls}
+    if refresh_console_sources and "service-console" not in remotes:
+        raise ValueError("独立控制台源码需要已配置双远端的 Git 仓库")
     folder.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         stage=Path(tmp)
@@ -36,6 +42,15 @@ def assemble(folder, retire_old_sdk=False, refresh_console_sources=False, channe
             z.write(HERE/"upgrade.py","upgrade.py")
             z.write(HERE/"native-task.ps1","native-task.ps1")
             z.write(HERE/"check_native.py","check_native.py")
+            if refresh_console_sources:
+                z.write(VM/"client.py","desktop/client.py")
+                cache = Path(os.environ.get("NUGET_PACKAGES") or Path.home()/".nuget/packages")
+                for (package, version), expected in NUGET_PACKAGES.items():
+                    name = f"{package}.{version}.nupkg"
+                    data = (cache/package/version/name).read_bytes()
+                    if hashlib.sha256(data).hexdigest() != expected:
+                        raise ValueError("离线依赖摘要不符：" + name)
+                    z.writestr("nuget/" + name, data)
             if channel_plan:
                 z.write(HERE/"channel_setup.py", "channel_setup.py")
                 z.write(HERE/"record_platform.py", "record_platform.py")

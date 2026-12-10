@@ -122,6 +122,7 @@ def page(life, key, *, compact=False):
                     AND k.channel=j.channel AND k.action='publish')""",(active["id"],))
             retry = any(j["state"]=="retryable" and j["signature"]==approval["nonce"] for j in recent)
     stage = ""
+    resume_development = False
     if active and active["state"] == "build_running":
         from native_build import current_stage
         stage = current_stage(key)
@@ -130,10 +131,12 @@ def page(life, key, *, compact=False):
         if key=="mp" and life.db.execute("""SELECT 1 FROM jobs WHERE snapshot=? AND action='publish'
                 AND json_extract(details,'$.development_uploaded.bytes')>0 LIMIT 1""",(active["id"],)).fetchone():
             stage = "微信开发版已上传，等待在公众平台审核并正式发布。"
+        elif key == "mp" and key in life.policy.get("desktop_cloud", {}):
+            resume_development = True
     if active and active["state"] == "awaiting_desktop":
         stage = "桌面账号正在执行已确认的云端发布。"
     if compact:
-        issue = blocked or next((job["error"] for job in reversed(details) if job["error"]), "")
+        issue = blocked or (details[-1]["error"] if details else "")
         return {**state,"enabled":enabled(life,key),"active":active["state"],"retry":retry,"issue":issue,"stage":stage}
     official = current(life, key)
     suggestion = ""
@@ -148,7 +151,8 @@ def page(life, key, *, compact=False):
     records = [dict(r) for r in life.db.execute("SELECT channel,version FROM channels WHERE project=?", (key,))]
     return {**state, "internal":internal, "retry":retry,"blocked":blocked,"current": official, "suggestion": suggestion, "enabled": enabled(life, key),
             "active": active["state"] if active else "", "log": details,
-            "channels":channels, "stage":stage, "channel_status":channel_states(channels, records, details, bool(active))}
+            "channels":channels, "stage":stage, "resume_development":resume_development,
+            "channel_status":channel_states(channels, records, details, bool(active))}
 
 
 def release_channels(life, key):

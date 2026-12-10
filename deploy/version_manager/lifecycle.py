@@ -165,7 +165,11 @@ class Lifecycle:
                         git(self.workspace(key)/name,"merge-base","--is-ancestor",sha,bases[name])
                     registered &= actual
                 if actual!=registered:
-                    errors.append(name+" 的实际提交与更新池不一致，请核查基线、历史改写或缺失记录")
+                    reasons=[]
+                    for label, commits_set in (("范围内缺登记",actual-registered),("登记不在范围内",registered-actual)):
+                        if commits_set:
+                            reasons.append(f"{label} {len(commits_set)} 项（"+", ".join(s[:12] for s in sorted(commits_set)[:4])+"）")
+                    errors.append(name+" 的实际提交与更新池不一致，"+"，".join(reasons))
             except ValueError as exc:
                 errors.append(str(exc))
         if any(not e["links"] and e["fields"]["disposition"]=="pending" for e in entries):

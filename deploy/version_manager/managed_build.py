@@ -1,11 +1,13 @@
 """Materialize only reviewed Git objects and run toolchains outside the executor identity."""
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from adapters import file_hash
 from apk_entries import verify_app_entrypoints
@@ -19,7 +21,7 @@ NATIVE = {
     "windows": {"windows-class-tools": [".", ":(exclude)service-console"]},
     "mp": {"mp-class-tools": [".", ":(exclude)cloudfunctions", ":(exclude)tests", ":(exclude)ai", ":(exclude)agent",
                                ":(exclude)docs", ":(exclude).github"]},
-    "console": {"service-console": None, "windows-class-tools": ["src/ClassTools.Core/Visits", "service-console/versions"],
+    "console": {"service-console": None, "windows-class-tools": None,
                 "web": ["deploy/version_manager"]},
 }
 
@@ -31,10 +33,14 @@ def pinned(config):
     return str(path)
 
 
-def command(args, *, data=None, timeout=1800, cwd=None):
+def command(args, *, data=None, timeout=1800, cwd=None, wechat=False):
     # No inherited cloud/signing environment or output from untrusted tool logs.
     env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH", "USERPROFILE", "HOME",
                                         "ProgramData", "LOCALAPPDATA", "APPDATA", "DOCKER_CONFIG") if k in os.environ}
+    if wechat:
+        for key in ("COMSPEC", "PATHEXT", "WECHAT_DEVTOOLS_CLI_TOKEN"):
+            if key in os.environ:
+                env[key] = os.environ[key]
     proc = subprocess.run(args, input=data or b"", capture_output=True, env=env, cwd=cwd, timeout=timeout)
     if proc.returncode:
         raise ValueError("受保护工具执行失败，退出码 " + str(proc.returncode))
@@ -63,6 +69,32 @@ def export_inputs(root, inputs, folder):
         with zipfile.ZipFile(path) as z:
             if not any(not i.is_dir() for i in z.infolist()):
                 raise ValueError("配置的源码范围为空")
+
+
+def check_offline_packages(repo, commit, entry, feed):
+    pending, seen, missing = [entry], set(), set()
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        project = ET.fromstring(git(repo, "show", commit+":"+path, binary=True))
+        for ref in project.iter("ProjectReference"):
+            name = ref.get("Include", "").replace("\\", "/")
+            if not name or "$" in name or "*" in name:
+                continue
+            rel = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
+            safe_relative(rel)
+            pending.append(rel)
+        for ref in project.iter("PackageReference"):
+            name, version = ref.get("Include", ""), ref.get("Version") or ref.findtext("Version", "")
+            if not all(re.fullmatch(r"[\w.-]+", part) for part in (name, version)):
+                continue
+            file = f"{name}.{version}.nupkg".lower()
+            if not (feed/file).is_file() and not (feed/name.lower()/version.lower()/file).is_file():
+                missing.add(f"{name} {version}")
+    if missing:
+        raise ValueError("已配置的 NuGet 离线源缺少 " + "、".join(sorted(missing)))
 
 
 class NativeBuild:

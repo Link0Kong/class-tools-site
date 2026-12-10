@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -17,6 +18,10 @@ VM=ROOT/"deploy/version_manager"
 DB=Path(r"C:\ProgramData\ClassTools Release\versions.sqlite3")
 SC=Path(os.environ["SystemRoot"])/"System32/sc.exe"
 POWERSHELL = SC.parent/"WindowsPowerShell/v1.0/powershell.exe"
+NUGET_PACKAGES = {
+    ("jint", "4.17.0"): "3330d3a7c7f9640601e0db89f7e09e6f35d837b1c89c06c4cf6fd1dc562cbe59",
+    ("acornima", "1.7.0"): "44c74d86bf468a71986380b787bf32fc6a38ecdc293396fd1056b0bb94dbf404",
+}
 
 def replace_file(source, target):
     if target.exists():
@@ -73,6 +78,7 @@ def install(stage):
     old=json.loads((VM/"projects.json").read_text("utf8"))
     policy=json.loads((VM/"policy.json").read_text("utf8"))
     manifest=json.loads((stage/"inputs.json").read_text("utf8"))
+    console_sources = new["console"]["sources"]
     # Keep any previously commissioned project definitions, adding native platform channels.
     for key,previous in old.items():
         current=new.get(key,previous)
@@ -103,15 +109,45 @@ def install(stage):
         policy.setdefault("tracked_projects",[key for key in new if all(s.get("paths") and s["repo"] in manifest["remotes"] for s in new[key]["sources"])])
         def replace(name,content,base=VM):
             target=base/name
-            if target.exists(): shutil.copy2(target,backup/name)
-            tmp=base/(name+".upgrade-tmp")
-            tmp.write_bytes(content)
-            replace_file(tmp,target)
-            changes.append(target)
+            previous=backup/target.relative_to(ROOT.parent)
+            if target.exists():
+                if target.read_bytes()==content: return
+                previous.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(target,previous)
+            with tempfile.NamedTemporaryFile(dir=base, delete=False) as output:
+                tmp=Path(output.name)
+                output.write(content)
+            try:
+                replace_file(tmp,target)
+                changes.append((target,previous))
+            finally:
+                tmp.unlink(missing_ok=True)
         for src in sorted((stage/"modules").glob("*.py")): replace(src.name,src.read_bytes())
         if (manifest.get("refresh_console_sources") and "console" in policy.get("admin_mirrors",[]) and
                 "console" in policy.get("windows_admin",{}).get("projects",[])):
+            if "service-console" not in manifest["remotes"]:
+                raise ValueError("缺少独立控制台源码的双远端配置")
             policy["refresh_console_sources"] = True
+            policy["refresh_standalone_console"] = True
+            new["console"]["sources"] = console_sources
+            desktop = ROOT.parent/"tools/web/deploy/version_manager"
+            for src in sorted((stage/"modules").glob("*.py")):
+                replace(src.name, src.read_bytes(), desktop)
+            replace("projects.json", (stage/"catalog.json").read_bytes(), desktop)
+            replace("client.py", (stage/"desktop/client.py").read_bytes(), desktop)
+            feed = ROOT/"console-tools/image-context/packages"
+            if feed.is_dir():
+                for (package, version), expected in NUGET_PACKAGES.items():
+                    name = f"{package}.{version}.nupkg"
+                    installed = feed/name
+                    if installed.exists():
+                        if hashlib.sha256(installed.read_bytes()).hexdigest() != expected:
+                            raise ValueError("节点离线包与核验摘要不符：" + name)
+                        continue
+                    data = (stage/"nuget"/name).read_bytes()
+                    if hashlib.sha256(data).hexdigest() != expected:
+                        raise ValueError("升级包中的离线依赖摘要不符：" + name)
+                    replace(name, data, feed)
         created_task=install_native_console(policy,stage)
         if (stage/"channel-plan.json").is_file():
             import runpy
@@ -125,9 +161,10 @@ def install(stage):
             target=VM/name
             if target.exists():
                 os.replace(target,backup/name)
-                changes.append(target)
+                changes.append((target,backup/name))
         subprocess.run([str(ROOT/"runtime/python.exe"),"-I","-B","-c","import executor,manager,manual_release,delivery_inputs"],check=True)
         if policy.get("adapters",{}).get("console",{}).get("build",{}).get("engine")=="native":
+            (stage/"previous-projects.json").write_text(json.dumps(old,ensure_ascii=False),"utf8")
             subprocess.run([str(ROOT/"runtime/python.exe"),"-I","-B","-X","utf8",str(stage/"check_native.py")],check=True)
         service("start")
         ready()
@@ -135,8 +172,7 @@ def install(stage):
     except Exception:
         status=subprocess.check_output([str(SC),"query","ClassToolsRelease"])
         if b"STOPPED" not in status: service("stop")
-        for target in reversed(changes):
-            previous=backup/target.name
+        for target,previous in reversed(changes):
             if previous.exists(): replace_file(previous,target)
             else: target.unlink(missing_ok=True)
         if created_task:

@@ -1,6 +1,7 @@
 """SDK-specific transport operations. Requests are built by the signed worker only."""
 import json
 import re
+import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
@@ -72,6 +73,16 @@ class StaticSite:
             raise ValueError("静态资源公网回读失败")
 
 
+def check_wechat_login(tool):
+    cli = pinned(tool)
+    try:
+        state = json.loads(command([cli, "islogin"], timeout=45, wechat=True))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("无法查询微信开发者工具登录状态，请检查工具的服务端口和 CLI 授权") from exc
+    if not isinstance(state, dict) or state.get("login") is not True:
+        raise ValueError("请在微信开发者工具登录后重新核对")
+
+
 def wechat_upload(config, request, artifact, *, size_receipt=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -86,7 +97,7 @@ def wechat_upload(config, request, artifact, *, size_receipt=False):
               "--desc", "CT-"+request["snapshot"][:16]+"-"+request["sha256"][:16]]
         if size_receipt:
             args.extend(["--info-output",str(report)])
-        command(args)
+        command(args, wechat=True)
         if not size_receipt:
             return {}
         total=json.loads(report.read_text("utf-8-sig"))["size"]["total"]

@@ -281,3 +281,26 @@ class AndroidSdk(unittest.TestCase):
                 signer.sign(unsigned,root/"wrong-version.apk",dict(good,number=8))
             with self.assertRaisesRegex(ValueError,"证书"):
                 AndroidSigner(dict(config,certificate="0"*64)).sign(unsigned,root/"wrong-cert.apk",good)
+
+
+class PublicReadback(unittest.TestCase):
+    def test_manifest_retry_uses_a_fresh_direct_read_and_rejects_oversize_data(self):
+        import urllib.error
+        from channel_store import public_bytes
+        url="https://fixture.invalid/android/latest.json"
+        targets=[]
+        def fetch(req, timeout):
+            targets.append(req.full_url)
+            if len(targets)==1:
+                raise urllib.error.URLError("interrupted")
+            stream=io.BytesIO(b"new")
+            stream.status=200
+            stream.geturl=lambda:req.full_url
+            return stream
+        opener=Mock(open=fetch)
+        with patch("channel_store.urllib.request.build_opener",return_value=opener) as build, patch("channel_store.time.sleep"):
+            self.assertEqual(public_bytes(url,3),b"new")
+            self.assertEqual(build.call_args.args[0].proxies,{})
+            with self.assertRaisesRegex(ValueError,"上限"): public_bytes(url,2)
+        self.assertEqual(len(set(targets)),3)
+        self.assertTrue(all(t.startswith(url+"?ct_read=") for t in targets))

@@ -1,10 +1,9 @@
 """Use the existing OSS binary mirror and ECS Cloud Assistant from the desktop session."""
 import base64
 import re
-import urllib.request
 
 from adapters import file_hash
-from channel_store import OssStore, checksum, public_digest, safe_name
+from channel_store import OssStore, checksum, public_bytes, public_digest, safe_name
 from release_units import Android, ECS, OSS
 from web_home_delivery import transports
 
@@ -16,11 +15,7 @@ class RemoteAndroid:
     def read(self, name):
         if name!="latest.json":
             raise ValueError("只允许读取 Android 发布清单")
-        with urllib.request.urlopen(urllib.request.Request(ECS+name,headers={"Cache-Control":"no-cache"}),timeout=30) as reply:
-            raw=reply.read(65537)
-        if len(raw)>65536:
-            raise ValueError("Android 在线更新清单过大")
-        return raw
+        return public_bytes(ECS+name, 65536)
 
     def run(self, commands):
         script="#!/bin/bash\nset -euo pipefail\ncd /var/www/tool/android\nexec 9>/var/lock/classtools-android-release.lock\nflock -w 60 9\n"+commands

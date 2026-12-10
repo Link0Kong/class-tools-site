@@ -12,7 +12,7 @@ from types import ModuleType
 from urllib.error import HTTPError
 import uuid
 from pathlib import Path
-from channel_store import public_digest
+from channel_store import public_bytes, public_digest
 from sources import SHA, git
 from adapters import file_hash
 from zipfile import ZipFile
@@ -211,7 +211,7 @@ class Homepage:
     def check_scope(self,root,heads,bases):
         names=git(root/"web","diff","--no-renames","--name-only","-z",bases["web"],heads["web"],"--",*self.paths)
         for name in filter(None,names.split("\0")):
-            if name.startswith(("docs/","tools/tests/")) or name=="deploy/ecs_site.py":
+            if name.startswith(("docs/","tools/tests/")) or name in ("deploy/ecs_site.py","tools/README.md"):
                 continue
             if name.startswith("tools/knowledge/"):
                 continue
@@ -259,13 +259,8 @@ class Homepage:
         if sha(before)==old:
             preserve(artifact,channel,before,old)
         elif marker==old:
-            import urllib.request
-            query=urllib.request.Request(site+"index.html",headers={"Accept-Encoding":"identity","Cache-Control":"no-cache"})
             # A known deployment can combine two commits. Back up the exact confirmed live bytes.
-            with urllib.request.urlopen(query,timeout=30) as response:
-                before=response.read(4*1024*1024+1)
-            if len(before)>4*1024*1024:
-                raise ValueError("线上入口超过可备份范围")
+            before=public_bytes(site+"index.html", 4*1024*1024)
             preserve(artifact,channel,before,old)
         if marker==new:
             try:

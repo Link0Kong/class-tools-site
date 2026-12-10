@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from adapters import file_hash
-from channel_store import DirectoryStore, public_digest
+from channel_store import DirectoryStore, public_bytes, public_digest
 from ledger import canonical, digest
 
 SUPPORTED = {"showcase":("ecs",), "web":("oss","ecs"), "server":("ecs",),"android":("ecs","oss"),
@@ -69,9 +69,11 @@ class DesktopCloud:
             from web_home_delivery import SITES
             base = SITES[("oss","ecs").index(channel)]
             observed = public_digest(base+"index.html")
-            if observed == snap["tests"]["index.html"] and receipt["status"]=="published":
+            if receipt["status"]=="published":
+                if observed != snap["tests"]["index.html"]:
+                    raise ValueError("网页入口与已确认候选不一致")
                 for name, expected in snap["tests"].items():
-                    if public_digest(base+name)!=expected:
+                    if name!="index.html" and public_digest(base+name)!=expected:
                         raise ValueError("网页资源与已确认候选不一致")
             url = base
         elif self.key=="collector":
@@ -84,15 +86,13 @@ class DesktopCloud:
             observed,url=expected,""
         elif self.key=="android":
             from release_units import ECS,OSS
-            import urllib.request
             base={"ecs":ECS,"oss":OSS}[channel]
-            with urllib.request.urlopen(urllib.request.Request(base+"latest.json",headers={"Cache-Control":"no-cache"}),timeout=30) as reply:
-                raw=reply.read(65537)
+            raw=public_bytes(base+"latest.json", 65536)
             manifest=json.loads(raw)
             observed=hashlib.sha256(raw).hexdigest()
             url=manifest["apkUrl"]
             name=url.removeprefix(ECS)
-            if (len(raw)>65536 or not url.startswith(ECS) or not re.fullmatch(r"classtools-[a-zA-Z0-9.-]+-vc[0-9]+\.apk",name)
+            if (not url.startswith(ECS) or not re.fullmatch(r"classtools-[a-zA-Z0-9.-]+-vc[0-9]+\.apk",name)
                     or public_digest(url)!=manifest["sha256"] or
                     channel=="oss" and public_digest(OSS+name+".bin")!=manifest["sha256"]):
                 raise ValueError("Android 下载清单与可取得的 APK 不符")
@@ -197,6 +197,32 @@ def launch(project, snapshot):
                      creationflags=subprocess.CREATE_NO_WINDOW)
 
 
+def deliver_wechat(client, folder, order, artifact, query):
+    from platform_channels import wechat_upload
+    job = order["job"]
+    binding = {"snapshot":query["snapshot"], "job":job, "sha256":order["sha256"]}
+    path = folder/(digest(binding)+".receipt")
+    if order["write"]:
+        try:
+            uploaded = wechat_upload(order["wechat"], {**binding, "version":order["snapshot"]["draft"]["version"]},
+                                     artifact, size_receipt=True)
+        except Exception:
+            client.call(client.request("desktop_error","mp",{**query,"job":job}))
+            return
+        pending = {**query,"job":job,"receipt":{"status":"development_uploaded","sha256":order["sha256"],**uploaded}}
+        temp = path.with_suffix(".tmp")
+        temp.write_text(canonical(pending), "utf8")
+        temp.replace(path)
+    elif not path.is_file():
+        return
+    pending = json.loads(path.read_bytes())
+    if (pending["snapshot"] != binding["snapshot"] or pending["job"] != job or
+            pending["receipt"]["sha256"] != binding["sha256"]):
+        raise ValueError("本机微信上传回执与当前候选不符")
+    client.call(client.request("desktop_receipt","mp",pending,ident="wechat-receipt-"+digest(binding)))
+    path.unlink(missing_ok=True)
+
+
 def execute(project, sid):
     import msvcrt
     import uuid
@@ -237,16 +263,7 @@ def execute(project, sid):
             if file_hash(artifact)!=order["sha256"]:
                 raise ValueError("桌面取得的候选摘要不符")
             if project=="mp":
-                from platform_channels import wechat_upload
-                if order["write"]:
-                    try:
-                        uploaded=wechat_upload(order["wechat"],{"version":snap["draft"]["version"],"snapshot":sid,
-                                               "sha256":order["sha256"]},artifact,size_receipt=True)
-                    except Exception:
-                        client.call(client.request("desktop_error",project,{**query,"job":order["job"]}))
-                        return
-                    client.call(client.request("desktop_receipt",project,{**query,"job":order["job"],
-                        "receipt":{"status":"development_uploaded","sha256":order["sha256"],**uploaded}}))
+                deliver_wechat(client,folder,order,artifact,query)
                 return
             store=DirectoryStore(folder)
             store.put_artifact(sid+".candidate",artifact)

@@ -9,8 +9,10 @@ from ledger import CREDENTIAL, canonical, digest, event, now
 SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?\Z")
 
 def trusted_checkout(repo):
-    parent=Path(r"C:\ProgramData\ClassTools Release\registered-inputs")
-    if repo.parent.parent==parent and repo.resolve()==repo:
+    state=Path(r"C:\ProgramData\ClassTools Release")
+    console=(repo.name in ("web","windows-class-tools","service-console") and
+             repo.parent in (state/"console-inputs",state/"sources/console"))
+    if (console or repo.parent.parent==state/"registered-inputs") and repo.resolve()==repo:
         # Admin installs these private checkouts; only the release service can update their refs.
         return ["-c","safe.directory="+repo.as_posix()]
     return []

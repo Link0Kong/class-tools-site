@@ -36,7 +36,7 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 
 升级工具源码位于 `windows/assemble_upgrade.py`。它保留原镜像、已开通的项目权限和渠道范围，移除旧自动交付策略。每个项目仍需真实基线、可复现源码、签名或上传环境和独立渠道观察器。首页可设置 `adapters.web.homepage=true` 和 `release_channels.web=["oss","ecs"]`，沿用已有首页哈希资源校验、OSS 与 ECS 云助手。可用旧 route.json 的提交及入口摘要核对源码与两个渠道的现状，再登记正式基线。其他网页和服务使用原先配置的组件适配器。详见[渠道配置](ADAPTERS.md)。
 
-已配置原生构建并保留控制端历史快照的节点，可在组装管理员升级包时指定 `--refresh-console-sources`。之后每次点击控制端发布，只传递 Windows 仓与 Web 仓中双远端跟踪分支一致、已登记的提交增量。节点检查 Git 对象、向前提交关系和完整发布范围，通过受保护 Git 引用锁定提交，按提交导出构建，预检失败自动恢复原引用。独立控制端源码继续使用管理员固定的提交。管理员确认窗口显示最终版本、说明和锁定的三份源码。单次增量超过 48 MiB 时需维护者同步快照。
+已配置原生构建并保留控制台历史快照的节点，可在维护窗口通过 `windows/assemble_upgrade.py <输出目录> --refresh-console-sources` 组装本机升级工具，再运行生成的 `ClassTools.ManualReleaseSetup.exe`。先处理完现有平台候选和正式回执。升级工具保留账本和授权，同步桌面 Python 工具与节点，向标准离线源补入经摘要核验的 Jint 和 Acornima，并用上次正式快照的输入演练构建。安装后，控制台自身、Windows 共享组件和 Web 发布工具均按各自已登记且双远端一致的提交准备增量。节点核对 Git 对象、快进关系和完整提交范围，预检后恢复原引用。未启用该选项的旧节点继续使用原固定快照。单次增量超过 48 MiB 时需维护者同步快照。
 
 安装态的 `tools\web` 是运行副本，不包含 Git 历史；发布页准备增量时优先使用源码工作区 `G:\ClassTools`（也可用环境变量 `CLASS_TOOLS_SOURCE` 或 `C:\ProgramData\ClassTools Control\service-console\source-root.txt` 指定其他 Git 工作区），找不到 Git 工作区时改由受保护节点使用已锁定的源码。源码工作区只用于本机准备与验证，不参与已安装服务运行。
 
@@ -64,6 +64,15 @@ python -X utf8 web/deploy/version_manager/client.py append console --id TASK-con
 运行 `client.py backup` 备份开发账本。新版节点支持 `client.py backup --protected`，备份存放在节点受保护的 backups 目录中。SQLite 在线备份包含 WAL 中已提交的内容，并检查完整性和外键。运行 `client.py restore --file 备份文件 --to 新目录` 得到可单独打开的恢复库。正式恢复时，管理员在维护窗口停止服务，保全当前账本及 WAL/SHM，核对恢复库、同批策略、候选与回执后再换入原目录。配对状态和待重放 outbox 一起保留。
 
 ## 本机验证
+
+从工作区根目录运行以下命令，可用草稿或建议版本核对六个端。命令逐端输出预检结果，已有活动快照的端返回现有阶段。任何一项预检受阻时退出码为 1。指定单端和版本可验证备选版本号。
+
+```console
+python -X utf8 web/deploy/version_manager/client.py preflight
+python -X utf8 web/deploy/version_manager/client.py preflight web --version 2.1.6
+```
+
+Windows 和控制台的原生预检读取固定提交中的项目和依赖引用，列出离线源中缺少的显式包版本。微信在新发布确认前核对桌面开发者工具的登录状态。开发版上传成功后若节点应答中断，可点击待平台确认按钮回传本机保存的同一次上传回执。缺少成功回执时继续在平台核对当前候选。
 
 ```console
 python -X utf8 -m unittest discover -s web/deploy/version_manager -p "test_*.py"

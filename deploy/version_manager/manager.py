@@ -10,7 +10,7 @@ from release_units import registry
 from sources import SHA
 
 READ={"catalog","page","readiness","release_history","overview","project","notes","manifest","history","audit","jobs","check","challenge","revisions"}
-READ_ONLY = (READ - {"check","challenge"}) | {"source_plan"}
+READ_ONLY = (READ - {"check","challenge"}) | {"source_plan","wechat_upload_tool"}
 DEVELOPER={"register","append"}
 EDITOR={"save_draft","organize","edit"}
 class Manager:
@@ -30,7 +30,7 @@ class Manager:
         action=req.get("action","")
         try:
             if req.get("schema_version")!=1: raise ValueError("不支持的协议版本")
-            protected={"source_plan","authorize","prepare_windows","confirm_windows","adopt_pending","backup",
+            protected={"source_plan","wechat_upload_tool","authorize","prepare_windows","confirm_windows","adopt_pending","backup",
                        "desktop_claim","desktop_receipt","desktop_error","desktop_resume","channel_preview"}
             if action not in READ|DEVELOPER|EDITOR|protected: raise ValueError("未知操作")
             if (action in EDITOR and role not in ("editor","operator") or
@@ -160,6 +160,12 @@ class Manager:
             from windows_approval import enabled
             from delivery_inputs import source_plan
             return source_plan(self.life,key) if enabled(self.life,key) else {}
+        if action=="wechat_upload_tool":
+            from windows_approval import enabled
+            if key!="mp" or not enabled(self.life,key) or key not in self.life.policy.get("desktop_cloud",{}):
+                return {}
+            ref=self.life.policy["adapters"][key]["development_upload"]["cli"]
+            return {"path":ref["path"], "sha256":ref["sha256"]}
         if action=="channel_preview":
             from windows_approval import enabled
             from delivery_inputs import prepared_sources

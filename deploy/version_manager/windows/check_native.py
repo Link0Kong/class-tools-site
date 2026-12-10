@@ -8,9 +8,8 @@ from pathlib import Path
 
 from manager import Manager
 from managed_build import git_inputs
-from delivery_inputs import pinned_input, tracks_registered
+from ledger import digest
 from native_build import INSTALL, SPOOL
-from sources import git
 
 
 def check(stage):
@@ -22,12 +21,20 @@ def check(stage):
         manager = Manager(db,Path(policy["workspace"]),state,projects,policy)
         root = manager.life.workspace("console")
         adapter = manager.life.adapters["console"]
-        selection = adapter.selection()
-        heads = {repo:(pinned_input(root/repo) if tracks_registered(manager.life,"console",repo) else "")
-                or git(root/repo,"rev-parse","HEAD") for repo in selection}
-        baseline = policy["baselines"]["console"]
-        draft = {k:baseline[k] for k in ("version","number")}
-        snap = {"project":"console","draft":draft,"tests":{"inputs":git_inputs(root,heads,selection)}}
+        published = db.execute("SELECT id,body FROM snapshots WHERE project='console' AND state='published' "
+                               "ORDER BY at DESC,rowid DESC LIMIT 1").fetchone()
+        if published:
+            snap = json.loads(published[1])
+            if digest(snap) != published[0]:
+                raise ValueError("控制台上次正式快照的摘要不符")
+            heads = snap["heads"]
+        else:
+            baseline = policy["baselines"]["console"]
+            heads = baseline["heads"]
+            draft = {k:baseline[k] for k in ("version","number")}
+            prior = stage/"previous-projects.json"
+            initial = Manager(db,root,state,json.loads(prior.read_bytes()),policy).life.adapters["console"] if prior.exists() else adapter
+            snap = {"project":"console","draft":draft,"tests":{"inputs":git_inputs(root,heads,initial.selection())}}
         with tempfile.TemporaryDirectory(dir=stage) as tmp:
             candidate = Path(tmp)/"console.zip"
             adapter.builder.build(root,snap,candidate)

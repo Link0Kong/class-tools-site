@@ -380,13 +380,46 @@ class ManualRelease(unittest.TestCase):
         tool.write_bytes(b"fixture")
         conf={"cli":{"path":str(tool),"sha256":file_hash(tool)},"appid":"wx-test"}
         request={"version":"1.2.3","snapshot":"a"*64,"sha256":file_hash(src)}
-        def cli(args):
+        def cli(args, *, wechat):
+            self.assertTrue(wechat)
             self.assertEqual(args[1],"upload")
             self.assertIn(request["version"],args)
             info=Path(args[args.index("--info-output")+1])
             info.write_text('{"size":{"total":32}}',"utf8")
         with patch("platform_channels.command",side_effect=cli):
             self.assertEqual(wechat_upload(conf,request,src,size_receipt=True),{"upload_bytes":32})
+
+    def test_wechat_replays_acknowledgement_without_uploading_again(self):
+        from desktop_cloud import deliver_wechat
+        from unittest.mock import Mock
+        api = Mock(request=client.request)
+        api.call.side_effect = [OSError("lost response"), {"state":"awaiting_operator"}]
+        query = {"run":uid(), "snapshot":"1"*64}
+        order = {"write":True, "job":uid(), "wechat":{}, "sha256":"a"*64,
+                 "snapshot":{"draft":{"version":"1.2.3"}}}
+        with patch("platform_channels.wechat_upload", return_value={"upload_bytes":42}) as upload:
+            with self.assertRaises(OSError):
+                deliver_wechat(api,self.f.state,order,self.f.state/"fixture",query)
+            deliver_wechat(api,self.f.state,{**order,"write":False},self.f.state/"fixture",{**query,"run":uid()})
+            upload.assert_called_once()
+        self.assertEqual(api.call.call_args_list[0],api.call.call_args_list[1])
+        self.assertFalse(list(self.f.state.glob("*.receipt")))
+
+    def test_preflight_checks_other_units_after_one_block_and_preserves_active_snapshot(self):
+        def read(req, **_):
+            key=req["project"]
+            if req["action"]=="catalog": return [{"project":p} for p in ("web","mp","windows")]
+            if req["action"]=="page": return {"enabled":True,"version":"","suggestion":"1.2.4",
+                "active":"awaiting_operator" if key=="mp" else ""}
+            self.assertEqual(req["action"],"channel_preview")
+            self.assertEqual(req["data"]["version"],"1.2.4")
+            if key=="web": raise ValueError("隔离源未同步")
+            self.assertEqual(key,"windows")
+            return {"errors":[]}
+        with patch.object(client,"call",side_effect=read):
+            result=client.preflight()
+            self.assertEqual([r["state"] for r in result["projects"]],["blocked","awaiting_operator","ready"])
+            self.assertEqual(result["blocked"],1)
 
     def test_empty_notes_duplicate_version_and_stale_confirmation(self):
         self.edit("",version="1.0.0")
@@ -433,7 +466,8 @@ class ManualRelease(unittest.TestCase):
         host=self.f.root/"host"
         config=self.f.root/"unused-client"
         with patch.object(client,"LOCAL",self.f.state),patch.object(client,"CONFIG",config):
-            def serve(req,_):
+            def serve(req,connection):
+                self.assertEqual(connection,client.ENROLLED)
                 db=db_open(host)
                 try: return Manager(db,self.f.root,host,self.f.cfg,self.f.policy,{"local":self.f.adapter}).dispatch(req,"fixture","operator")
                 finally: db.close()

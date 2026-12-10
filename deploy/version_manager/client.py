@@ -15,8 +15,10 @@ import workspace
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+if ROOT.name == "tools" and (ROOT.parent/"ui-fixture").is_file():
+    ROOT = ROOT.parent
 DATA_ROOT = Path(os.environ.get("CLASS_TOOLS_DATA") or r"C:\ProgramData\ClassTools Control")
-LOCAL = ((DATA_ROOT if DATA_ROOT.is_dir() else ROOT)
+LOCAL = ((ROOT if (ROOT/"ui-fixture").is_file() or not DATA_ROOT.is_dir() else DATA_ROOT)
          /"briefdesk/data/service-console/version-management")
 CONFIG = Path.home()/"AppData/Local/ClassTools/ServiceConsole/release-client.json"
 ENROLLED = Path(r"C:\Program Files\ClassTools Control\Release\enrollment\release-client.json")
@@ -102,8 +104,8 @@ def connect():
         if any((LOCAL/"outbox").glob("*.json")):
             raise ValueError("本机有尚未确认的登记，请先重放再接入")
         units = {}
-        for key, config in project_config().items():
-            if config.get("retired"):
+        for key, unit in project_config().items():
+            if unit.get("retired"):
                 continue
             entries = pool(db,key)
             doc = workspace.document(db,key)
@@ -159,6 +161,15 @@ def call(req, *, compact=False):
                       if page["enabled"] else "此节点尚未开通该项目的正式发布权限。")
             return {"errors":[reason],"heads":{}}
     if req["action"]=="channel_preview" or req["action"]=="prepare_windows" and req["data"].get("operation")=="release":
+        if req["project"]=="mp":
+            try:
+                tool = remote(request("wechat_upload_tool","mp"),config)
+            except ValueError as exc:
+                if str(exc)!="未知操作": raise
+                tool = {}
+            if tool:
+                from platform_channels import check_wechat_login
+                check_wechat_login(tool)
         try:
             plan = remote(request("source_plan",req["project"]),config)
         except ValueError as exc:
@@ -223,7 +234,8 @@ def submit(req):
         issue = page.get("issue") or page.get("blocked") or ""
         if not isinstance(issue,str): issue = ""
         if page["active"] and not issue:
-            issue = next((row["error"] for row in reversed(page.get("log",[])) if row.get("error")), "")
+            jobs = page.get("log") or []
+            issue = jobs[-1].get("error","") if jobs else ""
         suggestion = page.get("suggestion","")
         if not isinstance(suggestion,str): suggestion = ""
         current = page.get("current") or {}
@@ -240,7 +252,7 @@ def submit(req):
                 files = platform_candidate(key)
             except (ValueError,OSError,KeyError):
                 pass  # The delivery folder remains available if an older node cannot supply a receipt.
-        result.update(project=key, stage=stage, issue=issue,
+        result.update(project=key, stage=stage, issue=issue, resume_development=page.get("resume_development") is True,
                       suggestion=suggestion,
                       internal=len(page.get("internal") or []),
                       current={k:current.get(k) for k in ("version","at")} if current else {},
@@ -280,11 +292,37 @@ def submit(req):
     return result
 
 
+def preflight(project=None, version=None):
+    keys = [p["project"] for p in call(request("catalog"))]
+    if project and project not in keys:
+        raise ValueError("项目未列入当前发布目录")
+    reports = []
+    for key in [project] if project else keys:
+        row = {"project":key}
+        try:
+            page = call(request("page",key), compact=True)
+            row["version"] = version or page["version"] or page.get("suggestion","")
+            if page["active"]:
+                row.update(state=page["active"], channels=page.get("channel_status",[]))
+            elif not page["enabled"]:
+                raise ValueError("项目尚未接入发布节点")
+            elif not row["version"]:
+                raise ValueError("请指定要预检的版本号")
+            else:
+                result = call(request("channel_preview",key,{"version":row["version"]}))
+                row.update(result, state="blocked" if result["errors"] else "ready")
+        except (OSError, ValueError) as exc:
+            row.update(state="blocked", errors=[CREDENTIAL.sub("[已隐藏]",str(exc))])
+        reports.append(row)
+    return {"projects":reports,"blocked":sum(r["state"]=="blocked" for r in reports)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command",choices=("append","request","replay","overview","connect","backup","restore"))
+    parser.add_argument("command",choices=("append","request","replay","overview","connect","backup","restore","preflight"))
     parser.add_argument("project",nargs="?")
     parser.add_argument("--id")
+    parser.add_argument("--version",help="单个发布项目的预检版本，默认使用草稿或建议版本")
     parser.add_argument("--note")
     parser.add_argument("--evidence",default="")
     parser.add_argument("--commit",action="append",default=[],metavar="REPO=SHA")
@@ -292,6 +330,10 @@ def main():
     parser.add_argument("--to",type=Path,help="将备份恢复到一个全新的账本目录")
     parser.add_argument("--protected",action="store_true")
     args = parser.parse_args()
+    if args.version and (args.command!="preflight" or not args.project):
+        parser.error("--version 需要指定 preflight 和单个项目")
+    if args.command=="preflight":
+        return preflight(args.project,args.version)
     if args.command=="restore":
         if not args.file or not args.to or args.to.exists():
             parser.error("restore 需要 --file 备份文件 和 --to 尚不存在的目录")
@@ -339,7 +381,10 @@ def main():
 
 if __name__=="__main__":
     try:
-        print(canonical({"result":main()}))
+        result = main()
+        print(canonical({"result":result}))
+        if sys.argv[1:2]==["preflight"] and result["blocked"]:
+            sys.exit(1)
     except Exception as exc:
         message = str(exc) if isinstance(exc,(ValueError,PermissionError,OSError,sqlite3.Error)) else type(exc).__name__
         print(canonical({"error":CREDENTIAL.sub("[已隐藏]",message)}))

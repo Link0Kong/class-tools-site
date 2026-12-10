@@ -7,7 +7,7 @@ from adapters import Showcase, file_hash
 from build_worker import pack, safe_relative
 from channel_store import DirectoryStore, OssStore, checksum, public_digest
 from ledger import canonical, digest
-from managed_build import AndroidSigner, ContainerBuild, NativeBuild, NATIVE, endpoint, git_inputs, pinned
+from managed_build import AndroidSigner, ContainerBuild, NativeBuild, NATIVE, check_offline_packages, endpoint, git_inputs, pinned
 from platform_channels import StaticSite, deploy_function, wechat_upload
 from service_channel import ServiceChannel
 
@@ -54,6 +54,11 @@ class Unit:
         if not self.config:
             raise ValueError("尚未配置本单元的受保护构建与渠道环境")
         self.builder.check()
+        if self.key in ("windows", "console") and self.config.get("build", {}).get("engine") == "native":
+            repo, entry = (("service-console", "ServiceConsole.csproj") if self.key == "console" else
+                           ("windows-class-tools", "src/ClassTools.App/ClassTools.App.csproj"))
+            feed = Path(self.config["build"]["environment"]["CT_NATIVE_NUGET_SOURCE"])
+            check_offline_packages(root/repo, heads[repo], entry, feed)
         return {"inputs": git_inputs(root, heads, self.selection()), "profile": digest(self.config)}
 
     def verify_source(self, root, snap):

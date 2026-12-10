@@ -55,6 +55,7 @@ class StaticDelivery(unittest.TestCase):
 
     def test_remote_assets_are_frozen_and_immutable_on_both_channels(self):
         tools=self.repo/"tools"
+        (tools/"README.md").write_text("developer notes")
         entry=(tools/"index.html").read_text()
         lazy={}
         for ext in ("js","css"):
@@ -69,6 +70,7 @@ class StaticDelivery(unittest.TestCase):
         adapter=w.Homepage({"sources":[{"repo":"web","paths":["."]}]})
         adapter.check_scope(self.repo.parent,{"web":head},{"web":self.start})
         files=w.candidate(self.repo,head)
+        self.assertNotIn("README.md",files)
         self.assertEqual({p:files[p] for p in lazy},lazy)
         objects=self.online[0]
         writes=[]

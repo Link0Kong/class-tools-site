@@ -49,6 +49,18 @@ class Platforms(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ValueError):
                 adapters[key].check(self.root,{})
 
+    def test_offline_restore_checks_referenced_projects_at_the_frozen_commit(self):
+        from managed_build import check_offline_packages
+        sha=self.repo("windows-class-tools",{
+            "App/App.csproj":'<Project><ItemGroup><ProjectReference Include="../Core/Core.csproj"/></ItemGroup></Project>',
+            "Core/Core.csproj":'<Project><ItemGroup><PackageReference Include="Jint" Version="4.17.0"/></ItemGroup></Project>'})
+        repo=self.root/"windows-class-tools"
+        (repo/"Core/Core.csproj").write_text("<Project/>")
+        with self.assertRaisesRegex(ValueError,"Jint 4.17.0"):
+            check_offline_packages(repo,sha,"App/App.csproj",self.root)
+        (self.root/"jint.4.17.0.nupkg").touch()
+        check_offline_packages(repo,sha,"App/App.csproj",self.root)
+
     def test_container_mounts_only_frozen_inputs_and_empty_output(self):
         sha=self.repo("android-class-tools",{"approved":"locked"})
         (self.root/"android-class-tools/approved").write_text("later")

@@ -9,8 +9,7 @@ from pathlib import Path
 
 from sources import SHA, git, trusted_checkout
 
-# These two checkout roots are administrator-owned. The standalone console stays on its curated ref.
-CONSOLE_REPOS = ("web", "windows-class-tools")
+CONSOLE_REPOS = ("web", "windows-class-tools", "service-console")
 PROJECT_REPOS = {
     "web": ("web",), "server": ("web", "mp-class-tools"),
     "android": ("android-class-tools","web"), "harmony": ("harmony-class-tools",),
@@ -28,6 +27,8 @@ def tracks_registered(life, key, name):
     if key not in life.policy.get("admin_mirrors", ()):
         return False
     if key == "console":
+        if name == "service-console" and not life.policy.get("refresh_standalone_console"):
+            return False
         return name in CONSOLE_REPOS and bool(life.policy.get("refresh_console_sources"))
     return key in life.policy.get("registered_source_projects", ()) and name in PROJECT_REPOS.get(key, ())
 
@@ -102,7 +103,7 @@ def prepare_object_store(life, key):
     with tempfile.TemporaryDirectory(prefix="console-input-", dir=life.state) as folder:
         staging = Path(folder)/"sources"
         staging.mkdir()
-        for name in (*CONSOLE_REPOS,"service-console"):
+        for name in CONSOLE_REPOS:
             original, repo = frozen/name, staging/name
             sha = git(original,"rev-parse","HEAD")
             repo.mkdir()
