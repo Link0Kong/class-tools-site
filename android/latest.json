@@ -1,10 +1,10 @@
 {
-  "versionCode": 200,
-  "versionName": "1.0.1-beta1",
-  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta1-vc200.apk",
-  "notes": "工作台「今日课程」中已上完的课程移到未上课程下方，并以删除线 + 浅色显示；启动与页面切换更顺滑，校园地图离线底图体积减小。",
+  "versionCode": 203,
+  "versionName": "1.0.1-beta4",
+  "apkUrl": "https://tool.furina.fun/android/classtools-1.0.1-beta4-vc203.apk",
+  "notes": "知识工坊修复 404：知识服务尚未升级时自动改用最新列表，并隐藏“为你推荐”“阅读偏好”“实验记录”；阅读文章的相关推荐不再显示服务端 404。\n知识服务升级后，推荐与个人记录会自动恢复，无需再次更新客户端。",
   "force": false,
   "channel": "beta",
-  "sha256": "86fe88a88b4b4a68d4346e1903ae8502821bde8816ab4b2b28866f6e7c680d25",
-  "sizeBytes": 5469925
+  "sha256": "7e041bfb7ff644ed69a88d2e85568a84e4197343581c9bc96aaf293da4586727",
+  "sizeBytes": 6076120
 }
