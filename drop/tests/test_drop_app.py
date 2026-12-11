@@ -376,6 +376,7 @@ class TestCorsAndHealth(Base):
         self.assertEqual(payload["max_file_bytes"], 0)
         self.assertEqual(payload["max_session_bytes"], 0)
         self.assertEqual(payload["max_files"], 300)
+        self.assertEqual(payload["remote_window_protocol"], 0)  # 2026-12-11 远程控制已下线
         self.assertIsInstance(payload["disk_free"], int)
         self.assertIsInstance(payload["disk_reserve"], int)
         for key in ("ok", "version", "sessions", "files", "bytes", "ttl",
@@ -388,6 +389,24 @@ class TestCorsAndHealth(Base):
     def test_health_tolerates_drop_prefix(self):
         status, _hd, _data = self.get("/drop/__health")
         self.assertEqual(status, 200)
+
+    def test_remote_control_offline_by_default(self):
+        """2026-12-11 全端下线：/remote/* 默认 410，health 标记 0；显式开启才恢复路由。"""
+        self.assertFalse(app.REMOTE_ENABLED)
+        status, _hd, data = self.req(
+            "POST", "/remote/capabilities", body=b"{}",
+            headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 410)
+        payload = self.client.json_of(status, data)
+        self.assertFalse(payload.get("ok"))
+        self.assertIn("下线", payload.get("reason", ""))
+        health = self.client.json_of(200, self.get("/__health")[2])
+        self.assertEqual(health["remote_window_protocol"], 0)
+        with patch.object(app, "REMOTE_ENABLED", True):
+            status2 = self.req(
+                "POST", "/remote/capabilities", body=b"{}",
+                headers={"Content-Type": "application/json"})[0]
+        self.assertEqual(status2, 401)  # 恢复路由后先过鉴权，证明停用只关闭入口
 
     def test_options_echo_origin_and_headers(self):
         status, headers, _data = self.req(

@@ -166,7 +166,18 @@ def choose_file(p, path):
     click(p,"[data-send]")
 
 
+def remote_tool_offline():
+    """远程控制 2026-12-11 全端下线：入口从 TOOLS 移除后，保留实现的回归脚本暂停。"""
+    source = (TOOLS / "src" / "app.js").read_text(encoding="utf-8")
+    if '{k:"remote",n:"远程控制"' in source:
+        return False
+    print("SKIP 远程控制已于 2026-12-11 全端下线（入口隐藏），保留实现的回归脚本暂停", flush=True)
+    return True
+
+
 def run(output):
+    if remote_tool_offline():
+        return
     sizes=[];results=[]
     with tempfile.TemporaryDirectory(prefix="remote-files-",dir=TOOLS/"tests") as td:
         downloads=Path(td)/"downloads";downloads.mkdir()

@@ -67,6 +67,8 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2.6"
+# 远程控制 2026-12-11 全端下线：默认拒绝 /remote/*，只有显式设置 DROP_REMOTE_ENABLED=1 才恢复。
+REMOTE_ENABLED = os.environ.get("DROP_REMOTE_ENABLED", "").strip().lower() in ("1", "true", "on", "yes")
 ROOT = os.path.abspath(os.environ.get("DROP_ROOT", "/opt/class-tools/drop"))
 PORT = int(os.environ.get("DROP_PORT", "8093"))
 DEFAULT_GATEWAY = "https://tool.furina.fun/v1/rdb/rest/"
@@ -896,7 +898,7 @@ def health_stats():
     # 公开字段（契约 §1.3）：ttl = **文件 TTL**秒（259200 = 3 天，自上传完成起算）；
     # session_idle_ttl = **会话空闲** TTL（滑动，最后活动后 72h 无活动且无未过期文件才回收）；
     # max_file_bytes / max_session_bytes = 0 表示不限（磁盘为唯一限制）。
-    return {"ok": True, "version": VERSION, "remote_window_protocol": 1, "sessions": sessions,
+    return {"ok": True, "version": VERSION, "remote_window_protocol": 1 if REMOTE_ENABLED else 0, "sessions": sessions,
             "files": files, "bytes": total,
             "ttl": TTL_SEC, "ttl_hours": TTL_SEC // 3600,
             "file_ttl": TTL_SEC, "session_idle_ttl": TTL_SEC,
@@ -1734,6 +1736,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._route_ppt_worker(path[len("/ppt-worker/"):])
 
             if path.startswith("/remote/"):
+                if not REMOTE_ENABLED:
+                    raise HttpError(410, "远程控制已下线")
                 if method != "POST":
                     raise HttpError(405, "方法不支持")
                 auth = self._auth()

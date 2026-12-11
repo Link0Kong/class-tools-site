@@ -391,4 +391,6 @@ fixture.json 提供本轮 base、sessionId、fileId、同账号的两张本地�
 
 ## 网页远程控制的设备发现与信令
 
+> 2026-12-11 全端下线：`/drop/remote/*` 默认返回 410，`/drop/__health` 的 `remote_window_protocol` 为 `0`；只有显式设置 `DROP_REMOTE_ENABLED=1` 才恢复。以下接口说明保留为恢复时的契约。
+
 同一进程提供 `POST /drop/remote/*`，沿用 class_whoami 验证当前账号。Windows 窗口通道由该进程在内存中转发当前 JPEG 和有序输入。窗口共享和查看升级分别经被控方确认。已关联文件夹继续走独立的 WebRTC 通道。电脑主动授权共享后，服务保存有时限的设备清单、采样和 WebRTC 协商信息。文件正文由两端的文件通道传输；三天文件存储使用原有的 `/drop/upload/*` 与 `/drop/file/*`。公开健康端点 `/drop/__health` 的 `remote_window_protocol` 为 `1` 时可接入 Windows 端。接口、会话有效期、可选中继配置及实测见[网页远程控制接入契约](../docs/remote-control/CONTRACT.md)。

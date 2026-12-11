@@ -10,7 +10,7 @@ import tempfile
 from unittest.mock import patch
 
 from remote_workbench_check import (Handler, INIT, TEST_SID, browser, click, downloaded_bytes,
-                                    mouse, screen, shot, wait, TOOLS)
+                                    mouse, screen, shot, wait, TOOLS, remote_tool_offline)
 sys.path.insert(0, str(TOOLS.parent / "deploy"))
 import drop_app
 
@@ -125,6 +125,8 @@ def on_progress(page, filename, action, minimum=1):
 
 
 def run(output):
+    if remote_tool_offline():
+        return
     results = []
     def passed(title):
         results.append(title)
@@ -143,6 +145,7 @@ def run(output):
         stack.enter_context(patch.object(drop_app, "validate_token", auth))
         stack.enter_context(patch.object(drop_app, "log", lambda *_:None))
         stack.enter_context(patch.object(drop_app, "_REMOTE", drop_app.RemoteDirectory()))
+        stack.enter_context(patch.object(drop_app, "REMOTE_ENABLED", True))
         host = stack.enter_context(browser(tmp, handler=Site, init=fixture("host"), flags=flags+(
             "--auto-select-tab-capture-source-by-title=ClassTools QA Share Source",)))
         login(host)
