@@ -2,11 +2,17 @@
 
 > 每次上线记一条：时间 / 内容 / 回滚点。部署命令：`python deploy/sync_tools.py`。
 
+## 2026-12-12 · 本人教务查询上线（生产）
+
+- 生产库 `class_tools_cut` 应用 `deploy/cloudbase/2026-12-10_jw_query.sql`（sha256 `db323a28148af928…`），PostgREST 回读 4 个 RPC；采集端运行面热修 `diag_agent.py`、`jwxt.py`、`dashboard.py`、`dashboard_views.py`。
+- 测试身份端到端通过（提交→领取→解密→学校登录→写回，返回 `failed/verification` 属预期）；`dashboard` 22/22、`diag_agent` 40/40、健康行 18/18。
+- 回滚：恢复 `C:\ProgramData\ClassTools Control\stage\backup-jw-*` 的 4 个文件；数据库删除 `jw_query_*` 与 `private.jw_query_jobs` 后重载 PostgREST。
+
 ## 2026-12-11 · 学业概览（待发布）
 
 - 学业概览集中显示近期考试与选课时段，可按学期比较成绩、查看学分完成率，按星期筛选个人排课。校园采集新增学籍、毕业审核、教材等个人栏目及公告正文读取。 任务编号 `JW-20261211-web`。
 
-## 2026-12-10 · 本人教务查询（待发布）
+## 2026-12-10 · 本人教务查询（2026-12-12 上线）
 
 - 教务工具可在站内查询八个基础栏目，并按学生主页实际开放的入口补充选课结果、学分进度、等级考试成绩和补考安排，展示成绩分布、排课统计和可搜索明细。服务端按人隔离并限时清理数据。 任务编号 `JW-20261210-web`。
 
