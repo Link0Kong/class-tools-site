@@ -38,7 +38,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   window.__APPEARANCE_BOOT__={KEY:KEY,mode:MODE,resolved:RESOLVED,resolve:resolve,sysDark:sysDark};
 })();
 </script>
-<link rel="stylesheet" href="assets/app-67d0f673.css">
+<link rel="stylesheet" href="assets/app-c40b51d9.css">
 <link rel="stylesheet" href="assets/chsi-v1.css">
 </head>
 <body class="auth-pending">
@@ -1175,45 +1175,40 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   <!-- ==================== 文件传输（临时云空间：同账号跨设备 · 分片上传不限大小 · 文件保留 3 天） ==================== -->
   <section id="s-file">
     <nav class="file-sections" aria-label="文件传输">
-      <button class="btn pri" type="button" aria-current="page" disabled>个人文件</button>
+      <div style="flex:1"><b>文件传输</b><div class="lgsub" id="fileMeta">同账号互传 · 保留 3 天</div></div>
       <button class="btn ghost" id="fileClassDecks" type="button">班级课件</button>
+      <button class="btn ghost" id="fileManage" type="button" aria-label="空间管理" aria-haspopup="dialog">•••</button>
     </nav>
-    <div class="lghead pw-head">
-      <span class="lgico">☁</span>
-      <div style="flex:1;min-width:0"><b>个人文件</b><div class="lgsub" id="fileMeta">同账号 · 跨设备 · 文件自上传起保留 3 天</div></div>
-      <button class="btn ghost sm" id="fileRefresh" type="button">刷新</button>
-    </div>
     <div class="file-cols">
       <div>
-        <div class="card">
-          <div class="pw-card-hd"><b>空间</b><span class="wt-ts" id="fileState">连接中…</span></div>
-          <div class="file-stats">
-            <div class="file-stat"><b id="fileStatCount">0</b><span>文件</span></div>
-            <div class="file-stat"><b id="fileStatSize">0 B</b><span>已占用</span></div>
-            <div class="file-stat"><b>3 天</b><span>自动保留</span></div>
-          </div>
-          <div class="file-actions">
-            <label class="btn pri file-upbtn">上传文件<input type="file" id="fileUpInput" multiple hidden></label>
-            <button class="btn ghost" id="fileClear" type="button">清空空间</button>
-          </div>
-          <div class="file-hintline">同账号的电脑 / 手机 / 大屏打开本页即可看到同一批文件；任意大小，自动分片上传。</div>
+        <div class="card" id="fileDropZone">
+          <button class="btn pri file-upbtn" type="button" id="fileChoose">＋ 发送文件</button>
+          <input type="file" id="fileUpInput" multiple hidden>
+          <div class="file-hintline">可多选，也可将文件拖到这里</div>
+          <div class="file-ttl" id="fileState" role="status">连接中…</div>
         </div>
-        <div class="card">
-          <div class="pw-card-hd"><b>上传进度</b><span class="wt-ts" id="fileUpCount"></span></div>
-          <div class="file-ups" id="fileUpList"><div class="file-empty">选择文件后自动上传</div></div>
-        </div>
-        <div class="card">
-          <div class="pw-card-hd"><b>文件</b><span class="wt-ts file-count" id="fileCount"></span></div>
-          <div class="file-list" id="fileList"><div class="file-empty">还没有文件</div></div>
+        <div class="card" id="fileProgress" hidden>
+          <div class="pw-card-hd"><b>传输进度</b><span class="wt-ts" id="fileUpCount"></span></div>
+          <div class="file-ups" id="fileUpList"></div>
         </div>
       </div>
-      <div>
-        <div class="card">
-          <div class="pw-card-hd"><b>说明</b></div>
-          <div class="file-ttl" id="fileTTL">文件自上传起保留 3 天：每个文件上传完成 72 小时后自动删除，也可在列表里单独删除或「清空空间」立即全部删除；单文件不限大小（仅受服务器磁盘限制，空间不足会提示）。同账号的电脑 / 手机 / 大屏共享同一空间，无需配对或链接。</div>
+      <div class="card">
+        <div class="pw-card-hd"><b>最近文件</b><span class="file-count" id="fileCount"></span>
+          <button class="btn ghost sm" id="fileRefresh" type="button">刷新</button>
         </div>
+        <div class="file-list" id="fileList"><div class="file-empty">还没有文件</div></div>
       </div>
     </div>
+    <dialog id="fileSpace" aria-labelledby="fileSpaceTitle">
+      <form method="dialog" class="pw-card-hd"><b id="fileSpaceTitle">空间管理</b><button class="btn ghost sm">关闭</button></form>
+      <div class="file-stats">
+        <div class="file-stat"><b id="fileStatCount">0</b><span>文件</span></div>
+        <div class="file-stat"><b id="fileStatSize">0 B</b><span>已占用</span></div>
+        <div class="file-stat"><b>3 天</b><span>自动保留</span></div>
+      </div>
+      <p class="file-ttl" id="fileTTL">文件上传完成 72 小时后自动删除。清空会影响同账号所有设备，不影响已下载的本地文件和班级课件。</p>
+      <button class="btn ghost" id="fileClear" type="button">清空全部云端文件</button>
+    </dialog>
   </section>
 <!-- __WEB_B2_FILE_END__ -->
   <section id="s-remote" aria-label="远程控制">
@@ -1740,7 +1735,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
 
 <script src="assets/chsi-v1.js"></script>
 <script src="assets/chsi-ui-v1.js"></script>
-<script src="assets/app-df0531e2.js"></script>
+<script src="assets/app-60ccab34.js"></script>
 </body>
 </html>
 

@@ -55,6 +55,7 @@ import struct
 import sys
 import tempfile
 import threading
+import weakref
 import time
 import traceback
 import urllib.error
@@ -126,7 +127,7 @@ CMD_OPS = frozenset([
 
 _LOCK = threading.RLock()
 _AUTH_CACHE = {}
-_UPLOAD_LOCKS = {}
+_UPLOAD_LOCKS = weakref.WeakValueDictionary()  # 持锁和等待期间调用方均持有强引用
 _SECRET_LOCK = threading.Lock()
 _SECRET = None
 
@@ -1063,10 +1064,6 @@ def cleanup_once():
         if stale:
             shutil.rmtree(path, ignore_errors=True)
             _release_upload_lock(name)
-    # 清理内存中过期的 upload 锁
-    with _LOCK:
-        if len(_UPLOAD_LOCKS) > 64:
-            _UPLOAD_LOCKS.clear()
     return removed
 
 
@@ -1844,6 +1841,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise HttpError(400, "since 非法")
         want_all = _query_one(query, "all", "") in ("1", "true", "yes")
+        confirm_uploads = want_all and _query_one(query, "confirm") == "1"
         want_ppt = want_all and _query_one(query, "ppt") == "1"
         with _LOCK:
             sess = _sess_owned_locked(auth, session_id)
@@ -1906,6 +1904,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "size": int(item.get("size") or 0),
                                  "mime": item.get("mime") or "",
                                  "at": _file_uploaded_at(item), "downloadUrl": url}
+                    if confirm_uploads and item.get("uploadId"):
+                        file_view["uploadId"] = item["uploadId"]
                     if want_ppt and item.get("conversion"):
                         file_view["conversion"] = _ppt_status(_ppt_job_locked(sess, item, now))
                     files.append(file_view)
@@ -2209,11 +2209,13 @@ class Handler(BaseHTTPRequestHandler):
                     "downloadUrl": _download_url(self, file_id, sess["id"]),
                 }
                 sess.setdefault("files", []).append({
-                    "id": file_id, "name": name, "size": actual,
+                    "uploadId": upload_id, "id": file_id, "name": name, "size": actual,
                     "mime": mime, "at": _now_ms(),
                 })
                 seq = _append_event_locked(sess, "file", payload, auth.get("name"))
                 _save_session(sess)
+                # 会话落盘后成品归会话所有，后续写回执失败不能再删除。
+                final_path = ""
             shutil.rmtree(_upload_dir(upload_id), ignore_errors=True)
             log("upload finish session=%s file=%s size=%d seq=%d"
                 % (sess["id"], file_id, actual, seq))

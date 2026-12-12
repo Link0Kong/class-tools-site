@@ -613,6 +613,44 @@ class TestSessions(Base):
 # 分片上传 / 下载 / Range / 签名
 # ---------------------------------------------------------------------------
 class TestUploadDownload(Base):
+    def test_confirm_lost_response(self):
+        from unittest.mock import patch
+        sid = self.open_session("tok_alice")["id"]
+        path = "/state?sessionId=" + sid + "&all=1"
+        def files(query):
+            status, _, data = self.get(query, token="tok_alice")
+            return self.client.json_of(status, data)["files"]
+
+        other = self.upload("tok_alice", sid, "same.txt", b"old")
+        send = app.Handler._send_json
+        def lose_response(handler, status, payload):
+            if "file" in payload and status == 200:
+                raise TimeoutError("receipt lost")
+            send(handler, status, payload)
+
+        status, _, data = self.post_json("/upload/init", {
+            "sessionId": sid, "name": "same.txt", "size": 3,
+            "totalChunks": 1, "mime": "text/plain"}, token="tok_alice")
+        uid = self.client.json_of(status, data)["uploadId"]
+        self.req("POST", "/upload/chunk?uploadId=%s&index=0" % uid,
+                 body=b"new", token="tok_alice")
+        with patch.object(app.Handler, "_send_json", lose_response):
+            try:
+                self.post_json("/upload/finish", {"uploadId": uid, "sessionId": sid},
+                               token="tok_alice")
+            except OSError:
+                pass
+        self.assertTrue(all("uploadId" not in f for f in files(path)))
+        check = path + "&confirm=1"
+        self.assertEqual(self.get(check, token="tok_bob")[0], 403)
+        rows = files(check)
+        self.assertEqual(len(rows), 2)
+        row, = [f for f in rows if f["uploadId"] == uid]
+        self.assertNotEqual(row["id"], other["id"])
+        self.assertEqual(self.download(row["downloadUrl"])[2], b"new")
+        self.req("DELETE", "/file/" + row["id"] + "?sessionId=" + sid, token="tok_alice")
+        self.assertFalse(any(f["uploadId"] == uid for f in files(check)))
+
     def test_small_upload_event_file_and_download(self):
         session = self.open_session("tok_alice")
         blob = "同学你好，这是测试文件。".encode("utf-8") * 10

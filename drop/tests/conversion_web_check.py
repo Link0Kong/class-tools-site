@@ -1,4 +1,6 @@
 """Browser portion of conversion_fixture.py; all files and the real Drop handler share a loopback origin."""
+from contextlib import closing
+import websocket
 import hashlib
 import json
 import subprocess
@@ -29,7 +31,8 @@ window.fixtureHash=async href=>{const r=await fetch(href,{credentials:'same-orig
 </script>"""
     for k,v in (("SID",TEST_SID),("NAME",TEST_NAME),("FIRST",first),("SECOND",second)):
         init=init.replace(k,json.dumps(v))
-    raw=(web/"tools/index.html").read_bytes().replace(b"<head>",b"<head>"+init.encode(),1)
+    from _source_utils import page_bytes
+    raw=page_bytes().replace(b"<head>",b"<head>"+init.encode(),1)
     class PageHandler(handler):
         def handle(self):
             try:super().handle()
@@ -56,7 +59,7 @@ def web_sender(endpoint,out):
             port_file=Path(profile)/"DevToolsActivePort"
             deadline=time.monotonic()+20
             while not port_file.exists():
-                assert process.poll() is None and time.monotonic()<deadline,"Edge startup"
+                assert time.monotonic()<deadline,"Edge startup"
                 time.sleep(.05)
             browser="http://127.0.0.1:"+port_file.read_text().splitlines()[0]
             def open_tab(second=False):
@@ -74,8 +77,27 @@ def web_sender(endpoint,out):
             first.set_device(390,860,1,True)
             root=first.send("DOM.getDocument",{})["root"]["nodeId"]
             node=first.send("DOM.querySelector",{"nodeId":root,"selector":"#fileUpInput"})["nodeId"]
+            # Lose a real successful finish response. Only the account-scoped listing can confirm it.
+            first.evaluate("""(() => {
+                const send = window.fetch;
+                window.acked = false; window.finishes = 0;
+                window.fetch = async (url, options) => {
+                    const response = await send(url, options);
+                    if (String(url).includes('/upload/finish') && ++window.finishes === 1) {
+                        window.acked = response.ok;
+                        throw Error('lost finish response');
+                    }
+                    return response;
+                };
+            })()""")
             first.send("DOM.setFileInputFiles",{"nodeId":node,"files":[str(out/"source.pptx"),str(out/"ordinary.txt")]})
             wait(first,"document.querySelectorAll('#fileList .file-item').length===2&&document.querySelectorAll('[data-fileppt=submit]').length===1")
+            wait(first,"window.acked && document.querySelector('#fileProgress').hidden")
+            assert first.evaluate("window.finishes") == 2
+            click(first, "#fileManage")
+            wait(first, "document.querySelector('#fileSpace').open")
+            assert first.evaluate("document.querySelector('#fileStatCount').textContent") == "2"
+            click(first, "#fileSpace form button")
             assert first.evaluate("document.querySelector('[data-fileppt=submit]').closest('.file-item').querySelector('.file-name').textContent")=="source.pptx"
             click(first,"[data-fileppt=submit]")
             wait(first,"document.querySelector('#fileList').textContent.includes('等待处理')")
@@ -98,5 +120,13 @@ def web_sender(endpoint,out):
                 print("PASS mobile-width Web file input / conversion submit and independent-account-store Web menu / original and artifact hashes",flush=True)
             yield receive
         finally:
-            process.terminate()
-            process.wait(timeout=15)
+            # Edge 的启动进程可能已退出，按隔离配置目录中的调试端口关闭真实浏览器。
+            if port_file.exists():
+                port, path = port_file.read_text().splitlines()[:2]
+                with closing(websocket.create_connection("ws://127.0.0.1:"+port+path, timeout=3, suppress_origin=True)) as ws:
+                    ws.send(json.dumps({"id":1, "method":"Browser.close"}))
+                    ws.recv()
+                time.sleep(.8)
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=15)

@@ -2548,7 +2548,32 @@ body.ppt-dl-lock{overflow:hidden!important}
 #s-file .file-empty{padding:18px 4px;text-align:center;color:var(--ink3);font-size:12.5px;border:1px dashed var(--line);border-radius:12px}
 #s-file .file-ttl{font-size:11.5px;color:var(--ink3);line-height:1.65;padding:2px 2px 0}
 #s-file .file-count{font-size:11.5px;color:var(--ink3);font-weight:400}
-#s-file .file-cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:12px;align-items:start}
+#s-file .file-cols{display:grid;grid-template-columns:minmax(240px,2fr) minmax(0,3fr);gap:12px;align-items:start}
+#s-file .file-sections{align-items:center}
+#s-file .file-sections b{font-size:18px}
+#fileCount{flex:1}
+#fileSpace .pw-card-hd{justify-content:space-between}
+#s-file .file-acts{flex-wrap:wrap}
+#s-file .file-up-foot>span:first-child{white-space:nowrap}
+#fileDropZone{text-align:center;border:1px dashed var(--cy);padding:28px 16px}
+#fileDropZone.drag{outline:2px solid var(--cy);outline-offset:-4px}
+#s-file .file-upbtn{width:100%;font-size:15px}
+#fileSpace{margin:auto;width:min(420px,90vw);padding:20px;background:var(--card,#fff);color:var(--ink);border:1px solid var(--line);border-radius:18px}
+#fileSpace::backdrop{background:rgba(13,33,30,.4)}
+#s-file #fileClear{color:var(--danger)}
+#fileProgress[hidden]{display:none}
+#fileProgress{margin-top:12px}
+#fileUpList{max-height:38vh;overflow:auto}
+#s-file .file-up-foot{flex-wrap:wrap}
+@media (max-width:480px){
+  #fileDropZone{padding:12px}
+}
+#s-file .file-meta{white-space:normal;overflow-wrap:anywhere}
+#fileList{container-type:inline-size}
+@container (max-width:425px){
+  #s-file .file-item{flex-wrap:wrap}
+  #s-file .file-item .file-acts{width:100%;justify-content:flex-end}
+}
 @media (max-width:759px){#s-file .file-cols{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){#s-file .file-up-bar i{transition:none!important}}
 

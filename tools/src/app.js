@@ -18456,6 +18456,8 @@ function optSaveCanvas(c,o){
     }
     function clearIdentity(){
       stopPoll();setProof("");PPT.closeTransferResults();S.menuSeq++;
+      S.ups.forEach(function(u){u.state="cancel";if(u.ctrl)u.ctrl.abort();});
+      if(el("fileSpace")&&el("fileSpace").open)el("fileSpace").close();
       S.owner="";S.session=null;S.files=[];S.ups=[];S.submitting={};S.cursor=0;S.expired=0;
       S.busy=false;S.loading=false;S.err="";S.auth="";S.ppt=false;
       renderAll();
@@ -18534,7 +18536,7 @@ function optSaveCanvas(c,o){
     function renderStats(){
       var c=el("fileStatCount"),z=el("fileStatSize");
       if(c)c.textContent=String(liveFiles().length);
-      if(z)z.textContent=fmtSize(totalBytes());
+      if(z)z.textContent=totalBytes()?fmtSize(totalBytes()):"0 B";
     }
     function renderState(){
       var st=el("fileState");
@@ -18594,27 +18596,32 @@ function optSaveCanvas(c,o){
           expiredN+' 个文件已过期（上传超过 72 小时，已自动删除）</div>';
       }
       var cnt=el("fileCount");
-      if(cnt)cnt.textContent=live.length?("共 "+live.length+" 个 · "+fmtSize(totalBytes())):(expiredN?("已过期 "+expiredN):"");
+      if(cnt)cnt.textContent=live.length?("共 "+live.length+" 个"):(expiredN?("已过期 "+expiredN):"");
       renderStats();
     }
     function upRow(u){
       var pct=Math.max(0,Math.min(100,Number(u.pct)||0));
       var foot="";
-      if(u.state==="up"||u.state==="wait")foot='<button type="button" class="btn ghost file-cancel" data-filecancel="'+esc(u.id)+'">取消</button>';
+      if(u.state==="up"||u.state==="wait")foot=(u.state==="wait"?"排队中 ":"")+'<button type="button" class="btn ghost file-cancel" data-filecancel="'+esc(u.id)+'">取消</button>';
       else if(u.state==="done")foot='<span style="color:var(--cy);font-weight:700">已上传</span>';
       else if(u.state==="cancel")foot='<span>已取消</span>';
-      else if(u.state==="err")foot='<span style="color:#A25B45">'+(esc(u.err||"失败"))+'</span>';
+      else if(u.state==="finish")foot="正在确认…";
+      else foot='<span>'+esc(u.err)+'</span><button type="button" class="btn ghost sm" data-retry="'+esc(u.id)+'">'+
+        (u.state==="check"?"重新上传":"重试")+'</button><button type="button" class="btn ghost sm" data-filecancel="'+esc(u.id)+'">移除</button>';
       return '<div class="file-up'+(u.state==="err"?" err":"")+'" data-up="'+esc(u.id)+'">'+
         '<div class="file-up-top"><span class="file-up-name">'+esc(u.name)+'</span>'+
         '<span class="file-up-pct">'+pct+'%</span></div>'+
         '<div class="file-up-bar"><i style="width:'+pct+'%"></i></div>'+
-        '<div class="file-up-foot"><span>'+esc(fmtSize(u.size))+' / '+esc(fmtSize(u.sent||0))+'</span><span style="flex:1"></span>'+foot+'</div></div>';
+        '<div class="file-up-foot"><span>'+esc(fmtSize(u.sent||0))+' / '+esc(fmtSize(u.size))+'</span><span style="flex:1"></span>'+foot+'</div></div>';
     }
     function renderUps(){
       var box=el("fileUpList");if(!box)return;
-      if(!S.ups.length)box.innerHTML='<div class="file-empty">选择文件后自动上传</div>';
-      else box.innerHTML=S.ups.slice().reverse().map(upRow).join("");
-      var c=el("fileUpCount");if(c)c.textContent=S.ups.length?("本次 "+S.ups.length+" 个"):"";
+      var done=S.ups.filter(function(u){return u.state==="done";}).length;
+      var hidden=!S.ups.some(function(u){return u.state!=="done"&&u.state!=="cancel";});
+      el("fileProgress").hidden=hidden;
+      box.innerHTML=hidden?"":S.ups.map(upRow).join("");
+      el("fileUpCount").textContent=done+" / "+S.ups.length+" 已上传";
+      if(hidden)S.ups=[];
     }
     function renderAll(){renderState();renderFiles();renderUps();}
     function addFile(p,at){
@@ -18640,7 +18647,7 @@ function optSaveCanvas(c,o){
          以前只按事件渲染，重新打开/换端/事件被挤出窗口时列表会「看不到文件」。
          文件 = 会话状态，以服务端 files 为准；事件只用来做增量提示。 */
       var sessionId=String(S.session.id),account=S.owner,seq=++S.refreshSeq;
-      var q="/state?sessionId="+encodeURIComponent(sessionId)+"&all=1&ppt=1&since="+Number(force?0:(S.cursor||0));
+      var q="/state?sessionId="+encodeURIComponent(sessionId)+"&all=1&ppt=1&confirm=1&since="+Number(force?0:(S.cursor||0));
       return req(q).then(function(r){
         if(owner()!==account||!S.session||String(S.session.id)!==sessionId||seq<S.appliedSeq)return false;
         S.appliedSeq=seq;
@@ -18656,10 +18663,16 @@ function optSaveCanvas(c,o){
         S.err="";S.auth="";
         S.ppt=r.pptConversion===true;
         if(r.session)S.session=r.session;
-        if(force){S.files=[];S.ups=S.ups.filter(function(u){return u.state==="up"||u.state==="wait";});}
+        if(force)S.files=[];
         if(r.files instanceof Array){
           S.files=[];S.expired=Math.max(0,Number(r.expiredNotice)||0);
           r.files.forEach(function(f){addFile(f,Number(f&&f.at)||0);});
+          S.ups.forEach(function(u){
+            if(u.state==="check"&&u.uid&&r.files.some(function(f){return f.uploadId===u.uid;})){
+              u.state="done";u.pct=100;u.file=null;
+            }
+          });
+          renderUps();
           S.expired=Math.max(S.expired,0);
         }else{
           var evs=(r.events instanceof Array)?r.events:[];
@@ -18712,7 +18725,10 @@ function optSaveCanvas(c,o){
       },function(){fail(null,"服务不可达");});
     }
     function enter(){S.active=true;syncOwner();loadOpened();bind();renderAll();ensureSpace();}
-    function leave(){S.active=false;stopPoll();S.menuSeq++;PPT.closeTransferResults();}
+    function leave(){
+      S.active=false;stopPoll();S.menuSeq++;PPT.closeTransferResults();
+      if(el("fileSpace").open)el("fileSpace").close();
+    }
     function findName(id){
       var f=findFile(id);return f?f.name:"";
     }
@@ -18790,9 +18806,10 @@ function optSaveCanvas(c,o){
     }
     function clearSpace(){
       if(!S.session)return;
-      if(!window.confirm("清空云空间？将立即删除全部文件，且不可恢复。"))return;
-      var sid=String(S.session.id);
+      if(!window.confirm("清空全部云端文件？同账号所有设备的中转文件和未完成上传将被删除，且不可恢复。"))return;
+      var sid=String(S.session.id),account=S.owner;
       req("/close",{method:"POST",body:{sessionId:sid}}).then(function(r){
+        if(!S.session||String(S.session.id)!==sid||account!==owner())return;
         if(!r||!r.ok){
           /* 删除失败：不假装已清空——保留会话与列表，提示原因后按服务端状态刷新 */
           var f=failOf(r,"清空失败");
@@ -18805,84 +18822,85 @@ function optSaveCanvas(c,o){
         ensureSpace();toast("云空间已清空");
       },function(){toast("网络不可用，清空未完成");refreshState(true);});
     }
-    function startUpload(f){
-      if(!S.session){toast("云空间连接中，请稍后再选");return;}
-      var item={id:"u"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),file:f,name:String(f.name||"file"),size:Number(f.size)||0,
-        pct:0,sent:0,state:"wait",err:"",ctrl:null};
-      S.ups.push(item);renderUps();
-      var ctrl=null;try{ctrl=new AbortController();}catch(e){ctrl=null;}
-      item.ctrl=ctrl;
-      var total=Math.max(1,Math.ceil(item.size/CHUNK));
-      req("/upload/init",{method:"POST",body:{sessionId:S.session.id,name:item.name,size:item.size,mime:String(f.type||"application/octet-stream"),totalChunks:total}}).then(function(r){
-        if(item.state==="cancel")return;
-        if(!r||!r.ok){item.state="err";item.err=failOf(r,"初始化失败").err;renderUps();return;}
-        var uid=String(r.uploadId||""),cs=Number(r.chunkSize)||CHUNK;
-        item.state="up";renderUps();
-        var idx=0;
-        function finishUpload(){
-          req("/upload/finish",{method:"POST",body:{sessionId:S.session.id,uploadId:uid}}).then(function(rr){
-            if(item.state==="cancel")return;
-            if(!rr||!rr.ok){
-              var f=failOf(rr,"完成上传失败");
-              item.state="err";item.err=f.err;
-              if(f.auth==="token"){S.auth="token";S.err=f.err;renderState();}
-              renderUps();refreshState(true);return;
-            }
-            item.state="done";item.pct=100;item.sent=item.size;renderUps();toast("已上传："+item.name);
-            refreshState(true);
-          },function(){if(item.state==="cancel")return;item.state="err";item.err="网络中断";renderUps();});
-        }
-        function sendChunk(){
-          if(item.state==="cancel")return;
-          if(idx>=total){finishUpload();return;}
-          var start=idx*cs,end=Math.min(item.size,start+cs);
-          var blob=null;try{blob=f.slice(start,end);}catch(e){blob=null;}
-          if(!blob){item.state="err";item.err="读取文件失败";renderUps();return;}
-          item.sent=start;
-          reqRaw("/upload/chunk?uploadId="+encodeURIComponent(uid)+"&index="+idx,blob,ctrl?ctrl.signal:null).then(function(rr){
-            if(item.state==="cancel")return;
-            if(!rr||!rr.ok){
-              var f=failOf(rr,"分片上传失败");
-              item.state="err";item.err=f.err;
-              if(f.auth==="token"){S.auth="token";S.err=f.err;renderState();}
-              renderUps();return;
-            }
-            idx++;
-            item.sent=Math.min(item.size,end);
-            item.pct=item.size>0?Math.min(99,Math.round(item.sent*100/item.size)):99;
-            renderUps();
-            sendChunk();
-          },function(){
-            if(item.state==="cancel")return;
-            item.state="err";item.err="网络中断";renderUps();
-          });
-        }
-        sendChunk();
-      },function(){if(item.state==="cancel")return;item.state="err";item.err="网络中断";renderUps();});
+    function pump(){
+      if(!S.session||owner()!==S.owner)return;
+      var count=S.ups.filter(function(u){return u.state==="up"||u.state==="finish";}).length;
+      S.ups.forEach(function(u){
+        if(u.state==="wait"&&count<2){count++;runUpload(u);}
+      });
+      renderUps();
     }
-    function cancelUpload(uid){
-      for(var i=0;i<S.ups.length;i++){
-        if(String(S.ups[i].id)===String(uid)){
-          S.ups[i].state="cancel";
-          try{if(S.ups[i].ctrl)S.ups[i].ctrl.abort();}catch(e){}
-          renderUps();return;
+    async function runUpload(u){
+      var sid=S.session.id,account=S.owner,ctrl=new AbortController();
+      function current(){return !ctrl.signal.aborted&&account===owner()&&S.session&&S.session.id===sid&&S.ups.indexOf(u)>=0;}
+      u.ctrl=ctrl;u.state="up";u.pct=0;u.sent=0;u.err="";u.uid="";
+      try{
+        var total=Math.max(1,Math.ceil(u.size/CHUNK));
+        var r=await req("/upload/init",{method:"POST",signal:ctrl.signal,body:{sessionId:sid,name:u.name,size:u.size,mime:u.file.type||"application/octet-stream",totalChunks:total}});
+        if(!current())return;
+        if(!r.ok||!r.uploadId)throw Error(failOf(r,"初始化失败").err);
+        u.uid=r.uploadId;
+        var cs=Number(r.chunkSize)||CHUNK;
+        for(var i=0;i<total;i++){
+          var end=Math.min(u.size,(i+1)*cs);
+          r=await reqRaw("/upload/chunk?uploadId="+encodeURIComponent(u.uid)+"&index="+i,u.file.slice(i*cs,end),ctrl.signal);
+          if(!current())return;
+          if(!r.ok)throw Error(failOf(r,"分片上传失败").err);
+          u.sent=end;u.pct=Math.min(99,Math.round(end*100/Math.max(1,u.size)));renderUps();
+        }
+        u.state="finish";renderUps();
+        r=await req("/upload/finish",{method:"POST",signal:ctrl.signal,body:{sessionId:sid,uploadId:u.uid}});
+        if(!current())return;
+        if(!r.ok){
+          if(r.status>=400&&r.status<500&&r.status!==404)u.state="err";
+          throw Error(failOf(r,"完成上传失败").err);
+        }
+        u.state="done";u.pct=100;u.file=null;toast("已上传："+u.name);
+      }catch(e){
+        if(!current())return;
+        u.state=u.state==="finish"?"check":"err";
+        u.err=u.state==="check"?"结果待确认，请查看最近文件":e.message;
+      }finally{
+        if(current()){
+          if(u.state==="done"||u.state==="check")refreshState(false);
+          pump();
         }
       }
     }
     function onFiles(files){
       if(!files||!files.length)return;
-      Array.prototype.slice.call(files).forEach(startUpload);
+      if(!S.session||owner()!==S.owner){toast("正在连接，请稍后选择");ensureSpace();return;}
+      Array.from(files).forEach(function(f){
+        S.ups.push({id:"u"+(++uploadSeq),file:f,name:f.name,size:f.size,state:"wait"});
+      });
+      pump();
     }
+    var uploadSeq=0;
     function bind(){
       if(S.bound)return;S.bound=true;
       var inp=el("fileUpInput");
       if(inp)inp.addEventListener("change",function(){var fs=inp.files;onFiles(fs);try{inp.value="";}catch(e){}});
+      el("fileManage").onclick=function(){el("fileSpace").showModal();};
+      el("fileChoose").onclick=function(){inp.click();};
+      var zone=el("fileDropZone");
+      zone.ondragover=function(e){e.preventDefault();zone.classList.add("drag");};
+      zone.ondragleave=function(){zone.classList.remove("drag");};
+      zone.ondrop=function(e){e.preventDefault();zone.classList.remove("drag");onFiles(e.dataTransfer.files);};
       var rf=el("fileRefresh");if(rf)rf.addEventListener("click",function(){refreshState(true);});
       var cl=el("fileClear");if(cl)cl.addEventListener("click",clearSpace);
       var ul=el("fileUpList");
       if(ul)ul.addEventListener("click",function(e){
-        var b=closestOf(e.target,"[data-filecancel]");
-        if(b)cancelUpload(b.getAttribute("data-filecancel"));
+        var b=closestOf(e.target,"[data-filecancel],[data-retry]");
+        if(!b)return;
+        var u=S.ups.find(function(t){return t.id===(b.dataset.filecancel||b.dataset.retry);});
+        if(!u)return;
+        if(b.dataset.filecancel){
+          u.state="cancel";if(u.ctrl)u.ctrl.abort();u.file=null;
+        }else{
+          if(u.state==="check"&&!confirm("上次上传可能已完成，重新上传可能产生重复文件。继续吗？"))return;
+          u.state="wait";u.sent=0;u.pct=0;
+        }
+        pump();
       });
       var fl=el("fileList");
       if(fl)fl.addEventListener("click",function(e){
