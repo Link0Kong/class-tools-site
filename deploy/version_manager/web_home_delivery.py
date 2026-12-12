@@ -28,6 +28,20 @@ KNOWLEDGE=re.compile(r"knowledge/[A-Za-z0-9_][A-Za-z0-9_./-]*\Z")
 TRANSPORT_COMMIT="741517ee264f1cadacfc2b53c81bd914f8a453f8"
 def sha(data): return hashlib.sha256(data).hexdigest()
 
+def homepage_source(repo,commit,ext):
+    source=git(repo,"show",commit+":tools/src/app."+ext,binary=True)
+    if ext!="js" or not git(repo,"ls-tree","--name-only",commit,"--","draw/bundle.py"):
+        return source
+    builder=git(repo,"show",commit+":tools/build_static_assets.py",binary=True)
+    if b"draw['browser']() + APP_JS.read_bytes()" not in builder:
+        return source
+    # Mirror the homepage builder using immutable blobs. Never execute code from a release candidate.
+    def read(name):
+        return git(repo,"show",commit+":draw/"+name,binary=True).decode("utf8").replace("\r\n","\n")
+    prefix="\n;\n"+read("core.js")+read("archive.js")+read("view.js")
+    prefix+="\nwindow.DrawPanelCSS="+json.dumps(read("view.css"),ensure_ascii=False)+";\n"
+    return prefix.encode("utf8")+source
+
 def candidate(repo,commit):
     if not SHA.fullmatch(commit): raise ValueError("需要完整的网页提交")
     files={"index.html":git(repo,"show",commit+":tools/index.html",binary=True)}
@@ -36,7 +50,7 @@ def candidate(repo,commit):
     for m in refs:
         path=m[0]
         blob=git(repo,"show",commit+":tools/"+path,binary=True)
-        if sha(blob)[:8]!=m[1] or blob!=git(repo,"show",commit+":tools/src/app."+m[2],binary=True):
+        if sha(blob)[:8]!=m[1] or blob!=homepage_source(repo,commit,m[2]):
             raise ValueError("网页构建资源与已提交源码不匹配")
         files[path]=blob
     remote=list(REMOTE_BUNDLE.finditer(files["index.html"].decode("utf8")))

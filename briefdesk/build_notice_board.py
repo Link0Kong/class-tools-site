@@ -7001,6 +7001,7 @@ def main():
     BOARD_DATA.write_text(json.dumps({
         "generatedAt": __import__("datetime").datetime.now().strftime("%Y-%m-%dT%H:%M:%S+08:00"),
         "groups": groups,
+        "crossMerges": cross_merges,
         "homework": homework,
         "schedule": [],
         "docs": docs,

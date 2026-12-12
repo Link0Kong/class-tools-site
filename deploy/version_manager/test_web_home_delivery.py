@@ -33,6 +33,20 @@ class StaticDelivery(unittest.TestCase):
         w.enroll()
         for name in ("origin","gitee"): git(self.repo,"remote","add",name,str(self.repo))
 
+    def test_composed_homepage_requires_exact_draw_and_app_sources(self):
+        draw=self.repo/"draw"
+        draw.mkdir()
+        for part in ("core.js","archive.js","view.js","view.css","bundle.py"):
+            (draw/part).write_bytes(part.encode())
+        (self.repo/"tools/build_static_assets.py").write_bytes(b"draw['browser']() + APP_JS.read_bytes()")
+        git(self.repo,"add","draw","tools")
+        git(self.repo,"commit","-qm","bundle")
+        head=git(self.repo,"rev-parse","HEAD")
+        expected=b'\n;\ncore.jsarchive.jsview.js\nwindow.DrawPanelCSS="view.css";\nfirstjs'
+        self.assertEqual(w.homepage_source(self.repo,head,"js"),expected)
+        with self.assertRaisesRegex(ValueError,"不匹配"):
+            w.candidate(self.repo,head)
+
     def read(self,url):
         for index,base in enumerate(w.SITES):
             if url.startswith(base): return w.sha(self.online[index][url[len(base):]])
