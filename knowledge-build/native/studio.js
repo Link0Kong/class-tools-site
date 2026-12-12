@@ -275,6 +275,7 @@ class Studio {
     u.page.title = d.title || "新建文章";
     const switchMode = (m) => {
       this.take(u);
+      if (this.dirty) this.stash(u);
       this.mode = m;
       u.fields = {};
     };

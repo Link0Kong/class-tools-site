@@ -22,6 +22,7 @@ from packaging.version import Version
 PINS = dict(
     pair.split("==")
     for pair in """Flask==3.1.3 Werkzeug==3.1.9 defusedxml==0.7.1 jsonschema==4.26.0
+playwright==1.59.0 pyee==13.0.1 greenlet==3.5.6
 Pillow==13.0.0 psycopg==3.3.9 psycopg-binary==3.3.9 psycopg-pool==3.3.3 waitress==3.0.2
 blinker==1.9.0 click==8.4.2 itsdangerous==2.2.0 jinja2==3.1.6 markupsafe==3.0.3 attrs==26.1.0
 jsonschema-specifications==2025.9.1 referencing==0.37.0 rpds-py==2026.6.3 typing-extensions==4.16.0""".split()

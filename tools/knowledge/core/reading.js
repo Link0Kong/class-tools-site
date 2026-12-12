@@ -31,73 +31,24 @@ export async function code(host, p, scope) {
   const preview = el("div", undefined, "ks-code-preview");
   preview.hidden = true;
   const output = el("pre", undefined, "ks-code-output");
-  let frame = null,
-    frameTimer = 0,
-    frameListener = null;
   function closePreview() {
-    clearTimeout(frameTimer);
-    frameTimer = 0;
-    if (frameListener) window.removeEventListener("message", frameListener);
-    frameListener = null;
-    if (frame) frame.remove();
-    frame = null;
-    preview.hidden = true;
+    preview.hidden=true;
     preview.replaceChildren();
   }
-  function renderPreview(renderOnly) {
+  async function renderPreview(renderOnly) {
     closePreview();
-    preview.hidden = false;
-    if (renderOnly) {
-      const box = el("div", undefined, "ks-code-rendered");
-      box.append(safeMarkdown(String(p.source ?? "")));
+    preview.hidden=false;
+    preview.dataset.kind=renderOnly?"render":"run";
+    if(renderOnly){
+      const box=el("div",undefined,"ks-code-rendered");
+      box.append(safeMarkdown(String(p.source??"")));
       preview.append(box);
-      preview.dataset.kind = "render";
-      return;
+    } else {
+      preview.append(output);
+      output.textContent="运行中…";
+      const {runExample}=await import("./teaching.js");
+      if(!scope.closed)output.textContent=runExample(p.source);
     }
-    preview.dataset.kind = "run";
-    output.textContent = "运行中…";
-    preview.append(output);
-    const runner = document.createElement("iframe");
-    runner.className = "ks-code-runner";
-    runner.title = "JavaScript 执行预览";
-    runner.setAttribute("sandbox", "allow-scripts");
-    runner.setAttribute("aria-hidden", "true");
-    runner.src = "./code-preview.html";
-    const id = crypto.randomUUID();
-    const finish = (text) => {
-      clearTimeout(frameTimer);
-      frameTimer = 0;
-      output.textContent = text;
-    };
-    frameListener = (event) => {
-      const data = event.data;
-      if (event.source !== runner.contentWindow || !data || data.source !== "ct-code-preview") return;
-      if (data.id !== id) return;
-      if (data.type === "runtime-error") {
-        finish("运行错误：" + (data.error || "未知错误"));
-        return;
-      }
-      if (data.type !== "result") return;
-      const logs = Array.isArray(data.logs) ? data.logs : [];
-      finish(
-        data.ok
-          ? logs.length
-            ? logs.join("\n")
-            : "执行完成（无输出）"
-          : "运行错误：" + (data.error || "未知错误") + (logs.length ? "\n" + logs.join("\n") : ""),
-      );
-    };
-    window.addEventListener("message", frameListener);
-    runner.addEventListener("load", () => {
-      runner.contentWindow?.postMessage({ source: "ct-code-host", type: "run", id, code: p.source }, "*");
-    });
-    frameTimer = setTimeout(() => {
-      finish("执行超时。请检查是否存在无限循环。");
-      runner.remove();
-      if (frame === runner) frame = null;
-    }, 2500);
-    preview.append(runner);
-    frame = runner;
   }
   const copy = button("复制代码", async (e) => {
     try {
@@ -109,12 +60,16 @@ export async function code(host, p, scope) {
   });
   tools.append(copy);
   const language = String(p.language || "").replace(/^\./, "").toLowerCase();
-  if (location.protocol !== "file:" && ["js", "javascript", "mjs"].includes(language))
+  if (["js", "javascript", "mjs"].includes(language))
     tools.append(button("运行预览", () => renderPreview(false), "", "play"));
   else if (location.protocol !== "file:" && ["html", "svg"].includes(language))
     tools.append(button("渲染预览", () => renderPreview(true), "", "preview"));
   scope.add(closePreview);
   host.append(tools, pre, preview);
+  if(typeof KNOWLEDGE_OFFLINE !== "undefined" && KNOWLEDGE_OFFLINE){
+    code.textContent=p.source;
+    return;
+  }
   const { default: hljs } = await import("./vendor/highlight.js");
   if (scope.closed) return;
   const lang = typeof p.language === "string" && hljs.getLanguage(p.language) ? p.language : null;

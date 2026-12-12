@@ -58,14 +58,43 @@ def run():
         login("9999000001","测试管理员")
         page.locator('#tabsBar [data-tab=all]').click()
         page.locator('#s-all button[data-open=knowledge]').click()
-        expect(page).to_have_url(site+"/knowledge/")
+        expect(page.locator("#s-knowledge.on")).to_be_visible()
+        assert page.url.startswith(site+"/#tab=knowledge")
+        page.wait_for_function("""() => {
+          const root = document.getElementById('knowledgeRoot');
+          return root.shadowRoot && ['--ink','--line','--surface','--accent'].every(
+            key=>getComputedStyle(root).getPropertyValue(key).trim());
+        }""", timeout=5000)
         expect(page.get_by_role("heading",name="知识广场")).to_be_visible()
-        expect(page.locator("body > header")).to_be_visible()
-        assert page.locator("iframe, #studioLink, #adminLink").count()==0
+        expect(page.locator("#tabsBar")).to_be_visible()
+        page.locator('#s-knowledge [data-view="latest"]').click()
+        page.get_by_label("搜索知识", exact=True).fill("二次函数")
+        expect(page.locator("article.story h2 a")).to_have_count(1)
+        assert page.locator("#s-knowledge iframe, #studioLink, #adminLink").count()==0
         page.locator("article.story h2 a").first.click()
         expect(page.locator("article.paper h1")).to_be_visible()
         assert page.get_by_role("button",name="编辑草稿").count()==0
-        page.get_by_role("link",name="班级工作台").click()
+        assert page.url.startswith(site+"/#tab=knowledge&article=")
+        page.get_by_role("button", name="导出", exact=True).click()
+        with page.expect_download(timeout=15000) as saved:
+            page.locator('dialog [data-format="json"]').click()
+        assert json.loads(saved.value.path().read_text(encoding="utf8"))["id"]=="quadratic"
+        page.keyboard.press("Escape")
+        page.locator(".reading-actions").get_by_role("button", name="分享", exact=True).click()
+        with page.expect_download(timeout=20000) as image:
+            page.get_by_role("button", name="保存二维码",exact=True).click()
+        assert image.value.path().read_bytes().startswith(b"\x89PNG")
+        page.keyboard.press("Escape")
+        page.go_back()
+        expect(page.get_by_label("搜索知识",exact=True)).to_have_value("二次函数")
+        expect(page.locator('#s-knowledge [data-view="latest"]')).to_have_attribute("aria-pressed","true")
+        page.get_by_role("button", name="实验记录", exact=True).click()
+        expect(page.get_by_role("heading",name="我的实验记录")).to_be_visible()
+        expect(page.locator("#tabsBar")).to_be_visible()
+        assert "#tab=knowledge&view=notes" in page.url
+        page.go_back()
+        expect(page.get_by_label("搜索知识",exact=True)).to_have_value("二次函数")
+        page.locator('#tabsBar [data-tab=all]').click()
         expect(page.locator("#tabsBar")).to_be_visible()
         # A gated knowledge URL survives the ordinary identity page's callback.
         page.evaluate("localStorage.removeItem('zq_class_identity')")
@@ -74,9 +103,9 @@ def run():
         expect(page).to_have_url(site+"/#tab=knowledge")
         login("9999000002","测试成员")
         knowledge=page
-        expect(knowledge.locator("main")).to_contain_text("暂时无法打开",timeout=20000)
+        expect(knowledge.locator("#s-knowledge main")).to_contain_text("暂时无法打开",timeout=20000)
         assert knowledge.get_by_role("link",name="创作工作台").count()==0
-        browser.close();server.shutdown();print("PASS site tool button / top-level knowledge / same-origin login return / member gate")
+        browser.close();server.shutdown();print("PASS site tool button / embedded knowledge / search restoration / same-origin login return / member gate")
 
 if __name__=="__main__":run()
 

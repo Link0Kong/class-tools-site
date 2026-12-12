@@ -1,5 +1,5 @@
 import { api } from "./session.js";
-import { node, btn, dialog, field, download, toast } from "./ui.js";
+import { node, btn, dialog, field, download, toast, route } from "./ui.js";
 
 export async function interests(changed) {
   const prefs = await api("/preferences");
@@ -39,7 +39,7 @@ export async function personalNotes(host, alive) {
     download("我的实验记录.json", new Blob([JSON.stringify(all, null, 2)], { type: "application/json" }));
   };
   host.replaceChildren(
-    node("div", { class: "page-head" }, node("h1", {}, "我的实验记录"), btn("导出记录", downloadNotes)),
+    node("div", { class: "page-head" }, node("a",{href:route("square"),"data-nav":true},"返回知识广场"), node("h1", {}, "我的实验记录"), btn("导出记录", downloadNotes)),
     list,
     pages,
   );
@@ -53,6 +53,15 @@ export async function personalNotes(host, alive) {
           { class: "note-entry" },
           node("time", {}, new Date(row.updatedAt).toLocaleString()),
           node("p", {}, row.text),
+          node("a",{href:route("read",row.article)+(location.pathname==="/knowledge/"?"":"&block="+encodeURIComponent(row.block)),"data-nav":true},"阅读原文"),
+          btn("编辑记录",()=>{
+            const input=node("textarea",{value:row.text,maxlength:12000,rows:6});
+            const d=dialog("编辑实验记录",input,btn("保存",async()=>{
+              if(!input.value.trim())throw Error("清空记录请使用删除");
+              await api("/notes/"+encodeURIComponent(row.article)+"/"+encodeURIComponent(row.block),"PUT",{text:input.value,baseRevision:row.revision});
+              d.close();await load();
+            }));
+          }),
           btn("删除记录", () => {
             const d = dialog(
               "删除这条个人记录？",

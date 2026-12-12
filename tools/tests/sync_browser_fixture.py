@@ -13,6 +13,7 @@ from time import monotonic, sleep
 from _test_account import TEST_NAME, TEST_SID, assert_test_identity
 from timetable_refresh_check import Page, stop_browser
 from v2_tt_frame_check import EDGE
+import websocket
 import _source_utils
 
 HERE = Path(__file__).resolve().parent
@@ -46,11 +47,17 @@ window.fetch=async(u,o={})=>{
 def browser_fixture(service, html=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path.split("?")[0] == "/knowledge/":
+            path = self.path.split("?")[0]
+            if path.startswith("/knowledge/"):
+                folder = (HERE.parent / "knowledge").resolve()
+                asset = (folder / path.removeprefix("/knowledge/")).resolve()
+                if not asset.is_relative_to(folder) or not asset.is_file() or asset.suffix not in {".css",".js",".mjs",".json"}:
+                    self.send_error(404)
+                    return
                 self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Type", {".css":"text/css",".json":"application/json"}.get(asset.suffix,"application/javascript"))
                 self.end_headers()
-                self.wfile.write('<!doctype html><title>知识工坊导航验收</title>'.encode())
+                self.wfile.write(asset.read_bytes())
                 return
             if self.path.split("?")[0] != "/index.html":
                 self.send_error(404)
@@ -83,17 +90,17 @@ def browser_fixture(service, html=None):
 
     html_bytes = html if html is not None else _source_utils.page_bytes()
     errors, lock = [], threading.Lock()
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory(prefix="ct-web-qa-") as profile:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         process = subprocess.Popen([EDGE, "--headless=new", "--no-first-run", "--disable-background-networking",
-            "--disable-sync", "--remote-debugging-port=0", "--user-data-dir="+profile,
+            "--disable-sync", "--remote-allow-origins=http://127.0.0.1", "--remote-debugging-port=0", "--user-data-dir="+profile,
             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             active = Path(profile) / "DevToolsActivePort"
             deadline = monotonic()+15
             while not active.exists():
-                assert monotonic()<deadline and process.poll() is None, "DevTools startup"
+                assert monotonic()<deadline, "DevTools startup"
                 sleep(.05)
             browser = "http://127.0.0.1:"+active.read_text().splitlines()[0]
 
@@ -115,7 +122,18 @@ def browser_fixture(service, html=None):
             assert not errors, errors
         finally:
             try:
-                stop_browser(process, profile)
+                if process.poll() is not None and active.is_file():
+                    # Recent Edge launchers may exit while their headless browser is still alive.
+                    port, path = active.read_text().splitlines()[:2]
+                    control = websocket.create_connection("ws://127.0.0.1:"+port+path, timeout=3, suppress_origin=True)
+                    try:
+                        control.send(json.dumps({"id":1,"method":"Browser.close"}))
+                        control.recv()
+                    finally:
+                        control.close(timeout=1)
+                    sleep(.8)
+                else:
+                    stop_browser(process, profile)
             finally:
                 server.shutdown()
 

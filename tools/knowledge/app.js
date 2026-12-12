@@ -1,3 +1,4 @@
+import { host, root, surface, current, target, syncHost } from "./host.js";
 import { main, node, btn, select, route, toast, dateLabel, icon } from "./ui.js";
 import { api, identity, waitSession, nativeMode, embedMode, consoleMode, recoverAll, activeToken, loadArticle } from "./session.js";
 import { articleAssets, coverId } from "./assets.js";
@@ -28,6 +29,7 @@ function recoveryChoices(records) {
   });
 }
 function login() {
+  if(host){ window.identityClear(); location.reload(); return; }
   if (embedMode) {
     parent.postMessage({ type: "ct-knowledge-login" }, location.origin);
     return;
@@ -130,6 +132,7 @@ function card(item, view, covers, hide) {
         author ? node("span", { class: "card-author" }, author) : null,
         author && dateLabel(item.publishedAt || item.updatedAt) ? node("span", { class: "dot", "aria-hidden": "true" }) : null,
         node("span", {}, dateLabel(item.publishedAt || item.updatedAt)),
+        item.progress>0 ? node("small",{},item.progress>=.99?"已读完":"已读 "+Math.round(item.progress*100)+"%"):null,
         view === "drafts" && item.status
           ? node("span", { class: "card-status" }, statusLabels[item.status] || item.status)
           : null,
@@ -268,9 +271,15 @@ async function plaza(ctx, studio = false) {
     }));
     start();
   }
-  let offset = 0,
+  const saved = !studio && ctx.name!=="history" ? plazaState : null;
+  if(saved) {
+    search.value=saved.q;tag.value=saved.tag;
+    for(const [el,v] of [[category,saved.category],[collection,saved.collection]]) if(v)el.add(new Option(v,v,true,true));
+    for(const [k,v] of saved.cursors)cursors.set(k,v);
+  }
+  let offset = saved?.offset || 0,
     seq = 0,
-    view = studio ? "drafts" : ctx.name === "history" ? "history" : ctx.me?.feedEnabled ? "for_you" : "latest",
+    view = saved?.view || (studio ? "drafts" : ctx.name === "history" ? "history" : ctx.me?.feedEnabled ? "for_you" : "latest"),
     delay,
     covers = [];
   const views = studio
@@ -288,6 +297,7 @@ async function plaza(ctx, studio = false) {
             ]
           : []),
       ];
+  if(!views.some(([key])=>key===view))view="latest";
   for (const [v, label] of views) {
     const b = btn(label, () => {
       view = v;
@@ -298,9 +308,11 @@ async function plaza(ctx, studio = false) {
     tabs.append(b);
   }
   if (views.length === 1) tabs.classList.add("single");
+  let restoreY=saved?.y||0;
   const activeFilters = () =>
     Boolean(search.value.trim() || tag.value.trim() || category.value || collection.value);
   function start() {
+    restoreY=0;
     offset = 0;
     cursors.clear();
     void load();
@@ -308,6 +320,7 @@ async function plaza(ctx, studio = false) {
   async function load() {
     covers.forEach((stop) => stop());
     covers = [];
+    if(!ctx.alive())return;
     const thisSeq = ++seq;
     tabs
       .querySelectorAll("button")
@@ -334,6 +347,10 @@ async function plaza(ctx, studio = false) {
       list.removeAttribute("aria-busy");
       if (ranked) cursors.set(offset+24,data.nextCursor);
       list.replaceChildren(...data.items.map((i) => card(i, view, covers, ranked ? hide : null)));
+      if(restoreY){
+        const y=restoreY;restoreY=0;
+        requestAnimationFrame(()=>{if(ctx.alive()&&seq===thisSeq)window.scrollTo(0,y);});
+      }
       state.textContent = data.total
         ? studio
           ? "共 " + data.total + " 份草稿"
@@ -395,7 +412,8 @@ async function plaza(ctx, studio = false) {
         list.removeAttribute("aria-busy");
         state.textContent = "";
         list.replaceChildren(errorPanel(e));
-        if (e.code === "feed_expired") list.append(btn("刷新推荐",start));
+        if(view==="for_you" && e.status===404){ view="latest";start(); }
+        else if(e.code==="feed_expired" && offset){feedback.textContent="推荐已更新，已回到第一页";start();}
       }
     }
   }
@@ -418,7 +436,7 @@ async function plaza(ctx, studio = false) {
   ]) {
     api("/catalog/" + kind)
       .then(({ items }) => {
-        if (ctx.alive()) for (const it of items) el.append(node("option", { value: it.name }, it.name));
+        if (ctx.alive()) for (const it of items) if(![...el.options].some(o=>o.value===it.name))el.append(node("option", { value: it.name }, it.name));
       })
       .catch(() => {});
   }
@@ -450,15 +468,21 @@ async function plaza(ctx, studio = false) {
       );
     }
   }
-  await load();
-  return () => {
+  const dispose = () => {
+    if(!studio)plazaState={q:search.value,category:category.value,collection:collection.value,tag:tag.value,view,offset,cursors:[...cursors],y:window.scrollY};
     clearTimeout(delay);
     clearTimeout(filterDelay);
     seq++;
     covers.forEach((stop) => stop());
   };
+  if(ctx.alive()) cleanup=dispose;
+  await load();
+  return ctx.alive() ? dispose : null;
 }
+let active=!host, lastRoute="", plazaState=null;
+const title=document.title;
 async function openPage(to, replace = false) {
+  if(!active)return;
   const intent = ++navigation;
   const previous = cleanup;
   try {
@@ -471,19 +495,20 @@ async function openPage(to, replace = false) {
     return;
   }
   if (intent !== navigation) return;
-  if (typeof to === "string") history[replace ? "replaceState" : "pushState"]({}, "", to);
+  if (typeof to === "string") history[replace ? "replaceState" : "pushState"](host?{zqTab:"knowledge",knowledge:true}:{}, "", host?target(to):to);
+  lastRoute=location.href;
   const generation = ++serial;
   cleanup();
   cleanup = () => {};
-  document.querySelectorAll("dialog").forEach((d) => d.close());
-  const u = new URL(location.href),
+  root.querySelectorAll("dialog").forEach((d) => d.close());
+  const u = current(),
     hash = u.hash.slice(1),
     aid = u.searchParams.get("article"),
     share = u.searchParams.get("share") || "";
   const name = hash || (aid ? "read" : "square"),
     alive = () => generation === serial;
-  document.body.dataset.page = name;
-  if (name !== "read") window.scrollTo(0, 0);
+  (host||document.body).dataset.page = name;
+  window.scrollTo(0, 0);
   main.replaceChildren(name === "read" ? readerSkeleton() : node("p", { class: "loading-state", role: "status" }, "正在读取…"));
   try {
     await waitSession();
@@ -534,7 +559,7 @@ async function openPage(to, replace = false) {
       for (const [section,label] of [["studio","创作工作台"],["admin","内容管理"]])
         if (!nav.querySelector('a[href="#'+section+'"]') && (section !== "admin" || me.isAdmin)) nav.append(node("a",{href:"#"+section},label));
     }
-    for (const a of document.querySelectorAll("nav a")) {
+    if(!host)for (const a of document.querySelectorAll("nav a")) {
       if (a.hash === "#studio" || a.hash === "#admin") a.hidden = !(consoleMode && me?.canCreate && (a.hash !== "#admin" || me?.isAdmin));
       a.removeAttribute("aria-current");
       const target =
@@ -551,7 +576,7 @@ async function openPage(to, replace = false) {
       read: "阅读",
     };
     document.title = (pageTitles[name] || "知识广场") + " · 知识工坊";
-    const ctx = { me, alive, navigate, aid, share, login, name, offline, article: articlePromise, slot: u.searchParams.get("slot") };
+    const ctx = { me, block:u.searchParams.get("block"), alive, navigate, aid, share, login, name, offline, article: articlePromise, slot: u.searchParams.get("slot") };
     let close;
     if (name === "read" && aid) {
       if (!me && !share) throw Object.assign(Error("登录后会继续打开这篇文章。"), { status: 401 });
@@ -570,7 +595,7 @@ async function openPage(to, replace = false) {
     if (alive()) main.replaceChildren(errorPanel(e));
   }
 }
-document.addEventListener("click", (e) => {
+root.addEventListener("click", (e) => {
   const a = e.target.closest("a");
   if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   if (a.classList.contains("skip") && a.hash === "#main") {
@@ -580,13 +605,19 @@ document.addEventListener("click", (e) => {
   } else if (a.closest("header nav") || a.classList.contains("brand")) {
     e.preventDefault();
     navigate(route(a.hash.slice(1) || "square"));
+  } else if (host && /^https?:$/.test(a.protocol) && (a.origin===location.origin||a.origin==="https://tool.furina.fun") &&
+    (a.pathname==="/knowledge/" || (a.pathname==="/"&&/^#tab=knowledge(?:&|$)/.test(a.hash)))) {
+    if(a.classList.contains("toc-link"))return;
+    e.preventDefault(); navigate(target(a.href));
   } else if (a.hasAttribute("data-nav")) {
     e.preventDefault();
     navigate(a.href);
   }
 });
-window.addEventListener("popstate", openPage);
+if(!host)window.addEventListener("popstate",openPage);
+else window.addEventListener("hashchange",()=>{if(active&&location.hash.startsWith("#tab=knowledge"))enter();});
 window.addEventListener("knowledge-access-changed", () => {
+  if(!active)return;plazaState=null;
   navigation++;
   serial++;
   cleanup();
@@ -595,7 +626,7 @@ window.addEventListener("knowledge-access-changed", () => {
   void openPage();
 });
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted) openPage();
+  if(e.persisted && (!host || host.closest("section").classList.contains("on"))) {active=true;void openPage();}
 });
 window.addEventListener("pagehide", () => {
   navigation++;
@@ -606,6 +637,39 @@ window.addEventListener("pagehide", () => {
   main.replaceChildren();
 });
 window.addEventListener("online", () => window.dispatchEvent(new Event("knowledge-online")));
+let observer;
+export function enter(){
+  if(active && lastRoute===location.href)return;
+  active=true;
+  syncHost();
+  if(!observer){
+    observer=new MutationObserver(syncHost);
+    observer.observe(document.documentElement,{attributes:true,attributeFilter:["data-appearance"]});
+    window.addEventListener("resize",syncHost);
+  }
+  try{
+    const pending=sessionStorage.getItem("knowledge.return");
+    sessionStorage.removeItem("knowledge.return");
+    if(pending && location.hash==="#tab=knowledge"){
+      const url=new URL(pending,location.origin);
+      if(url.origin===location.origin&&url.pathname==="/knowledge/")history.replaceState(history.state,"",target(url));
+    }
+  }catch{}
+  void openPage();
+}
+export function leave(reset=false){
+  if(active){
+    active=false; ++serial; ++navigation;
+    cleanup();cleanup=()=>{};main.replaceChildren();
+    for(const dialog of root.querySelectorAll("dialog"))dialog.close();
+    root.querySelector("#toast").hidden=true;
+    observer?.disconnect();observer=null;
+    window.removeEventListener("resize",syncHost);
+    document.title=title;
+  }
+  if(reset)plazaState=null;
+}
+if(!host){
 const header = document.querySelector("header");
 function syncHeader() {
   document.documentElement.style.setProperty("--header-h", header.offsetHeight + "px");
@@ -613,6 +677,10 @@ function syncHeader() {
 if ("ResizeObserver" in window) new ResizeObserver(syncHeader).observe(header);
 window.addEventListener("resize", syncHeader);
 syncHeader();
-void openPage();
+if(location.hostname==="tool.furina.fun" && !nativeMode && !consoleMode && !embedMode &&
+   !new URL(location.href).searchParams.has("console") &&
+   (identity()?.token || !new URL(location.href).searchParams.get("share"))) location.replace("/"+target(location.href));
+else void openPage();
 if (!nativeMode && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./service-worker.js", { scope: "./" }).catch(() => {});
+}

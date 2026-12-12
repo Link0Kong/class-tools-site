@@ -76,6 +76,9 @@ def offline_file(page, profile):
       [...host.querySelectorAll("button")].find(b=>b.textContent==="下一步").click();result.step=host.textContent.includes("变化")&&host.querySelector("dd").textContent==="1";
       result.quiz=await knowledgeOffline.render(host,b("quiz",{questions:[{kind:"single",prompt:"结果",choices:["甲","乙"],answer:"甲"}]}));host.querySelector("input").click();host.querySelector("button").click();result.grade=host.textContent.includes("答对了");
       result.anime=await knowledgeOffline.render(host,b("animation",{steps:[{title:"排序",bars:[1,2]}]}));
+      result.code=await knowledgeOffline.render(host,b("code",{language:"javascript",source:"console.log(14*3)"}));
+      [...host.querySelectorAll("button")].find(b=>b.textContent==="运行预览").click();
+      await new Promise(r=>setTimeout(r,50));result.output=host.querySelector(".ks-code-output").textContent==="42";
       const previous=host.innerHTML;result.fallback=!(await knowledgeOffline.render(host,b("interactive",{chart:{kind:"bar",series:[]}})))&&host.innerHTML===previous;
       result.networkRequests=performance.getEntriesByType("resource").filter(x=>/^https?:/.test(x.name)).length;
       knowledgeOffline.dispose(host);return result;
@@ -127,7 +130,14 @@ def main():
             if result["failures"]:
                 raise SystemExit(1)
         finally:
+            # Edge can hand this profile to a child and let the launcher exit early.
+            if "page" in locals():
+                try:
+                    page.send("Browser.close")
+                except (OSError, ValueError, RuntimeError):
+                    pass
             stop_browser(process, profile)
+            time.sleep(.6)  # Let Chromium child processes release their cache handles.
             web.shutdown()
             web.server_close()
 

@@ -16,6 +16,7 @@ from werkzeug.exceptions import HTTPException
 from .chatgpt_share import read_share
 from .console_access import member_request
 from .discovery import register_discovery
+from .exports import register_exports
 from .notebook import register_notebook
 from .exchange import append_exchange, image_payload, prepare_exchange, put_asset
 from .schedule import (
@@ -648,6 +649,7 @@ def create_app(
             "localSession": hashlib.sha256(("knowledge-draft:" + (request.headers.get("X-Class-Token") or
                                      request.headers.get("X-Device-Id") or "")).encode()).hexdigest() if g.console else None,
             "feedEnabled": True,
+            "fileExports": True,
             "isAdmin": bool(g.console and who.admin),
             "scheduleEnabled": bool(g.console and scheduler is not None and who.admin),
             "aiEnabled": bool(g.console and assistant is not None and can_create(db, who)),
@@ -1030,6 +1032,7 @@ def create_app(
         response = {
             "id": aid,
             "version": row["public_version"],
+            "fileExports": True,
             "revision": row["revision"]
             if g.console and editor(db, who, row)
             else row["public_version"],
@@ -1050,6 +1053,7 @@ def create_app(
             response["document"] = doc
         return response
 
+    register_exports(app,database,published,studio)
     register_discovery(endpoint)
     register_notebook(endpoint)
     register_lists(endpoint)

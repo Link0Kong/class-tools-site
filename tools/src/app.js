@@ -3682,7 +3682,7 @@ function gotoTab(k,noScroll){
      all/fb/ug 不是 TOOLS 里的工具页，保持原行为放行。 */
   if(k!=="all"&&k!=="fb"&&k!=="ug"&&k!=="power"){var _t=toolOf(k);if(!_t||!toolShown(_t))return;}
   /* 诊断页：所有已登录班级成员可见；门禁通过前不发任何请求（下方 DIAG.enter 内还有一层守卫） */
-  if(k==="knowledge"){if(AUTH.ready)openKnowledgePage();return;}
+  if(k==="knowledge"&&!AUTH.ready)return;
   if((k==="diag"||k==="jw")&&!AUTH.token)return;
   if(k==="remote"&&!remoteIdentity())return;
   /* 体测：敏感个人信息，首次进入前单独同意（2026-11-23 合规修复） */
@@ -3709,6 +3709,7 @@ function gotoTab(k,noScroll){
   }catch(e){}
   /* 切页前收起水量页的月份选择弹层（fixed 定位，否则会留在新页面上） */
   try{if(typeof WATER!=="undefined"&&WATER&&WATER._monthOpen)WATER.closeMonth(false);}catch(e){}
+  if(CURTAB==="knowledge"&&k!=="knowledge")knowledgeLeave(false);
   if(CURTAB==="hw"&&k!=="hw"&&typeof TK!=="undefined"&&TK)TK.leaveAi();
   if(CURTAB==="jw"&&k!=="jw"&&jwBoard)jwBoard.leave();
   if(CURTAB==="remote"&&k!=="remote"&&window.CTRemote)window.CTRemote.leave();
@@ -3722,6 +3723,7 @@ function gotoTab(k,noScroll){
   if(k==="draw"||k==="group"){try{if(typeof renderGroupUI==="function"&&k==="group")groupEnter();}catch(e){}}
   if(k==="hw"){renderHW();HW.pull();marksPull(false);try{if(typeof TK!=="undefined"&&TK&&TK.enter)TK.enter();}catch(e){}}
   if(k==="nt"){renderNT();renderNoticeFrame();NT.pull();marksPull(false);}
+  if(k==="knowledge")knowledgeEnter();
   if(k==="remote")remoteEnter();
   if(k==="ntadmin"){try{if(typeof NTADMIN!=="undefined"&&NTADMIN&&NTADMIN.enter)NTADMIN.enter();}catch(e){}}
   if(k==="roll"){renderRoll();marksPull(false);}
@@ -10899,6 +10901,9 @@ window.addEventListener("popstate",function(e){
       if(fn){try{fn();}catch(err){}}
       return;
     }
+    if(CURTAB==="knowledge" && st.zqTab==="knowledge" && !st.zqRoot){
+      if(knowledgeModule)knowledgeModule.enter();return;
+    }
     if(st.zqTab&&String(st.zqTab)!==String(CURTAB)){
       /* 历史记录只恢复站内工具页。 */
       if(isLinkTool(String(st.zqTab)))return;
@@ -11136,6 +11141,7 @@ function bootRefresh(){
   else setTimeout(function(){visitLog();},1500);
 }
 function enterClass(r){
+  if(knowledgeOwner&&knowledgeOwner!==r.token)knowledgeLeave(true);
   if(jwBoard&&(AUTH.sid!==r.sid||AUTH.token!==r.token))jwBoard.leave();
   if(window.CTRemote&&(AUTH.sid!==r.sid||AUTH.token!==r.token))window.CTRemote.reset();
   var renewing=activeSyncOwner&&!sameSyncIdentity(activeSyncOwner,r);
@@ -11155,9 +11161,9 @@ function enterClass(r){
     document.documentElement.classList.add("mobile-tool");
     CURTAB=nativeTool[1]==="ntadmin"&&!canManage()?"nt":nativeTool[1];
     LANDING=false;
-  }else if(location.hash==="#tab=knowledge"){
+  }else if(/^#tab=knowledge(?:&|$)/.test(location.hash)){
     CURTAB="knowledge";LANDING=false;
-    setTimeout(function(){if(AUTH.ready&&CURTAB==="knowledge")openKnowledgePage();},0);
+    POS.boot=true;POS.armed=false;POS.done=true;
   }else{try{POS.begin();}catch(e){}}
   bucketInit(); accUi(); applyMode();
   try{if(window.NTADMIN&&window.NTADMIN.syncEntry)window.NTADMIN.syncEntry();}catch(e){}
@@ -15663,6 +15669,7 @@ function optSaveCanvas(c,o){
 
   /* ---------- 6. URL #tab= 直达 ---------- */
   function opt2HashTab(){
+    if(/^#tab=knowledge(?:&|$)/.test(location.hash))return "knowledge";
     var m=/^#tab=([a-z0-9]+)$/i.exec(String(location.hash||""));
     return m?m[1]:"";
   }
@@ -15671,6 +15678,7 @@ function optSaveCanvas(c,o){
       if(!k)return;
       var h=String(location.hash||"");
       if(h&&h.indexOf("#tab=")!==0)return; /* 不覆盖 #tt= / #edit 等既有分享 hash */
+      if(k==="knowledge"&&/^#tab=knowledge(?:&|$)/.test(h))return;
       var ns="#tab="+encodeURIComponent(k);
       if(h!==ns)history.replaceState(history.state||null,"",ns);
     }catch(e){}
@@ -19627,27 +19635,30 @@ var jwBoard=(function(){
   return {leave:leave};
 })();
 var JW_URL="http://210.34.74.77/sso.jsp";
-/* 网页知识工坊拥有自己的文档、标题和历史，登录后回到同源阅读链接。 */
-var knowledgeOpening;
-window.addEventListener("pageshow",function(){knowledgeOpening=false;});
-function openKnowledgePage(){
-  if(knowledgeOpening)return;
-  knowledgeOpening=true;
-  var target="/knowledge/";
-  try{
-    var pending=sessionStorage.getItem("knowledge.return");
-    sessionStorage.removeItem("knowledge.return");
-    if(pending){
-      var url=new URL(pending,location.origin);
-      if(url.origin===location.origin&&url.pathname==="/knowledge/"){
-        url.searchParams.delete("embed");
-        target=url.pathname+url.search+url.hash;
-      }
-    }
-    if(location.hash==="#tab=knowledge")history.replaceState(null,"",location.pathname+location.search+"#tab=all");
-  }catch(e){}
-  location.assign(target);
+/* 知识工坊与普通工具共用导航、历史和身份。正文按需加载。 */
+var knowledgeModule,knowledgeGeneration=0,knowledgeOwner="",knowledgeLoading=false;
+function knowledgeLeave(reset){
+  knowledgeGeneration++; knowledgeLoading=false;
+  if(knowledgeModule)knowledgeModule.leave(!!reset);
+  if(reset)knowledgeOwner="";
 }
+function knowledgeEnter(){
+  if(!AUTH.ready||CURTAB!=="knowledge"||knowledgeLoading)return;
+  if(knowledgeOwner!==AUTH.token){knowledgeLeave(true);knowledgeOwner=AUTH.token;}
+  var generation=++knowledgeGeneration;
+  knowledgeLoading=true;
+  import("/knowledge/app.js").then(function(mod){
+    if(generation!==knowledgeGeneration||!AUTH.ready||CURTAB!=="knowledge")return;
+    knowledgeLoading=false; knowledgeModule=mod; mod.enter();
+  }).catch(function(){
+    if(generation!==knowledgeGeneration)return;
+    knowledgeLoading=false;
+    var root=$("#knowledgeRoot"),box=root.shadowRoot||root;
+    var b=document.createElement("button");b.className="btn";b.textContent="暂时无法加载知识工坊，点击重试";
+    b.onclick=knowledgeEnter;box.append(b);
+  });
+}
+window.addEventListener("classtools:sessionchange",function(){knowledgeLeave(true);});
 /* 目录中带 url 的条目直接打开对应地址。 */
 function isLinkTool(k){
   if(k==null||k==="")return false;

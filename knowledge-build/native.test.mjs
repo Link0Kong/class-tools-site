@@ -28,7 +28,7 @@ const bundle = fs.readFileSync(
   "utf8",
 );
 const registry = JSON.parse(fs.readFileSync(root("../tools/knowledge/core/registry.json")));
-function open(doc, { anonymous = false, program = bundle, studio, deferReplies = false } = {}) {
+function open(doc, { anonymous = false, program = bundle, studio, deferReplies = false, fileExports=false } = {}) {
   const context = vm.createContext({});
   vm.runInContext(program, context);
   if (studio) {
@@ -56,7 +56,7 @@ function open(doc, { anonymous = false, program = bundle, studio, deferReplies =
     anonymous ? 401 : 200,
   );
   assert.equal(read.anonymous, anonymous);
-  const pending = reply(read, { id: "sample", version: 3, document: doc });
+  const pending = reply(read, { id: "sample", version: 3, document: doc, fileExports });
   if (!deferReplies) for (const e of pending) reply(e, { items: [], revision: 0, text: "" });
   return {
     page: () => current,
@@ -200,4 +200,56 @@ test("six existing teaching documents render and export complete data offline", 
     while (r.page().cards.some((c) => c.buttons.some((b) => b.label === "下一节"))) r.click("下一节");
     assert.ok(r.page().cards.length > 0, name);
   }
+});
+
+test("32 component types, deep outlines and 512 blocks use the shipped mobile and desktop models", () => {
+  const variants = {
+    WinUI:bundle,
+    Android:fs.readFileSync(root("../../android-class-tools/app/src/main/assets/knowledge/reader.js"),"utf8"),
+    ArkUI:fs.readFileSync(root("../../harmony-class-tools/entry/src/main/ets/features/knowledge/runtime.js"),"utf8")
+      .replace("export const createReader = knowledgeNative.createReader;", ""),
+  };
+  const blocks=Object.entries(registry).map(([type,s])=>block(type,s.defaults));
+  assert.equal(blocks.length,32);
+  const padding=Array.from({length:477},(_,i)=>block("markdown",{source:"段落"+i},"p"+i));
+  const code=block("code",{language:"javascript",source:"console.log(6*7)"},"last");
+  const nested=block("tabs",{items:[{title:"甲",blocks:[]},{title:"乙",blocks:[
+    block("collapse",{items:[{title:"内层",blocks:[code]}]},"fold")]}]},"nested");
+  for(const [name,program] of Object.entries(variants)){
+    const r=open(article([...blocks,...padding,nested]),{program,fileExports:true});
+    const count=()=>r.page().cards.filter(c=>c.anchor).length;
+    assert.ok(count()<=10,name);
+    for(let i=0;i<5;i++)r.send({type:"viewport",more:true});
+    for(const b of blocks){
+      const card=r.page().cards.find(c=>c.anchor===b.id);
+      assert.ok(card,name+"/"+b.type);
+      if(b.type!=="sandbox")assert.ok(!card.lines.includes("旧版提示"),name+"/"+b.type);
+    }
+    const list=r.page().cards[0].fields.find(f=>f.id==="partJump").options;
+    assert.ok(list.length>=512);
+    r.click("跳转",{partJump:list.at(-1)});
+    assert.equal(r.page().jump,"last");
+    assert.ok(r.page().cards.some(c=>c.anchor==="last"));
+    const last=r.page().cards.find(c=>c.anchor==="last");
+    r.send({type:"action",key:last.buttons.find(b=>b.label==="运行预览").key});
+    assert.ok(r.page().cards.find(c=>c.anchor==="last").lines.includes("42"));
+    assert.ok(!r.page().cards.flatMap(c=>c.buttons).some(b=>b.label==="下一节"));
+  }
+});
+test("anonymous exports bind the share, format, version and file to one cancellable job",()=>{
+  const r=open(article([block("markdown",{source:"hello"})]),{anonymous:true,fileExports:true});
+  const [create]=r.click("导出文章",{format:"PDF"});
+  assert.deepEqual(JSON.parse(create.body),{version:3,format:"pdf",block:""});
+  const [check]=r.reply(create,{id:"abc"});
+  const [delay]=r.reply(check,{state:"working"});
+  assert.equal(delay.kind,"delay");
+  const [again]=r.reply(delay,{});
+  const [file]=r.reply(again,{state:"ready",name:"test.pdf"});
+  for(const e of [create,check,again,file]){
+    assert.equal(e.anonymous,true);
+    assert.match(e.path,/\?share=test-share$/);
+  }
+  assert.equal(file.kind,"file");
+  assert.match(file.path,/\/exports\/abc\/file\?/);
+  assert.equal(r.reply(file,{})[0].method,"DELETE");
 });

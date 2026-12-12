@@ -4,6 +4,7 @@
 
 | 依赖与版本 | 许可证及源码 | 实际使用 |
 | --- | --- | --- |
+| Acorn 8.15.0 | [Acorn](https://github.com/acornjs/acorn)，MIT | 教学示例语法分析，授权文本随核心库和离线 HTML 分发 |
 | markdown-it 15.0.3、markdown-it-footnote 4.0.0 | [markdown-it 锁定源码 a8c00d4](https://github.com/markdown-it/markdown-it/tree/a8c00d474ec9b304fad9b71c16d6fa8b4909279e)、[脚注插件](https://github.com/markdown-it/markdown-it-footnote)，MIT | 研究 fence 规则的缩进、分隔符长度和 token.map 行区间；protocol.js 使用解析器输出区分正文、源码与组件。text-entry.js 禁用 HTML，补充行内公式、资源引用规则。 |
 | DOMPurify 3.5.1 | [源码 64db587](https://github.com/cure53/DOMPurify/tree/64db587148c15e3c7be227f360e0c6d2f139e536)、[安全公告](https://github.com/cure53/DOMPurify/security/advisories)。选择 Apache-2.0 | 清理 Markdown 与高亮生成物、HTML 导入，并对隔离图表输出再过滤。SVG 教学组件另由服务端及 surface.js 使用收紧的图元、属性与引用规则重建。 |
 | ECharts 6.1.0、zrender 6.1.0 | [源码 c5a48f5](https://github.com/apache/echarts/tree/c5a48f5f97d23e5379720870b8444cd05b50ffb4)、[zrender](https://github.com/ecomfe/zrender)，Apache-2.0 与 BSD-3-Clause（以随包 NOTICE/LICENSE 为准） | 研究 core/echarts 的 SVG 导出、布局和实例销毁；data.js 通过公开 API 生成受控 option、调整大小与销毁。[内存生命周期讨论](https://github.com/apache/echarts/issues/7002) |

@@ -213,6 +213,23 @@
   pass("长文仅初始化可见图表", chartCount < 22);
   const lazyMs = performance.now() - start;
   dispose();
+  const deep = K.createDocument();
+  deep.blocks=Array.from({length:509},(_,i)=>({
+    ...K.createBlock("markdown"), id:"paragraph-"+i, props:{source:"段落 "+i},
+  }));
+  const target={...K.createBlock("markdown"),id:"target",props:{source:"无标题的末段"}};
+  const fold={...K.createBlock("collapse"),id:"fold",props:{items:[{title:"展开",blocks:[target]}]}};
+  deep.blocks.push({...K.createBlock("tabs"),id:"tabs",props:{items:[
+    {title:"第一组",blocks:[]},{title:"第二组",blocks:[fold]},
+  ]}});
+  const deepRender=K.renderDocument(root,deep);
+  await deepRender.ready;
+  const destination=deepRender.headings().find(h=>h.blockId==="target");
+  pass("512 块目录跳转并自动打开嵌套标签与折叠内容",!!destination&&
+    deepRender.goToHeading(destination)&&document.activeElement.dataset.blockId==="target"&&
+    !!root.querySelector('details[open] [data-block-id="target"]'));
+  deepRender();
+  window.scrollTo(0,0);
   const eagerStart = performance.now(),
     eager = K.renderDocument(root, large, { eager: true });
   await eager.ready;

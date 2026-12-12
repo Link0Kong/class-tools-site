@@ -28,14 +28,15 @@ export function dataTable(host, p) {
     });
   pagination.append(prev, summary, next);
   function display() {
-    const pages = Math.max(1, Math.ceil(items.length / 50));
+    const size = host.closest('[data-export="true"]') ? 2000 : 50;
+    const pages = Math.max(1, Math.ceil(items.length / size));
     page = Math.max(0, Math.min(pages - 1, page));
     prev.disabled = !page;
     next.disabled = page >= pages - 1;
     summary.textContent = page + 1 + " / " + pages + " · " + items.length + " 行";
     pagination.hidden = pages === 1;
     body.replaceChildren();
-    for (const r of items.slice(page * 50, page * 50 + 50)) {
+    for (const r of items.slice(page * size, (page + 1) * size)) {
       const tr = body.insertRow();
       for (let i = 0; i < cols.length; i++) tr.append(el("td", r[i] ?? ""));
     }
@@ -117,7 +118,7 @@ export function chartOption(p, host) {
     labels = (p.labels ?? []).slice(0, 512).map(String),
     palette = ["#2f6b4f", "#b86b3d", "#4e7fa8", "#8b6aa8", "#c39b3a", "#4a8c8c", "#a95656", "#6b7f45"];
   const cartesian = !["radar", "graph", "sankey", "pie", "heatmap"].includes(p.kind);
-  const dark = document.documentElement.dataset.theme === "dark";
+  const dark = (document.documentElement.dataset.theme || document.documentElement.dataset.appearance) === "dark";
   const base = {
     animation: false,
     color: palette,
@@ -421,19 +422,20 @@ export async function chart(host, p, scope) {
     }
     term.oninput = order.onchange = apply;
   }
+  const fullscreen=()=>panel.getRootNode().fullscreenElement;
   const full = button("全屏", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
+    if (fullscreen()) document.exitFullscreen();
     else panel.requestFullscreen?.().catch(() => {});
   }, "", "preview");
   controls.append(full);
   const onFullscreen = () => {
-    full.textContent = document.fullscreenElement === panel ? "退出全屏" : "全屏";
+    full.textContent = fullscreen() === panel ? "退出全屏" : "全屏";
     setTimeout(() => panel.clientWidth && inst.resize(), 30);
   };
   document.addEventListener("fullscreenchange", onFullscreen);
   scope.add(() => {
     document.removeEventListener("fullscreenchange", onFullscreen);
-    if (document.fullscreenElement === panel) document.exitFullscreen().catch(() => {});
+    if (fullscreen() === panel) document.exitFullscreen().catch(() => {});
   });
   host.append(detail, exportButton(host, "下载图表", () => saveBlob(inst.renderToSVGString(), "图表.svg", "image/svg+xml")));
   if (p.source) host.append(el("small", p.source));

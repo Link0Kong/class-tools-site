@@ -43,6 +43,7 @@ def member_request(endpoint):
         "me",
         "compatibility",
         "article",
+        "export_job",
         "asset",
         "toggle",
         "record_read",

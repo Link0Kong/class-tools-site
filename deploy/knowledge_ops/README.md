@@ -60,3 +60,8 @@ python3 deploy/knowledge_ops/bootstrap.py --commit <完整提交SHA> --database 
 ## 2026-12-08 调整：前端随网页静态发布
 
 知识工坊前端（`tools/knowledge/`）已纳入网页发布候选，随 `index.html` 和带哈希资源一起上传 OSS，并由 ECS Caddy 直接从 `/var/www/tool/knowledge` 静态提供；`/knowledge-api/*` 仍反代到 127.0.0.1:18762。知识服务版本仍负责 API、数据库与运行时，但前端修复不再需要单独重建知识服务。
+## 文件导出运行条件
+
+知识服务使用原 HTTP 进程中的有界队列，无需新常驻服务。保留单进程多线程部署，异步任务保存在本进程内存中。配套更新知识服务、知识静态文件和主站入口，先验证服务与静态模块，再开放新主站与客户端。旧客户端仍可使用数据导出。
+
+发布前，使用服务身份验证 Playwright、Pillow、中文字体和带沙箱的 Chromium 可用，必要时通过 KNOWLEDGE_CHROMIUM 指定审核过的浏览器绝对路径。wheelhouse 包含 Python 依赖，浏览器与中文字体须由节点单独提供。保持系统安全限制和浏览器沙箱，确认服务的内存与进程配额可以同时承载浏览器与 HTTP 请求。在隔离环境生成含中文、公式、表格和图表的 HTML、PDF、PNG 与分页 ZIP，断网打开 HTML，再验证撤回后任务不能下载。微信需允许知识服务域名的请求与文件下载。

@@ -7,6 +7,8 @@ import {
   learningState,
 } from "../../tools/knowledge/core/learning-model.js";
 import MarkdownIt from "markdown-it";
+import { ordered, chartView } from "../../tools/knowledge/core/study.js";
+import { runExample } from "../../tools/knowledge/core/teaching.js";
 import { chart } from "./chart.js";
 import { formula, drawing, diagram, safeGraphic } from "./visual.js";
 
@@ -254,9 +256,7 @@ function experiment(c, p, state, controls, showTable) {
 }
 
 function table(c, columns, rows, state, buttons) {
-  const filtered = state.search
-    ? rows.filter((row) => row.some((v) => String(v).includes(state.search)))
-    : rows;
+  const filtered = ordered(rows,state.search,state.column,state.direction);
   const size = 25,
     last = Math.max(0, Math.ceil(filtered.length / size) - 1),
     page = Math.min(state.tablePage || 0, last);
@@ -351,6 +351,16 @@ export function renderBlock(client, row, state, article) {
       c.title = c.title || p.language || "代码";
       c.lines.push(p.source);
       c.style = "code";
+      if(!client.static){
+        button("复制代码",()=>client.fx("copy",{text:p.source}));
+        if(/^(js|mjs|javascript)$/i.test(p.language))button("运行预览",()=>{state.output=runExample(p.source);});
+        if(/^(html|svg)$/i.test(p.language))button("渲染预览",()=>{state.preview=true;});
+        if(state.output)c.lines.push(state.output);
+        if(state.preview){
+          if(safeGraphic(p.source))c.media.push({svg:p.source,alt:"预览"});
+          else c.lines.push(p.source.replace(/<script[\s\S]*?<\/script>/gi,"").replace(/<[^>]*>/g,""));
+        }
+      }
       return;
     }
     if (type === "data-table") {
@@ -359,11 +369,33 @@ export function renderBlock(client, row, state, article) {
         apply();
         state.tablePage = 0;
       });
+      if(!client.static && p.columns?.length) {
+        const names=p.columns.map((name,i)=>(i+1)+" · "+name);
+        field("column","排序字段",names[0],names);
+        for(const [label,direction] of [["升序",1],["降序",-1]])button(label,()=>{
+          state.column=names.indexOf(value("column"));state.direction=direction;state.tablePage=0;
+        });
+      }
       showTable(p.columns || [], p.rows || []);
       return;
     }
     if (type === "chart") {
-      chart(c, p, null, showTable);
+      if(client.static){chart(c,p,null,showTable);return;}
+      const sortable=["bar","line","area","pie","radar","metric"].includes(p.kind);
+      if(sortable){
+        field("search","筛选类别",state.search||"");
+        button("筛选",()=>{state.search=value("search");state.tablePage=0;});
+        button("升序",()=>{state.order=1;state.tablePage=0;});
+        button("降序",()=>{state.order=-1;state.tablePage=0;});
+      }
+      (p.series||[]).forEach((s,i)=>button((state["hidden"+i]?"显示 ":"隐藏 ")+(s.name||"系列 "+(i+1)),()=>{
+        state["hidden"+i]=!state["hidden"+i];state.tablePage=0;
+      }));
+      button("重置",()=>{for(const k in state)delete state[k];client.fields[b.id+"/search"]="";});
+      const view=chartView(p,state);
+      if(!view.series.length&&p.series?.length)c.lines.push("所有系列已隐藏");
+      else if(sortable&&!view.labels.length)c.lines.push("没有匹配的类别");
+      else chart(c,view,null,showTable);
       return;
     }
     if (["steps", "animation", "code-trace"].includes(type)) {
@@ -375,6 +407,21 @@ export function renderBlock(client, row, state, article) {
       if (s.array || s.bars) c.lines.push((s.array || s.bars).join("    "));
       if (p.source) c.lines.push(p.source);
       if (s.svg) c.media.push({ svg: s.svg, alt: s.title });
+      if(!client.static){
+        const advance=()=>{
+          if(!state.playing||state.step>=p.steps.length-1){state.playing=false;return;}
+          client.fx("delay",{text:String(900/(state.speed||1))},()=>{
+            if(!state.playing)return;
+            state.step++;advance();
+          },null,false);
+        };
+        button(state.playing?"暂停":"播放",()=>{
+          state.playing=!state.playing;
+          if(state.playing){state.step=at>=p.steps.length-1?0:at;advance();}
+        });
+        button((state.speed||1)+"× 速度",()=>state.speed=state.speed===2?.5:state.speed===.5?1:2);
+        button("重置",()=>{state.step=0;state.playing=false;});
+      }
       if (at > 0) button("上一步", () => (state.step = at - 1));
       if (at + 1 < p.steps.length) button("下一步", () => (state.step = at + 1));
       return;
@@ -400,6 +447,8 @@ export function renderBlock(client, row, state, article) {
               ? "回答正确"
               : "请再想一想") + (q.explanation ? " · " + q.explanation : "")),
       );
+      button("揭晓答案",()=>state.result="答案："+[].concat(q.answer).join("、")+" "+(q.explanation||""));
+      button("重新作答",()=>{state.selected=[];state.result="";state.hint=0;client.fields[b.id+"/answer"+at]="";});
       if (state.result) c.lines.push(state.result);
       if (q.hints?.length)
         button("提示", () => {
@@ -421,7 +470,10 @@ export function renderBlock(client, row, state, article) {
         state,
         {
           input: field,
-          apply: () => button("更新实验", apply),
+          apply: () => {
+            button("更新实验",apply);
+            button("重置实验",()=>{for(const k in state)delete state[k];for(const f of c.fields)delete client.fields[f.id];});
+          },
           button,
           sync: (key, v) => {
             client.fields[b.id + "/" + key] = String(v);

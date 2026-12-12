@@ -92,8 +92,14 @@ export function renderDocument(container, doc, options = {}) {
       for (const b of list) {
         if (++count > 512) return;
         if (b?.version !== 1 || !Object.hasOwn(registry, b.type) || !b.props) continue;
-        if (b.type === "markdown" && typeof b.props.source === "string") {
-          markdownHeadings(b.props.source).forEach((h, index) =>
+        const md = b.type === "markdown" && typeof b.props.source === "string" ? markdownHeadings(b.props.source) : [];
+        if (!md.length) {
+          const text = b.type === "markdown" ? String(b.props.source || "").trim().slice(0, 42) : "";
+          entry({ blockId:b.id, parents, whole:true, level:Math.min(6,parents.length+2),
+            title: String(b.props.title || b.alt || text || registry[b.type].label || b.type).slice(0, 80) });
+        }
+        if (md.length) {
+          md.forEach((h, index) =>
             entry({ ...h, index, parents, blockId: b.id }),
           );
         } else if (["columns", "tabs", "collapse", "cards", "comparison", "callout"].includes(b.type)) {
@@ -118,6 +124,7 @@ export function renderDocument(container, doc, options = {}) {
       observer?.unobserve(view.base);
       view.run();
     }
+    if (frame.whole) return view.base;
     if (frame.item !== undefined) return view.open[frame.item]?.();
     return view.base.querySelectorAll("h1,h2,h3,h4,h5,h6")[frame.index] || null;
   }

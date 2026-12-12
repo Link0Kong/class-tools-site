@@ -3,7 +3,7 @@
    间距、圆角、状态色与响应式规则，宽屏充分利用空间，窄屏保持单列和
    44px 触控热区。 */
 
-:root {
+:root, :host {
   color-scheme: light;
   --bg: #f4f0e6;
   --bg-glow: #e7dfce;
@@ -54,7 +54,7 @@
   scrollbar-color: var(--line-strong) transparent;
 }
 
-:root[data-theme="dark"],
+:root[data-theme="dark"], :host([data-theme="dark"]),
 .preview[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0e1411;

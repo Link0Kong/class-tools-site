@@ -1,5 +1,6 @@
+import { root, layer, surface } from "./host.js";
 import { main, node, btn, dialog, field, toast, copy, route, dateLabel, safeLink, download, icon } from "./ui.js";
-import { api, articlePath, loadArticle, forgetReading } from "./session.js";
+import { activeToken, api, articlePath, loadArticle, forgetReading } from "./session.js";
 import { articleAssets, coverId } from "./assets.js";
 import { renderDocument } from "./core/index.js";
 
@@ -153,14 +154,47 @@ export async function reader(ctx) {
     if (!alive() || latest.version !== response.version) throw Error("文章已更新，请重新打开后导出。");
     return latest.document;
   }
+  const tasks=new Set();
+  const file=response.fileExports ? async(format,block="",signal)=>{
+    const token=activeToken(), params=share?"?share="+encodeURIComponent(share):"";
+    const path=articlePath(aid,"/exports");
+    const job=await api(path+params,"POST",{format,block,version:response.version});
+    const url=path+"/"+job.id;
+    const cancel=()=>{ if(activeToken()===token)api(url+params,"DELETE",{}).catch(()=>{}); };
+    tasks.add(cancel);
+    try {
+      for(let attempt=0;attempt<240;attempt++){
+        if(!alive()||signal?.aborted||activeToken()!==token)return;
+        const row=await api(url+params,"GET",undefined,{signal});
+        if(row.state==="failed")throw Error(row.message);
+        if(row.state==="ready"){
+          const headers=token?{"X-Class-Token":token}:{};
+          const res=await fetch("/knowledge-api"+url+"/file"+params,{signal,headers,cache:"no-store",credentials:"omit",redirect:"error"});
+          if(!res.ok)throw Error("授权已变化，请重新打开文章");
+          const blob=await res.blob();
+          if(blob.size!==row.size)throw Error("文件下载不完整，请重试");
+          if(alive()&&!signal?.aborted&&activeToken()===token)download(row.name,blob);
+          return;
+        }
+        await new Promise(r=>setTimeout(r,500));
+      }
+      throw Error("生成时间较长，请稍后重试");
+    } finally { if(tasks.delete(cancel))cancel(); }
+  }:null;
   const stop = renderDocument(body, doc, {
     resolveAsset: assets.resolveAsset,
-    authorizeExport: () => authorizeExport("component"),
+    authorizeExport: async (block,label)=>{
+      if(file && block && ["svg","drawing","chart","mermaid","data-table"].includes(block.dataset.type)){
+        await file(label.includes("CSV")?"csv":label==="PNG"?"png":"svg",block.dataset.blockId);
+        return true;
+      }
+      await authorizeExport("component");
+    },
     notes: me && !response.offline ? block => {
       const path="/notes/"+encodeURIComponent(aid)+"/"+encodeURIComponent(block)+args;
       return {get:()=>api(path),save:(text,baseRevision)=>api(path,"PUT",{text,baseRevision})};
     } : null,
-    theme: document.documentElement.dataset.theme,
+    theme: surface.dataset.theme,
   });
   let attachMenu = null;
   function closeAttachMenu(returnFocus = false) {
@@ -181,11 +215,15 @@ export async function reader(ctx) {
     for (const kind of ["data-table", "chart"]) {
       const block = target.closest('[data-type="' + kind + '"]');
       if (!block) continue;
-      const control = block.querySelector(".ks-attachment-action");
-      if (control) actions.push([control.textContent.trim() || (kind === "chart" ? "下载图表" : "下载 CSV"), control]);
+      for (const control of block.querySelectorAll(".ks-attachment-action"))
+        actions.push([control.textContent.trim() || (kind === "chart" ? "下载图表" : "下载 CSV"), control]);
+      if (kind === "chart" && file) {
+        const png = btn("下载 PNG",()=>file("png",block.dataset.blockId));
+        actions.push(["下载 PNG",png]);
+      }
     }
     const code = target.closest('[data-type="code"]');
-    const copy = code?.querySelector(":scope > button");
+    const copy = code?.querySelector(".ks-code-tools button");
     if (copy) actions.push(["复制代码", copy]);
     return actions;
   }
@@ -206,7 +244,7 @@ export async function reader(ctx) {
       "aria-label": "附件操作",
       tabindex: "-1",
     });
-    menu._restore = document.activeElement;
+    menu._restore = root.activeElement;
     menu.append(node("p", { class: "ks-attachment-menu-head" }, "附件操作"));
     for (const [label, control] of actions) {
       const item = btn(
@@ -231,14 +269,14 @@ export async function reader(ctx) {
       item.setAttribute("role", "menuitem");
       menu.append(item);
     }
-    document.body.append(menu);
+    layer.append(menu);
     const rect = menu.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(x, innerWidth - rect.width - 8)) + "px";
     menu.style.top = Math.max(8, Math.min(y, innerHeight - rect.height - 8)) + "px";
     attachMenu = menu;
     menu.addEventListener("keydown", (key) => {
       const items = [...menu.querySelectorAll('[role="menuitem"]')];
-      const index = items.indexOf(document.activeElement);
+      const index = items.indexOf(root.activeElement);
       if (key.key === "ArrowDown") {
         key.preventDefault();
         items[(index + 1) % items.length]?.focus();
@@ -293,7 +331,7 @@ export async function reader(ctx) {
   paper.addEventListener("pointermove", onAttachPressMove);
   paper.addEventListener("pointerup", clearAttachPress);
   paper.addEventListener("pointercancel", clearAttachPress);
-  document.addEventListener("pointerdown", onAttachPointer, true);
+  root.addEventListener("pointerdown", onAttachPointer, true);
   window.addEventListener("scroll", closeAttachOnScroll, { passive: true });
   window.addEventListener("resize", closeAttachOnScroll);
   window.addEventListener("keydown", onAttachKey);
@@ -418,7 +456,7 @@ export async function reader(ctx) {
       const fresh = await api(endpoint(""));
       if (!alive()) return;
       const module = await import("./export.js");
-      await module.shareArticle(fresh, { assets, authorizeExport });
+      await module.shareArticle(fresh, { assets, authorizeExport, file });
     },
     "share-action",
     "share",
@@ -445,6 +483,7 @@ export async function reader(ctx) {
       async () => {
         const mod = await import("./export.js");
         mod.exportDialog({
+          file,
           authorizeExport,
           assets,
         });
@@ -503,7 +542,7 @@ export async function reader(ctx) {
       const current=[...paper.querySelectorAll("[data-block-id]")].filter(el=>el.getBoundingClientRect().top<200).at(-1);
       const row=await api(endpoint("/read"),"POST",{progress:value,version:response.version,blockId:current?.dataset.blockId || "",positionRevision});
       positionRevision=row.positionRevision; last=value;
-    } catch(e){ if(e.status===409)positionLocked=true; }
+    } catch(e){ if(e.status===409){positionLocked=true;toast("另一设备已更新阅读位置，重新打开文章后可继续同步");} }
     finally { savingPosition=false; if(pendingPosition!==null){const next=pendingPosition;pendingPosition=null;void savePosition(next);} }
   }
   const scroll = (event) => {
@@ -534,8 +573,8 @@ export async function reader(ctx) {
           "继续上次阅读",
           () => {
             const target=response.blockId && response.positionVersion===response.version &&
-              [...paper.querySelectorAll("[data-block-id]")].find(e=>e.dataset.blockId===response.blockId);
-            if(target)target.scrollIntoView();else window.scrollTo(0,initialProgress*(document.documentElement.scrollHeight-innerHeight));
+              stop.headings().find(h=>h.blockId===response.blockId);
+            if(!target||!stop.goToHeading(target))window.scrollTo(0,initialProgress*(document.documentElement.scrollHeight-innerHeight));
           },
           "",
           "bookOpen",
@@ -547,6 +586,7 @@ export async function reader(ctx) {
     closed = true;
     clearTimeout(readTimer);
     clearInterval(refresh);
+    for(const cancel of tasks)cancel();tasks.clear();
     cancelAnimationFrame(tocFrame);
     stop?.();
     assets.dispose();
@@ -557,7 +597,7 @@ export async function reader(ctx) {
     paper.removeEventListener("pointermove", onAttachPressMove);
     paper.removeEventListener("pointerup", clearAttachPress);
     paper.removeEventListener("pointercancel", clearAttachPress);
-    document.removeEventListener("pointerdown", onAttachPointer, true);
+    root.removeEventListener("pointerdown", onAttachPointer, true);
     window.removeEventListener("scroll", closeAttachOnScroll);
     window.removeEventListener("resize", closeAttachOnScroll);
     window.removeEventListener("keydown", onAttachKey);
@@ -591,7 +631,7 @@ export async function reader(ctx) {
   }
   const refresh = setInterval(verify, 45000);
   function syncReaderTop() {
-    document.documentElement.style.setProperty("--reader-actions-h", actions.offsetHeight + "px");
+    surface.style.setProperty("--reader-actions-h", actions.offsetHeight + "px");
   }
   requestAnimationFrame(syncReaderTop);
   window.addEventListener("resize", syncReaderTop);
@@ -599,5 +639,11 @@ export async function reader(ctx) {
   window.addEventListener("online", verify);
   document.addEventListener("visibilitychange", verify);
   scroll();
+  if(ctx.block)requestAnimationFrame(()=>{
+    if(!alive())return;
+    const row=headings.find(v=>v.blockId===ctx.block);
+    if(row)stop.goToHeading(row);
+    else [...paper.querySelectorAll("[data-block-id]")].find(e=>e.dataset.blockId===ctx.block)?.scrollIntoView();
+  });
   return dispose;
 }

@@ -186,7 +186,10 @@ export async function shareArticle(entry, options = {}) {
           "share",
         )
       : null,
-    qr ? btn("保存封面卡", async () => download(name + "-分享.png", await blobCanvas(coverCard(doc, qr))), "", "image") : null,
+    qr ? btn("保存二维码", () => run(async () => options.file
+      ? options.file("qr") : download(name+"-二维码.png", await blobCanvas(qrCanvas(qr,512)))), "", "download") : null,
+    qr ? btn("保存封面卡", () => run(async () => options.file
+      ? options.file("card") : download(name+"-分享.png", await blobCanvas(coverCard(doc,qr)))), "", "image") : null,
   );
   const shareImage = async () => {
     if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
@@ -218,6 +221,7 @@ export async function shareArticle(entry, options = {}) {
     }
   };
   const sharePdf = async () => {
+    if(options.file)return options.file("pdf");
     if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
     state.textContent = "正在核验权限并准备 PDF…";
     const current = await options.authorizeExport("pdf");
@@ -231,6 +235,7 @@ export async function shareArticle(entry, options = {}) {
     }
   };
   const shareLong = async () => {
+    if(options.file)return options.file("png");
     if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
     state.textContent = "正在核验权限并生成长图…";
     const current = await options.authorizeExport("png");
@@ -516,8 +521,11 @@ async function staticHTML(doc, resources) {
     trustedText("./core/vendor/offline.js"),
     trustedText("./core/reader.css"),
   ]);
+  const hasChart=blocks=>blocks.some(b=>b.type==="chart"||b.props?.chart||
+    (b.props?.items||[]).some(item=>Array.isArray(item?.blocks)&&hasChart(item.blocks)));
+  const charts=hasChart(doc.blocks)?await trustedText("./core/vendor/echarts.js"):"";
   const script = (
-    runtime +
+    charts + "\n;" + runtime +
     '\n;(()=>{const rows=JSON.parse(document.getElementById("experiments").textContent);for(const [id,b] of rows){const h=document.getElementById(id);if(window.knowledgeOffline.canRender(b)){window.knowledgeOffline.render(h,b).catch(()=>{});}}})();'
   )
     .replace(/<\/script/gi, "<\\/script")
@@ -584,10 +592,9 @@ async function staticHTML(doc, resources) {
         "animation",
         "steps",
         "code-trace",
-        "quiz",
+        "quiz", "code", "chart", "data-table",
         ...Object.keys(learningLabels).filter(type=>type !== "lab-notebook"),
-      ].includes(b.type) &&
-      !b.props.chart
+      ].includes(b.type)
     ) {
       target.id = "experiment-" + experiments.length;
       experiments.push([
@@ -699,7 +706,8 @@ async function staticHTML(doc, resources) {
     );
   return "<!doctype html>\n" + page.documentElement.outerHTML;
 }
-export function exportDialog({ authorizeExport, assets }) {
+export function exportDialog({ authorizeExport, assets, file }) {
+  const controller = new AbortController();
   let running = false;
   const state = node("p", { role: "status", class: "export-state" }, "选择格式后开始生成。");
   const controls = [];
@@ -725,6 +733,7 @@ export function exportDialog({ authorizeExport, assets }) {
       label,
       () =>
         run(async () => {
+          if(file)return file(format,"",controller.signal);
           const current = await authorizeExport(format);
           const name = fileLabel(current.title);
           const resources = exportImages(assets);
@@ -775,6 +784,7 @@ export function exportDialog({ authorizeExport, assets }) {
     node(
       "div",
       { class: "format-grid" },
+      file ? formatCard("pages", "分页图片", "按内容分页，保存为 PNG 压缩包。", "image") : null,
       formatCard("png", "文章长图", "单张完整 PNG，适合保存和直接转发。", "image"),
       formatCard("pdf", "静态 PDF", "A4 分页，适合打印、归档和群文件。", "file"),
     ),
@@ -792,11 +802,49 @@ export function exportDialog({ authorizeExport, assets }) {
       formatCard("html", "离线 HTML", "断网也能打开的独立网页，保留互动实验。", "globe"),
     ),
   );
-  dialog(
+  const modal=dialog(
     "导出文章",
     node("p", { class: "muted export-intro" }, "静态格式使用实验的初始状态。离线 HTML 可继续操作记忆卡、分支、换算和实验。个人记录可在「我的实验记录」单独导出。"),
     imageGroup,
     textGroup,
     state,
   );
+  modal.addEventListener("close",()=>controller.abort(),{once:true});
+}
+
+// Called in a clean headless context with the immutable publication and its allowed assets.
+export async function renderFile(doc, format, block) {
+  if (format==="qr" || format==="card") {
+    const url = new URL("https://tool.furina.fun/knowledge/");
+    url.searchParams.set("article", doc.id);
+    if(doc.share)url.searchParams.set("share",doc.share);
+    const qr=await shareQR(url);
+    return (format==="card"?coverCard(doc,qr):qrCanvas(qr,512)).toDataURL().split(",")[1];
+  }
+  if (format === "md") return exportMarkdown(doc);
+  if (format === "kmd") return exportKmd(doc);
+  const images = new Map(doc.exchangeAssets.map(a=>[a.id,"data:"+a.mime+";base64,"+a.data]));
+  const data=async key=>{ if(!images.has(key))throw Error("missing image");return images.get(key); };
+  const resources={data,resolveAsset:data,inline:async root=>{
+    for(const image of root.querySelectorAll("img")){image.loading="eager";await image.decode();}
+  }};
+  if(format==="html")return staticHTML(doc,resources);
+  const {host,out}=await mountSnapshot(doc,resources,!block);
+  const view=block ? out.querySelector("[data-block-id]") : host;
+  if(!view)throw Error("Missing component");
+  if(format==="svg"){
+    const svg=view.querySelector("svg:not(button svg)");
+    if(svg)return new XMLSerializer().serializeToString(svg);
+    const image=view.querySelector("img");
+    if(image?.src.startsWith("blob:")||image?.src.startsWith("data:image/svg+xml"))
+      return (await fetch(image.src)).text();
+    throw Error("Missing SVG");
+  }
+  document.body.replaceChildren(view);
+  const style=document.createElement("style");
+  style.textContent="body{margin:0;padding:0;background:white;min-height:0}body>article,body>section{width:100%;max-width:none;margin:0;box-shadow:none;border:0} .ks-block,figure,tr{break-inside:avoid}button,.ks-toolbar,.ks-figure-tools,.ks-chart-controls{display:none!important}pre{white-space:pre-wrap} .ks-figure,.ks-table-wrap{max-height:none;overflow:visible}";
+  document.head.append(style);
+  await document.fonts.ready;
+  return {width:840,height:Math.max(1,Math.ceil(view.getBoundingClientRect().bottom)),
+    ends:[...view.querySelectorAll(".ks-block,p,li,tr,figure")].map(e=>Math.ceil(e.getBoundingClientRect().bottom))};
 }

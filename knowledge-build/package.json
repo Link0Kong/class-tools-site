@@ -8,6 +8,7 @@
     "test:native": "node build-native.mjs --check && node --test native.test.mjs"
   },
   "dependencies": {
+    "acorn": "8.15.0",
     "dompurify": "3.5.1",
     "echarts": "6.1.0",
     "fflate": "0.8.2",

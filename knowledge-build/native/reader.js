@@ -1,4 +1,5 @@
-import { sections, renderBlock } from "./blocks.js";
+import { formats, outline, visible, reveal, chooseGroup } from "../../tools/knowledge/core/study.js";
+import { renderBlock } from "./blocks.js";
 import { htmlFile, pdfFile, posterFile } from "./export.js";
 import { exportKmd, exportMarkdown } from "../../tools/knowledge/core/protocol.js";
 
@@ -10,10 +11,11 @@ const views = {
   latest: "最新发布",
   recommended: "编辑精选",
   popular: "热门",
+  recent: "最近更新",
   bookmarks: "收藏",
   history: "最近阅读",
 };
-const pageSize = 4;
+const batch = 10;
 export class Reader {
   constructor() {
     this.route = "home";
@@ -78,7 +80,10 @@ export class Reader {
     );
   }
   move(route, details = {}, push = true) {
-    if (push) this.stack.push({ route: this.route, details: this.details || {} });
+    if(push)this.stack.push({route:this.route,details:{...this.details,anchor:this.anchor}});
+    this.anchor=details.anchor||"";
+    this.exporting=false;this.exportJob="";this.focusBlock="";
+    this.jump="";
     this.epoch++;
     this.pending.clear();
     this.effects = this.effects.filter((e) => e.kind === "stash");
@@ -91,7 +96,13 @@ export class Reader {
       this.parts = [];
       this.blockStates = {};
     }
-    if (route === "home") this.loadList(false);
+    if (route === "home"){
+      if(push||!this.library.items.length)this.loadList(false);
+      else this.jump=this.anchor;
+      if(this.me?.feedEnabled)this.api("articles?view=history&limit=5",x=>{
+        this.library.resume=x.items?.find(a=>a.progress>0&&a.progress<1);
+      },"GET",null,()=>true);
+    }
     else if (route === "article") this.loadArticle();
     else if (route === "preferences")
       this.api("preferences", (x) => {
@@ -104,6 +115,7 @@ export class Reader {
     else this.editor?.load(this, route, details);
   }
   back() {
+    if(this.focusBlock){this.focusBlock="";return;}
     if (this.editor?.back(this)) return;
     if (!this.stack.length) {
       this.fx("close", {});
@@ -138,6 +150,7 @@ export class Reader {
       "me",
       (m) => {
         this.me = m;
+        if(m.feedEnabled===false)this.library.mode="latest";
         open();
       },
       "GET",
@@ -165,7 +178,7 @@ export class Reader {
     let path =
       (l.mode === "for_you" ? "feed?mode=for_you" : "articles?view=" + enc(l.mode)) +
       "&limit=24&q=" +
-      enc(l.query);
+      enc(l.query)+"&category="+enc(l.category||"")+"&collection="+enc(l.collection||"")+"&tag="+enc(l.tag||"");
     if (more) path += l.mode === "for_you" ? "&cursor=" + enc(l.cursor) : "&offset=" + l.items.length;
     this.api(
       path,
@@ -180,6 +193,10 @@ export class Reader {
       null,
       (msg, status) => {
         if (l.generation !== generation) return true;
+        if(status===404 && l.mode==="for_you"){
+          this.me.feedEnabled=false;l.mode="latest";this.fields.view=views.latest;
+          this.loadList(false);return true;
+        }
         if (more && status === 409) {
           this.loadList(false);
           return true;
@@ -199,34 +216,35 @@ export class Reader {
     this.blockStates = {};
     this.related = [];
     this.noteData = {};
+    this.positionLocked=false;this.reading=false;this.queued=null;this.groups=Object.create(null);
     this.api(this.articlePath(), (a) => {
       this.current = a;
-      this.parts = sections(a.document.blocks);
+      this.parts = outline(a.document.blocks);
       this.part = 0;
-      if (a.positionVersion === a.version && a.blockId) {
-        const at = this.parts.findIndex((s) => s.block.id === a.blockId);
-        if (at >= 0) this.part = Math.floor(at / pageSize);
-      }
+      this.limit=batch;
+      const initial=this.details.anchor||(a.positionVersion===a.version?a.blockId:"");
+      if(initial)this.seek(initial,false);
       if (this.me) {
         this.api(this.articlePath("/read"), () => {}, "POST", { progress: 0 }, null, true);
-        this.api("feed?mode=related&limit=4&article=" + enc(a.id), (x) => {
-          this.related = x.items || [];
-        });
+        if(this.me.feedEnabled!==false)this.api("feed?mode=related&limit=4&article="+enc(a.id)+(this.details.share?"&share="+enc(this.details.share):""),x=>{
+          this.related=x.items||[];
+        },"GET",null,()=>true);
       }
       this.loadBlockNotes();
     });
   }
   loadBlockNotes() {
     if (!this.me) return;
-    for (const { block: b } of this.parts.slice(this.part * pageSize, (this.part + 1) * pageSize)) {
+    for (const { block: b } of this.rows()) {
       if (b.type !== "lab-notebook" || this.noteData[b.id]) continue;
+      this.noteData[b.id]={loading:true};
       this.api("notes/" + enc(this.details.id) + "/" + enc(b.id), (x) => {
         this.noteData[b.id] = x;
       });
     }
   }
   revalidate() {
-    if (this.pending.size) return;
+    if(this.checking===this.epoch)return;
     if (this.privateMode && (this.route === "draft" || this.route === "studio" || this.route === "admin")) {
       const revoke = (msg) => {
         this.epoch++;
@@ -259,9 +277,11 @@ export class Reader {
       return;
     }
     if (this.route !== "article" || !this.current) return;
+    this.checking=this.epoch;
     this.api(
       this.articlePath("/access"),
       (a) => {
+        this.checking=null;
         if (this.current && this.current.version !== a.version) {
           this.epoch++;
           this.pending.clear();
@@ -271,7 +291,9 @@ export class Reader {
       },
       "GET",
       null,
-      (message) => {
+      (message,status) => {
+        this.checking=null;
+        if(![401,403,404,410].includes(status))return true;
         this.epoch++;
         this.pending.clear();
         this.current = null;
@@ -285,40 +307,62 @@ export class Reader {
       true,
     );
   }
-  pageTo(n) {
-    this.part = n;
-    delete this.fields.partJump;
-    this.loadBlockNotes();
-    this.recordPosition(n * pageSize);
+  rows(){
+    return (this.parts||[]).slice(0,this.limit).filter(r=>visible(r,this.groups));
   }
-  recordPosition(index, complete = false) {
-    const a = this.current;
-    if (!a || !this.me) return;
-    const progress = complete ? 1 : Math.min(1, (index + 1) / Math.max(1, this.parts.length));
-    const body = {
-      progress,
-      blockId: this.parts[index]?.block.id || "",
-      version: a.version,
-      positionRevision: a.positionRevision || 0,
-    };
-    this.api(
-      this.articlePath("/read"),
-      (v) => {
-        Object.assign(a, v);
-      },
-      "POST",
-      body,
-      (message, status) => {
-        if (status === 409) {
-          this.api(this.articlePath("/access"), (v) => {
-            Object.assign(a, v);
-            this.message = "阅读位置已在另一设备更新。";
+  seek(id,save=true){
+    const at=this.parts.findIndex(r=>r.block.id===id);
+    if(at<0)return;
+    this.limit=Math.max(this.limit,at+batch);
+    reveal(this.parts[at],this.groups);
+    this.jump=this.anchor=id;
+    if(save){this.loadBlockNotes();this.recordPosition(at);}
+  }
+  recordPosition(index, complete=false){
+    const a=this.current;
+    if(this.positionLocked||!a||!this.me||index<0||!this.parts[index])return;
+    if(this.reading){this.queued=[index,complete];return;}
+    this.reading=true;
+    const progress=complete?1:Math.min(.985,index/Math.max(1,this.parts.length));
+    this.api(this.articlePath("/read"),v=>{
+      Object.assign(a,v);this.reading=false;
+      if(this.queued){const next=this.queued;this.queued=null;this.recordPosition(...next);}
+    },"POST",{progress,blockId:this.parts[index].block.id,version:a.version,positionRevision:a.positionRevision||0},
+      (msg,status)=>{
+        this.reading=false;this.queued=null;
+        if(status!==409)return false;
+        this.positionLocked=true;
+        this.api(this.articlePath("/access"),v=>{Object.assign(a,v);this.message="另一设备已更新阅读位置，已保留云端进度。";});
+        return true;
+      },true);
+  }
+  exportFile(format,block=""){
+    if(this.exporting)return;
+    const a=this.current;
+    if(!a?.fileExports){this.message="知识服务尚未提供该导出格式";return;}
+    this.exporting=true;
+    const fail=(msg)=>{this.exporting=false;this.exportJob="";this.message=msg;return true;};
+    this.api(this.articlePath("/exports"),job=>{
+      this.exportJob=job.id;
+      const base="/exports/"+enc(job.id);
+      let remaining=170;
+      const poll=()=>{
+        if(this.exportJob!==job.id)return;
+        if(--remaining<=0){fail("生成超时，请重试");this.api(this.articlePath(base),()=>{},"DELETE");return;}
+        this.api(this.articlePath(base),status=>{
+          if(this.exportJob!==job.id)return;
+          if(status.state==="working"){
+            this.fx("delay",{text:"700"},poll,fail,true);return;
+          }
+          if(status.state!=="ready"){fail(status.message||"文件生成失败");return;}
+          this.exportJob="";this.exporting=false;
+          this.fx("file",{path:this.articlePath(base+"/file"),name:status.name,anonymous:!this.me},()=>{
+            this.api(this.articlePath(base),()=>{},"DELETE",null,()=>true,true);
           });
-          return true;
-        }
-        return false;
-      },
-    );
+        },"GET",null,fail,true);
+      };
+      poll();
+    },"POST",{format,version:a.version,block},fail);
   }
   loadNotes(more = false) {
     this.api("notes?limit=32&offset=" + (more ? this.notes.length : 0), (x) => {
@@ -334,7 +378,7 @@ export class Reader {
     });
   }
   notebook(c, aid, bid, record, save) {
-    if (!record) {
+    if (!record || record.loading) {
       c.lines.push("正在读取个人记录");
       return;
     }
@@ -365,7 +409,7 @@ export class Reader {
   external(c, label, url) {
     const local =
       /^https?:\/\/tool\.furina\.fun(?:\/knowledge\/?(?:\?([^#]*))?(?:#([\w-]*))?|\/?#tab=knowledge)$/i.exec(
-        url,
+        url.replace(/^(https?:\/\/tool\.furina\.fun\/)#tab=knowledge&/i,"$1knowledge/?"),
       );
     if (local) {
       const query = local[1] || "",
@@ -400,6 +444,8 @@ export class Reader {
       this.articlePath("/" + kind),
       () => {
         a[field] = enabled;
+        if(this.library.mode==="bookmarks" && field==="bookmarked"&&!enabled)
+          this.library.items=this.library.items.filter(v=>v.id!==a.id);
       },
       "PUT",
       { enabled },
@@ -415,10 +461,11 @@ export class Reader {
         [a.summary, a.reason, [a.category, a.author].filter(Boolean).join(" · ")].filter(Boolean),
         "article",
       );
+      c.anchor=a.id;if(a.progress>0)c.lines.push("已读 "+Math.round(100*a.progress)+"%");
       const key = String(a.cover || "").replace(/^.*\/assets\/|^asset:/, "");
       if (idOk(a.id) && idOk(key))
         c.media.push({ path: "articles/" + enc(a.id) + "/assets/" + enc(key), alt: "文章封面" });
-      this.button(c, "阅读文章", () => this.goArticle(a.id), true);
+      this.button(c, "阅读文章", () => {this.anchor=a.id;this.goArticle(a.id);}, true);
       if (dismiss)
         this.button(c, "减少推荐", () =>
           this.api(
@@ -437,22 +484,24 @@ export class Reader {
     const l = this.library,
       bar = this.card();
     this.field(bar, "search", "搜索文章", l.query);
+    for(const [key,label] of [["category","学科"],["collection","专栏"],["tag","标签"]])this.field(bar,key,label,l[key]||"");
     this.button(
       bar,
       "搜索",
       () => {
         l.query = this.value("search").trim();
+        for(const key of ["category","collection","tag"])l[key]=this.value(key).trim();
         this.loadList(false);
       },
       true,
     );
-    this.field(bar, "view", "栏目", views[l.mode], Object.values(views));
+    this.field(bar, "view", "栏目", views[l.mode], Object.keys(views).filter(k=>k!=="for_you"||this.me?.feedEnabled!==false).map(k=>views[k]));
     this.button(bar, "查看栏目", () => {
       l.mode = Object.keys(views).find((k) => views[k] === this.value("view")) || "for_you";
       this.loadList(false);
     });
-    this.button(bar, "阅读偏好", () => this.move("preferences"));
-    this.button(bar, "实验记录", () => this.move("notes"));
+    if(this.me?.feedEnabled!==false)this.button(bar, "阅读偏好", () => this.move("preferences"));
+    if(this.me?.feedEnabled!==false)this.button(bar, "实验记录", () => this.move("notes"));
     if (this.dismissed)
       this.button(bar, "撤销减少推荐", () =>
         this.api(
@@ -465,6 +514,10 @@ export class Reader {
           { enabled: false },
         ),
       );
+    if(l.resume && !l.query && !l.tag && !l.category && !l.collection && l.mode!=="history"){
+      const c=this.card("继续阅读",[l.resume.title]);
+      this.button(c,"继续阅读",()=>this.goArticle(l.resume.id));
+    }
     this.tiles(l.items, l.mode === "for_you" && !!this.me);
     if (l.mode === "for_you" ? l.cursor : l.items.length < l.total)
       this.button(this.card(), "加载更多", () => this.loadList(true));
@@ -498,9 +551,19 @@ export class Reader {
         }),
       ),
     );
-    this.field(info, "format", "导出格式", "KMD", ["KMD", "JSON", "Markdown", "HTML", "PDF", "PNG 长图"]);
+    this.button(info,"字号 −",()=>this.scale=Math.max(.9,(this.scale||1)-.1));
+    this.button(info,"字号 ＋",()=>this.scale=Math.min(1.8,(this.scale||1)+.1));
+    this.field(info, "format", "导出格式", "KMD", a.fileExports?Object.keys(formats):["KMD", "JSON", "Markdown", "HTML", "PDF", "PNG 长图"]);
+    if(this.exporting) {
+      info.lines.push("正在生成文件…");
+      if(this.exportJob)this.button(info,"取消导出",()=>{
+        const job=this.exportJob;this.exportJob="";this.exporting=false;
+        this.api(this.articlePath("/exports/"+enc(job)),()=>{},"DELETE");
+      });
+    }
     this.button(info, "导出文章", () => {
       const f = this.value("format");
+      if(a.fileExports)return this.exportFile(formats[f]);
       this.api(this.articlePath("/export", "format=json"), (v) => {
         const d = v.document,
           name = (d.title || "知识文章").replace(/[\\/:*?"<>|]/g, "-").slice(0, 70);
@@ -523,27 +586,44 @@ export class Reader {
         if (this.me) this.notebook(c, a.id, bid, this.noteData[bid], (x) => (this.noteData[bid] = x));
       },
     };
-    const n = Math.ceil(this.parts.length / pageSize);
-    if (n > 1) {
-      const toc = this.card("文章目录");
-      const names = this.parts.map(
-        (r, i) => i + 1 + " · " + (r.group || r.block.alt || r.block.props?.title || r.block.type),
-      );
-      this.field(toc, "partJump", "跳转到内容", names[this.part * pageSize], names);
-      this.button(toc, "跳转", () => {
-        const index = names.indexOf(this.value("partJump"));
-        if (index >= 0) this.pageTo(Math.floor(index / pageSize));
+    if(this.parts.length){
+      const names=this.parts.map((r,i)=>(i+1)+" · "+r.name);
+      this.field(info,"partJump","文章目录",names[0],names);
+      this.button(info,"跳转",()=>{
+        const row=this.parts[names.indexOf(this.value("partJump"))];
+        if(row)this.seek(row.block.id);
       });
+      info.lines.push("已读 "+Math.round(100*(a.progress||0))+"%");
     }
-    for (const row of this.parts.slice(this.part * pageSize, (this.part + 1) * pageSize))
-      renderBlock(this, row, (this.blockStates[row.block.id] ||= {}), render);
-    if (n > 1) {
-      const nav = this.card("正文 " + (this.part + 1) + " / " + n);
-      if (this.part > 0) this.button(nav, "上一节", () => this.pageTo(this.part - 1));
-      if (this.part + 1 < n) this.button(nav, "下一节", () => this.pageTo(this.part + 1), true);
+    for(const row of this.rows()){
+      const b=row.block;
+      if(this.focusBlock&&this.focusBlock!==b.id)continue;
+      if(row.nested){
+        const group=this.card(row.name);
+        if(["tabs","collapse"].includes(b.type))b.props.items.forEach((item,i)=>{
+          const selected=b.type==="tabs"?(this.groups[b.id]||0)===i:!!this.groups[b.id+"/"+i];
+          this.button(group,(selected?"● ":"")+item.title,()=>{
+            chooseGroup(this.groups,b,i);this.loadBlockNotes();
+          });
+        });
+      }else renderBlock(this,row,(this.blockStates[b.id] ||= {}),render);
+      const c=this.page.cards[this.page.cards.length-1];
+      c.anchor=b.id;
+      if(["chart","svg","drawing","mermaid","data-table","geometry","function","interactive"].includes(b.type)){
+        this.button(c,this.focusBlock?"退出全屏":"全屏",()=>{this.focusBlock=this.focusBlock?"":b.id;this.jump=b.id;});
+        if(a.fileExports){
+          const types=b.type==="data-table"?["csv"]:b.type==="chart"?["svg","png","csv"]:["chart","svg","drawing","mermaid"].includes(b.type)?["svg","png"]:["png"];
+          for(const format of types)this.button(c,"下载 "+format.toUpperCase(),()=>this.exportFile(format,b.id));
+        }
+      }
+    }
+    if(this.focusBlock){this.page.cards.shift();return;}
+    if(this.limit<this.parts.length){
+      this.button(this.card(),"继续加载",()=>{this.limit+=batch;this.loadBlockNotes();});
+      return;
     }
     if (this.me) {
-      if (this.part >= n - 1 && this.parts.length && (a.progress || 0) < 1)
+      if (this.parts.length && (a.progress || 0) < 1)
         this.button(this.card(), "标记为已读", () => this.recordPosition(this.parts.length - 1, true));
       const c = this.card("私下纠错");
       this.field(c, "correction", "纠错内容", "", [], true);
@@ -577,7 +657,10 @@ export class Reader {
       message: this.message,
       loading: [...this.pending.values()].some((v) => !v.quiet),
       back: this.stack.length > 0,
+      dirty: !!this.editor?.dirty,
+      jump:this.jump||"", scale:this.scale||1,
     };
+    this.jump="";
     if (this.route === "home") this.renderHome();
     else if (this.route === "article") this.renderArticle();
     else if (this.route === "preferences" && this.preferences) {
@@ -614,7 +697,11 @@ export class Reader {
       for (const n of this.notes || []) {
         const row = this.card(n.article, [n.text, n.updatedAt]);
         this.button(row, "编辑记录", () => this.move("note", { id: n.article, block: n.block }));
-        this.button(row, "阅读原文", () => this.goArticle(n.article));
+        this.button(row, "阅读原文", () => this.move("article",{id:n.article,anchor:n.block}));
+        this.button(row,"删除记录",()=>{
+          if(this.deleting!==n){this.deleting=n;this.message="再次点击删除记录以确认";return;}
+          this.api("notes/"+enc(n.article)+"/"+enc(n.block),()=>this.loadNotes(),"PUT",{text:"",baseRevision:n.revision});
+        });
       }
       if (this.notes?.length < this.noteTotal) this.button(c, "加载更多", () => this.loadNotes(true));
       if (!this.notes?.length && !this.pending.size && !this.message) this.card("还没有实验记录");
@@ -633,7 +720,20 @@ export class Reader {
     try {
       if (e.values) Object.assign(this.fields, e.values);
       if (e.type === "start") this.start(e);
+      else if (e.type === "leave" && this.route === "draft" && this.editor?.dirty) {
+        this.editor.mode = "leave";
+      }
       else if (e.type === "back") this.back();
+      else if (e.type==="viewport") {
+        redraw=false;
+        if(this.route==="article" && this.current && !this.focusBlock){
+          if(e.key && this.anchor!==e.key){
+            this.anchor=e.key;
+            this.recordPosition(this.parts.findIndex(r=>r.block.id===e.key));
+          }
+          if(e.more && this.limit<this.parts.length){this.limit+=batch;this.loadBlockNotes();redraw=true;}
+        }
+      }
       else if (e.type === "resume") {
         this.revalidate();
         redraw = false;

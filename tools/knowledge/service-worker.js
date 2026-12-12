@@ -1,9 +1,11 @@
 /* Public shell only. Every document, image, export and ACL request goes to the API. */
-const cacheName = "ct-knowledge-static-v3";
+const cacheName = "ct-knowledge-static-v4";
 const base = new URL("./", self.location.href);
 const shell = [
   "./",
   "app.js",
+  "host.js",
+  "host.css",
   "ui.js",
   "assets.js",
   "session.js",
@@ -25,6 +27,8 @@ const shell = [
   "core/protocol.js",
   "core/surface.js",
   "core/reading.js",
+  "core/teaching.js",
+  "core/vendor/parser.js",
   "core/exchange.js",
   "core/relational.js",
   "core/data.js",

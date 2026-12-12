@@ -1,3 +1,4 @@
+import {host, syncHost} from "./host.js";
 import { id } from "./ui.js";
 export const nativeMode = new URL(location.href).searchParams.get("native") === "1";
 export const consoleMode = !!window.chrome?.webview && new URL(location.href).searchParams.get("console") === "1";
@@ -11,6 +12,7 @@ let embedded = null;
 let embeddedReady;
 const nativeReady = new Promise((resolve) => (embeddedReady = resolve));
 function theme(value) {
+  if(host){ syncHost(); return; }
   const preference = value || localStorage.getItem("zq_appearance_v1") || "system";
   const resolved =
     preference === "system"
@@ -381,6 +383,7 @@ window.addEventListener("storage", (e) => {
       ))
         localStorage.removeItem(k);
     }
-    location.reload();
+    if(host)window.dispatchEvent(new Event("classtools:sessionchange"));
+    else location.reload();
   }
 });

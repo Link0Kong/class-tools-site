@@ -10,7 +10,7 @@ const root = path.dirname(fileURLToPath(import.meta.url)),
 await fs.mkdir(dst, { recursive: true });
 await fs.writeFile(path.join(core, "registry.json"), JSON.stringify(registry, null, 2) + "\n");
 await fs.writeFile(path.resolve(root, "../tools/knowledge", SPEC_FILENAME), buildAiSpec());
-for (const [name, source] of Object.entries({ text: "text-entry.js", highlight: "highlight-entry.js" })) {
+for (const [name, source] of Object.entries({ text: "text-entry.js", parser:"parser-entry.js", highlight: "highlight-entry.js" })) {
   await build({
     entryPoints: [path.join(root, source)],
     bundle: true,

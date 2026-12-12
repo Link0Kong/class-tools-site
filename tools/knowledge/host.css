@@ -1,0 +1,25 @@
+/* Reuse the current tool palette and the outer sticky tab bar. */
+:host, :host([data-theme="dark"]) {
+  display:block; --bg:var(--tool-bg); --surface:var(--tool-card); --ink:var(--tool-text);
+  --ink-strong:var(--tool-text); --muted:var(--tool-muted); --line:var(--tool-line);
+  --accent:var(--tool-accent); --content:100%; font:inherit; color:var(--ink); overflow-wrap:anywhere;
+}
+main {padding:0 0 48px; width:100%; margin:0; min-height:240px}
+.page-head {padding:6px 0 12px; gap:8px; margin:0}
+.page-head h1 {font:inherit; font-size:21px; font-weight:700}
+.eyebrow,.page-head .lede {display:none}
+.articles {grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr))}
+.reading-actions,.reading-progress {z-index:16}
+.paper,.story,.filter-bar,.rail-card {box-shadow:none}
+.story:focus-within {outline:2px solid var(--accent)}
+@media(max-width:760px){.page-head{flex-direction:row;align-items:center;flex-wrap:wrap}
+.hero-actions{width:auto;display:flex;gap:5px}.hero-actions button{padding:6px 9px;font-size:13px}
+.reading-actions{padding:5px;gap:4px;overflow:visible}
+.reader-actions-main,.reader-actions-aside{gap:4px;justify-content:space-between}
+.reading-actions .reading-meter{display:flex;flex:1;min-width:85px;margin-inline:8px auto}
+.reading-actions button{min-height:36px;min-width:36px;padding:6px 9px}
+.reader-actions-main .font-controls{margin:0}
+.reader-actions-aside button{min-width:54px}
+.reading-actions{background:color-mix(in srgb,var(--surface) 95%,transparent)}
+.reading-text .ks-block{scroll-margin-top:calc(var(--header-h) + 108px)}
+.paper{--paper-pad:12px}.filter-bar{padding:10px}.story-body{padding:14px}}

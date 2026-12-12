@@ -59,11 +59,9 @@ def check_routes(open_page, admin):
     for key in cards:
         open_tool(page, key)
         if key == "knowledge":
-            wait(page, "location.pathname==='/knowledge/'")
+            wait(page, "!!document.querySelector('#s-knowledge.on #knowledgeRoot')?.shadowRoot?.querySelector('main') && location.pathname!=='/knowledge/'")
             page.evaluate("history.back()")
-            wait(page, "!!document.querySelector('#tabsBar [data-tab=all]')")
-        elif key == "jw":
-            wait(page, "!!window.externalTarget && document.querySelector('#s-all').classList.contains('on')")
+            wait(page, "!!document.querySelector('#s-all.on')")
         elif key == "stage":
             wait(page, "document.querySelector('#opt2Stage')?.getBoundingClientRect().width > 0")
             page.evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
@@ -155,7 +153,7 @@ if __name__ == "__main__":
     with browser_fixture(SmokeService()) as open_page:
         deep_link = open_page()
         deep_link.evaluate("location.hash='tab=knowledge'")
-        wait(deep_link, "location.pathname==='/knowledge/'")
+        wait(deep_link, "!!document.querySelector('#s-knowledge.on') && location.pathname!=='/knowledge/'")
         deep_link.evaluate("history.back()")
         wait(deep_link, "!!document.querySelector('#tabsBar [data-tab=all]')")
         click(deep_link, "#tabsBar [data-tab=all]")

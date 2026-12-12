@@ -24,7 +24,7 @@ export function exportButton(host, label, action) {
     control.disabled = true;
     try {
       const reader = host.closest("[data-ks-reader]");
-      if (reader && exportGuards.has(reader)) await exportGuards.get(reader)();
+      if (reader && exportGuards.has(reader) && await exportGuards.get(reader)(host.closest("[data-block-id]"),label)===true) return;
       if (control.isConnected) await action();
     } catch (e) {
       const message = el("output", e.message);
@@ -257,7 +257,10 @@ export function safeMarkdown(html) {
   });
 }
 export async function loadUmd(file, global) {
-  if (typeof KNOWLEDGE_OFFLINE !== "undefined" && KNOWLEDGE_OFFLINE) throw Error("离线环境不加载外部脚本");
+  if (typeof KNOWLEDGE_OFFLINE !== "undefined" && KNOWLEDGE_OFFLINE) {
+    if(file==="echarts.js" && global==="echarts" && globalThis.echarts)return globalThis.echarts;
+    throw Error("离线环境不加载外部脚本");
+  }
   const path = new URL("./vendor/" + file, import.meta.url).href;
   if (!scriptPromises.has(path))
     scriptPromises.set(

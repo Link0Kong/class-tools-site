@@ -1,4 +1,5 @@
-export const main = document.querySelector("main");
+import { host, root, layer, target } from "./host.js";
+export const main = root.querySelector("main");
 const paths = {
   book: "M4 5.5A2.5 2.5 0 0 1 6.5 3H20v14.5H6.5A2.5 2.5 0 0 0 4 20V5.5Zm0 14.5A2.5 2.5 0 0 1 6.5 17.5H20",
   square: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
@@ -117,14 +118,14 @@ export function dialog(title, ...content) {
     ),
     ...content,
   );
-  document.body.append(d);
+  layer.append(d);
   d.addEventListener("close", () => d.remove(), { once: true });
   d.showModal();
   return d;
 }
 let toastTimer;
 export function toast(message) {
-  const t = document.querySelector("#toast");
+  const t = root.querySelector("#toast");
   t.textContent = message;
   t.hidden = false;
   clearTimeout(toastTimer);
@@ -161,7 +162,7 @@ export function safeLink(value) {
   }
 }
 export function route(hash = "", article = "", share = "", slot = "") {
-  const u = new URL(location.href);
+  const u = new URL(host ? "/knowledge/" : location.href,location.origin);
   u.searchParams.delete("article");
   u.searchParams.delete("share");
   u.searchParams.delete("slot");
@@ -169,6 +170,6 @@ export function route(hash = "", article = "", share = "", slot = "") {
   if (share) u.searchParams.set("share", share);
   if (hash === "recover" && slot) u.searchParams.set("slot", slot);
   u.hash = hash;
-  return u.pathname + u.search + u.hash;
+  return host ? target(u) : u.pathname + u.search + u.hash;
 }
 export const dateLabel = (value) => (value ? new Date(value).toLocaleDateString("zh-CN") : "");

@@ -2824,7 +2824,9 @@ html[data-appearance="dark"] .nt-admin-fab{background:rgba(255,255,255,.14);bord
 #s-map iframe{width:100%;height:100%;border:0;display:block}
 #s-map .mapwait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;background:var(--card);color:var(--ink2);padding:16px}
 #s-map .mapwait[hidden]{display:none}
-/* 知识工坊：作为普通工具内嵌，不再跳转独立页面 */
+#s-knowledge{min-width:0;--tool-bg:var(--bg);--tool-card:var(--card);--tool-text:var(--ink);--tool-line:var(--line);--tool-muted:var(--ink2);--tool-accent:var(--brand,#277363)}
+#knowledgeRoot{min-width:0}
+#tabsBar:has(+ * #s-knowledge.on){z-index:45}
 .nmap{flex:none;align-self:center;display:inline-grid;place-items:center;width:42px;height:42px;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--ink);cursor:pointer}
 .nmap[hidden]{display:none}
 .ttc-map{min-height:40px;display:block;margin-top:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer}
