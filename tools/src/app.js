@@ -3568,7 +3568,7 @@ var TOOLS=[
  {k:"workbench",n:"工作台",d:"今日课程、个人任务和最新通知"},
  {k:"map",n:"地图",d:"校园 2.5D 地图与道路导航"},
  {k:"knowledge",n:"知识工坊",d:"阅读班级文章与互动讲解"},
- {k:"jw",n:"教务",d:"个人成绩、考试与学业记录"},
+ {k:"jw",n:"教务",d:"成绩、考试、课表与空教室"},
  {k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位；官方入口卡"}];
 
 /* ---------------- 校内地图：iframe 宿主 + 与课表联动 ---------------- */
@@ -19245,9 +19245,9 @@ var UG=(function(){
     {id:"fb",cat:"more",title:"反馈建议",sub:"问题和建议直接发给管理员",scene:"list",tone:"sand",
      steps:["写下问题或建议并提交","可留联系方式便于回复","管理员会看到并标记已处理"],
      tip:"反馈不会公开你的学号"},
-    {id:"jw",cat:"study",title:"我的教务",sub:"查询本人教务记录",scene:"list",tone:"blue",
-     steps:["在教务页输入学校密码并查询","选择栏目查看图表和明细","输入课程、学期或地点筛选当前栏目"],
-     tip:"需要提交申请时点「到学校系统办理」"},
+    {id:"jw",cat:"study",title:"我的教务",sub:"按需查看个人记录和空教室",scene:"list",tone:"blue",
+     steps:["选择一键查全，或按需勾选多个栏目","输入教务密码，按学期和教学周查看明细","查空教室时指定日期和节次，查看校方确认的结果"],
+     tip:"需要验证或提交申请时点「校方认证与业务办理」"},
     {id:"chsi",cat:"study",title:"学信网入口",sub:"学信档案、学历学位查询官方入口",scene:"grid",tone:"blue",
      steps:["工具栏或「全部」页打开学信网","点工具卡在新窗口打开官方页面","学信档案/照片校对需先登录学信网账号"],
      tip:"本站不保存学信网账号；查询与报告以官方页面为准"}
@@ -19464,6 +19464,7 @@ var UG=(function(){
 })();
 var JwQuery=(function () {
   const messages = {
+    scope: "请选择栏目或检查日期和节次", worker: "按需查询服务暂不可用，请稍后重试",
     auth: "请重新验证班级身份", pwd: "请输入教务密码", login: "学校登录失败，请检查教务密码",
     verification: "学校要求人工验证，请到学校系统完成验证", agent_offline: "校园网代理离线，请稍后重试",
     busy: "本账号已有查询正在处理，请稍后再试", rate: "每小时最多查询三次，请稍后再试",
@@ -19476,7 +19477,7 @@ var JwQuery=(function () {
       active = false;
       clearTimeout(timer);
     }
-    async function start(password) {
+    async function start(password, scope = null) {
       if (active || !password) return;
       const identity = owner(), request = ++generation;
       const current = () => request === generation && identity && identity === owner();
@@ -19487,7 +19488,8 @@ var JwQuery=(function () {
         if (current()) { active = false; update(false, message, result); }
       };
       try {
-        const submitted = rpc("jw_query_start", { p_pwd: password });
+        const submitted = scope ? rpc("jw_query_start_selected", Object.assign({p_pwd:password}, scope)) :
+          rpc("jw_query_start", { p_pwd: password });
         password = "";
         const job = await submitted;
         if (!current()) return;
@@ -19520,17 +19522,20 @@ var JwQuery=(function () {
     return { start, stop };
   }
   function cards(report) {
-    const states = { ready: "已读完", empty: "暂无记录", partial: "部分已读", official: "需校方查看",
+    const states = { ready: "已读完", empty: "暂无记录", partial: "部分已读", official: "暂时无法识别",
       unavailable: "暂不可用", expired: "登录已失效" };
     return report.sections.map((part, i) => ({ id: part.id, index: i, title: part.title,
-      status: (states[part.state] || "状态未知") + ((part.items || []).length ? " · " + part.items.length + " 条" : "") }));
+      status: [part.stale ? "刷新失败" : (states[part.state] || "状态未知"),
+        part.items && part.items.length ? part.items.length + " 条" : "", stamp(part.readAt)].filter(Boolean).join(" · ") }));
   }
   const days = ["全部星期", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-  function view(section, query, limit, term = "", day = 0) {
+  function view(section, query, limit, term = "", day = 0, week = 0) {
     const needle = String(query || "").trim().toLowerCase();
     const scoped = (section.items || []).filter(item => !term || item.term === term);
-    const dayRows = day ? scoped.filter(item => item.weekday === day) : scoped;
-    const items = dayRows.filter(item => !needle || (item.title + "\n" + item.detail).toLowerCase().includes(needle));
+    const weeks = [...new Set(scoped.reduce((all, r) => all.concat(r.weeks || []), []))].sort((a,b) => a-b);
+    const dayRows = scoped.filter(item => (!day || item.weekday === day) && (!week || (item.weeks || []).includes(week)));
+    const items = dayRows.filter(item => !needle || (item.title + "\n" + item.detail).toLowerCase().includes(needle) ||
+      (item.fields || []).some(f => String(f.value).toLowerCase().includes(needle)));
     const views = section.views || [];
     const selected = views.find(v => v.term === term);
     const bars = section.bars || [];
@@ -19542,21 +19547,120 @@ var JwQuery=(function () {
     const count = (term ? "本学期 " : "已读取 ") + scoped.length + " 条" +
       (!term && section.total != null && section.total !== scoped.length ? " / 学校共 " + section.total + " 条" : "") +
       (day ? " · " + days[day] + " " + dayRows.length + " 条" : "") +
+      (week ? " · 第 " + week + " 周" : "") +
       (needle ? " · 匹配 " + items.length + " 条" : "");
-    return { rows: items.slice(0, limit), matched: items.length, more: items.length > limit, count,
+    return { weeks, rows: items.slice(0, limit), matched: items.length, more: items.length > limit, count,
       terms: views.filter(v => v.term).map(v => v.term), metrics: selected ? selected.metrics : [],
-      charts: charts.map(c => ({ title: c.title, unit: c.unit, points: c.points.map(p => ({
-        label: p.label, value: p.value, percent: Math.min(100, Math.max(0, 100 * p.value / Math.max(1, c.max)))
+      charts: charts.map(c => ({ title: c.title, unit: c.unit, points: c.points.map((p, key) => ({
+        key, label: p.label, value: p.value, percent: Math.min(100, Math.max(0, 100 * p.value / Math.max(1, c.max)))
       })) })),
       bars: bars.map(b => ({ label: b.label, count: b.count, percent: Math.round(100 * b.count / max) })) };
   }
-  return { create, cards, view, days };
+  const fixed = { grades:"课程成绩", exams:"考试安排", timetable:"个人课表", enroll:"选课轮次",
+    notices:"教务公告", plan:"培养方案", delayed:"缓考记录", social:"社会考试" };
+  function choices(report) {
+    const options = Object.keys(fixed).map(id => ({id, title:fixed[id]}));
+    for (const part of report ? report.sections : []) {
+      if (!(part.id in fixed) && !["rooms","other"].includes(part.id)) options.push({id:part.id, title:part.title});
+    }
+    return options.concat({id:"other",title:"学校开放的其他栏目"});
+  }
+  function request(mode, ids, day, first, last) {
+    if (mode === "all") return null;
+    if (mode === "pick" && ids.length) return {p_sections:ids.slice()};
+    if (mode === "rooms" && /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= "2000-01-01" && day <= "2100-12-31" &&
+        schoolTime(day+"T00:00:00Z").slice(0,10) === day && Number.isInteger(+first) &&
+        Number.isInteger(+last) && +first > 0 && +last >= +first && +last <= 24)
+      return {p_sections:["rooms"],p_day:day,p_first:+first,p_last:+last};
+    throw new Error(mode === "pick" ? "请至少选择一个栏目" : "请选择日期和正确的起止节次");
+  }
+  function schoolTime(value) {
+    const ts = new Date(value).getTime();
+    return Number.isFinite(ts) ? new Date(ts+8*3600000).toISOString().slice(0,16).replace("T"," ") : "";
+  }
+  function stamp(value) { return value ? schoolTime(value).slice(5) : ""; }
+  function note(part) {
+    return [part.stale ? "刷新失败，保留上次结果" : "", stamp(part.readAt),
+      part.state === "official" ? "暂时无法识别学校返回的内容，请稍后重试" : part.note,
+      (!part.views || !part.views.length || part.id === "rooms") && part.summary].filter(Boolean).join(" · ");
+  }
+  function merge(previous, incoming, scope) {
+    const prior = previous ? previous.sections : [];
+    const ids = scope && scope.p_sections;
+    const updates = incoming ? incoming.sections : [];
+    const now = incoming ? schoolTime(incoming.fetchedAt) : schoolTime(Date.now());
+    const byId = new Map();
+    const targeted = id => !ids ? id !== "rooms" : ids.includes(id) ||
+      (ids.includes("other") && id !== "rooms" && !(id in fixed));
+    for (const old of prior) {
+      if (old.id === "rooms") continue;
+      const target = targeted(old.id);
+      if (target && old.id === "other") continue;
+      byId.set(old.id, target && old.readAt ? Object.assign({},old,{stale:true}) : old);
+    }
+    for (const part of updates) {
+      if (!targeted(part.id)) continue;
+      const old = byId.get(part.id);
+      const valid = part.state === "empty" || (["partial","ready"].includes(part.state) && part.items && part.items.length);
+      if (!valid && old && old.readAt && part.reason !== "not_offered") continue;
+      const events = valid && part.state !== "empty" ?
+        (part.events || incoming.agenda || []).filter(e => e.sectionId === part.id) : [];
+      byId.set(part.id, Object.assign({},part,{
+        readAt:valid ? part.readAt || incoming.fetchedAt : "", events, stale:false
+      }));
+    }
+    if (!byId.size) return null;
+    const sections = Array.from(byId.values()), agenda = [];
+    for (const part of sections) for (const event of part.events || []) {
+      if (now && event.when < now.slice(0,event.when.length)) continue;
+      agenda.push(Object.assign({},event,{detail:(part.stale ? "未更新 · " : "")+event.detail}));
+    }
+    agenda.sort((a,b) => a.when < b.when ? -1 : a.when > b.when ? 1 : a.title.localeCompare(b.title));
+    return {version:1,sections,agenda:agenda.slice(0,8)};
+  }
+  return { create, cards, view, days, choices, request, merge, note, schoolTime };
 })();
+
 /* 本人教务查询。页面状态只在当前身份的内存中使用。 */
 var jwBoard=(function(){
-  var report=null, selected=-1, limit=25, term="";
+  var report=null, selected=-1, limit=25, term="", mode="all", scope=null;
+  var filters=new Map();
+  function saveFilters(){
+    if(selected<0||!report)return;
+    var part=report.sections[selected];
+    if(part&&part.id!=="rooms")filters.set(part.id,{term:term,day:$("#jwDay").value,week:$("#jwWeek").value,filter:$("#jwFilter").value,limit:limit});
+  }
+  function choices(){
+    var pick=$("#jwPick"),checked=checkedIds();pick.replaceChildren();
+    JwQuery.choices(report).forEach(function(c){
+      var label=node("label"),input=node("input");input.type="checkbox";input.value=c.id;
+      input.checked=checked.includes(c.id);label.append(input,node("span",c.title));pick.appendChild(label);
+    });
+  }
+  function checkedIds(){return Array.from($("#jwPick").querySelectorAll("input:checked"),function(c){return c.value;});}
+  function clearRoom(){
+    if(report&&report.sections.some(function(p){return p.id==="rooms";})){
+      saveFilters();report=JwQuery.merge(report,null,{p_sections:["rooms"]});selected=-1;
+      ["jwRows","jwTitle","jwSummary","jwMetrics","jwCount","jwBars"].forEach(function(id){$("#"+id).replaceChildren();});
+      render();
+    }
+  }
+  function changeMode(next){
+    clearRoom();mode=next;
+    $("#jwScope").querySelectorAll("[data-mode]").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.mode===mode));});
+    $("#jwPick").hidden=mode!=="pick";$("#jwRooms").hidden=mode!=="rooms";
+    $("#jwSubmit").textContent={all:"查询全部个人栏目",pick:"查询选中栏目",rooms:"查询空教室"}[mode];
+  }
+  function weeks(part,active){
+    var list=JwQuery.view(part,"",0,term).weeks,box=$("#jwWeek");
+    box.replaceChildren(new Option("全部教学周","0"));
+    list.forEach(function(n){box.add(new Option("第 "+n+" 周",String(n)));});
+    if(list.includes(Number(active)))box.value=active;
+    $("#jwWeekLabel").hidden=!list.length;
+  }
   function node(tag,text){var el=document.createElement(tag);if(text!=null)el.textContent=text;return el;}
   function select(index){
+    saveFilters();
     selected=index;term="";limit=25;$("#jwFilter").value="";
     $("#jwDay").value="0";
     var selectTerm=$("#jwTerm");selectTerm.replaceChildren();
@@ -19566,6 +19670,10 @@ var jwBoard=(function(){
       $("#jwTermLabel").hidden=!views.some(function(v){return !!v.term;});
       var part=report.sections[index];
       $("#jwDayLabel").hidden=part.id!=="timetable"||!part.items.some(function(r){return r.weekday;});
+      var kept=filters.get(part.id)||{};
+      if(kept.term&&views.some(function(v){return v.term===kept.term;}))selectTerm.value=term=kept.term;
+      $("#jwDay").value=kept.day||"0";$("#jwFilter").value=kept.filter||"";limit=kept.limit||25;
+      weeks(part,kept.week);
     }
     render();
     (index<0?$("#jwOverviewTitle"):$("#jwTitle")).focus();
@@ -19588,12 +19696,12 @@ var jwBoard=(function(){
   function render(){
     var box=$("#jwResults");
     box.hidden=!report;
-    if(!report)return;
+    if(!report){$("#jwRows").replaceChildren();$("#jwTabs").replaceChildren();return;}
     $("#jwOverview").hidden=selected>=0;$("#jwSection").hidden=selected<0;
     if(selected<0){renderOverview();return;}
-    var part=report.sections[selected], v=JwQuery.view(part,$("#jwFilter").value,limit,term,Number($("#jwDay").value));
+    var part=report.sections[selected], v=JwQuery.view(part,$("#jwFilter").value,limit,term,Number($("#jwDay").value),Number($("#jwWeek").value));
     $("#jwTitle").textContent=part.title;
-    $("#jwSummary").textContent=[!part.views&&part.summary,part.note].filter(Boolean).join(" · ");
+    $("#jwSummary").textContent=JwQuery.note(part);
     var metrics=$("#jwMetrics");metrics.replaceChildren();
     v.metrics.forEach(function(m){
       var card=node("div");card.append(node("small",m.label),node("strong",m.value));metrics.appendChild(card);
@@ -19609,38 +19717,75 @@ var jwBoard=(function(){
         row.append(node("span",p.label),meter,node("span",value));bars.appendChild(row);
       });
     });
-    $("#jwCount").textContent=v.count;
+    $("#jwCount").textContent=(part.state==="unavailable"||part.state==="official"||part.state==="expired"?"":v.count);
+    if(v.charts.length&&($("#jwFilter").value||Number($("#jwDay").value)||Number($("#jwWeek").value))){
+      var hint=node("p","图表统计所选学期，其他筛选仅影响下方明细。");hint.className="jw-hint";bars.appendChild(hint);
+    }
     var rows=$("#jwRows");rows.replaceChildren();
     v.rows.forEach(function(item){
       var row=node("details"), summary=node("summary",item.title);
       if(item.highlight)summary.appendChild(node("small",item.highlight));
-      row.append(summary,node("div",item.detail||"学校仅提供了标题"));rows.appendChild(row);
+      var fields=item.fields||[],body=node("div");
+      if(fields.length){
+        body.className="jw-fields";
+        fields.forEach(function(f){
+          var cell=node("span");if(f.value.length>35)cell.className="jw-long";
+          cell.append(node("small",f.label),node("strong",f.value));body.appendChild(cell);
+        });
+        var quick=fields.filter(function(f){return ["教室","考场","座位","座位号","教学楼","校区","教师","审核状态","学分","绩点"].includes(f.label);});
+        if(quick.length){
+          var line=node("span",quick.map(function(f){return f.label+" "+f.value;}).join(" · "));line.className="jw-line";summary.appendChild(line);
+        }
+        row.open=["exams","rooms","makeup_exams","profile"].includes(part.id);
+      }else body.textContent=item.detail||"学校仅提供了标题";
+      row.append(summary,body);rows.appendChild(row);
     });
     $("#jwMore").hidden=!v.more;
   }
   var task=JwQuery.create(async function(name,body){
     var response=await fetch(CB+"rpc/"+name,{method:"POST",headers:cbH(false),body:JSON.stringify(body),cache:"no-store"});
+    if(response.status===404&&name==="jw_query_start_selected")return {ok:false,reason:"worker"};
     if(!response.ok)throw new Error("request");
     return response.json();
   },function(){return AUTH.ready&&AUTH.token;},function(busy,message,data){
     $("#jwSubmit").disabled=busy;$("#jwStatus").textContent=message;
-    if(data){report=data;select(-1);}
+    $("#jwScope").disabled=busy;$("#jwPwd").disabled=busy;
+    if(!busy&&(data||report)){
+      saveFilters();selected=-1;
+      report=JwQuery.merge(report,data,scope);choices();
+      var target=scope&&scope.p_sections.length===1&&data&&data.sections.length===1&&report?
+        report.sections.findIndex(function(p){return p.id===data.sections[0].id;}):-1;
+      if(report)select(target);else render();
+    }
   });
   $("#jwForm").onsubmit=function(e){
     e.preventDefault();
-    var input=$("#jwPwd"),pwd=input.value;input.value="";task.start(pwd);
+    try{scope=JwQuery.request(mode,checkedIds(),$("#jwDate").value,$("#jwFirst").value,$("#jwLast").value);}
+    catch(err){$("#jwStatus").textContent=err.message;return;}
+    var input=$("#jwPwd"),pwd=input.value;input.value="";clearRoom();task.start(pwd,scope);
   };
+  $("#jwScope").querySelectorAll("[data-mode]").forEach(function(b){b.onclick=function(){changeMode(b.dataset.mode);};});
+  for(var n=1;n<=24;n++){
+    $("#jwFirst").add(new Option("第 "+n+" 节",String(n)));$("#jwLast").add(new Option("第 "+n+" 节",String(n)));
+  }
+  $("#jwLast").value="2";$("#jwDate").value=JwQuery.schoolTime(Date.now()).slice(0,10);
+  $("#jwRooms").oninput=clearRoom;$("#jwRooms").onchange=clearRoom;
+  $("#jwFirst").onchange=function(){if(+$("#jwLast").value<+this.value)$("#jwLast").value=this.value;};
+  choices();
+  $("#jwWeek").onchange=function(){limit=25;render();};
   $("#jwFilter").oninput=function(){limit=25;render();};
   JwQuery.days.forEach(function(day,i){$("#jwDay").add(new Option(day,String(i)));});
   $("#jwDay").onchange=function(){limit=25;render();};
-  $("#jwTerm").onchange=function(){term=this.value;$("#jwDay").value="0";limit=25;render();};
+  $("#jwTerm").onchange=function(){term=this.value;weeks(report.sections[selected]);$("#jwDay").value="0";limit=25;render();};
   $("#jwBack").onclick=function(){select(-1);};
   $("#jwMore").onclick=function(){limit+=25;render();};
   $("#jwTimetable").onclick=function(){gotoTab("tt");};
   $("#jwOfficial").onclick=openJwDirect;
   function leave(){
-    task.stop();report=null;selected=-1;limit=25;term="";
-    $("#jwSubmit").disabled=false;$("#jwStatus").textContent="";
+    task.stop();report=null;selected=-1;limit=25;term="";scope=null;filters.clear();
+    $("#jwScope").disabled=false;$("#jwPick").replaceChildren();$("#jwWeek").replaceChildren();choices();changeMode("all");
+    $("#jwDate").value=JwQuery.schoolTime(Date.now()).slice(0,10);$("#jwFirst").value="1";$("#jwLast").value="2";
+    $("#jwPwd").disabled=false;$("#jwSubmit").disabled=false;$("#jwStatus").textContent="";
     $("#jwPwd").value="";$("#jwFilter").value="";$("#jwResults").hidden=true;
     ["jwTabs","jwAgenda","jwMetrics","jwTerm","jwTitle","jwSummary","jwCount","jwRows","jwBars"].forEach(function(id){$("#"+id).replaceChildren();});
   }

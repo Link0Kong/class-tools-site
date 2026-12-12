@@ -25,9 +25,9 @@ LISTS = (
     ("exams", "考试安排", "xsks/xsksap_list", "xsks/xsksap_query", {"xnxqid": "", "xqlb": ""},
      (("kskcmc", "课程"), ("kssj", "考试时间"), ("js_mc", "教室"), ("zwh", "座位"), ("ksccmc", "场次"),
       ("ksxq", "考试校区"), ("xqmc", "校区"), ("kch", "课程编号"), ("jsxm", "教师"),
-      ("zkzh", "准考证号"), ("bzywmc", "备注"))),
+      ("zkzh", "准考证号"), ("bzywmc", "备注"), ("考试状态","考试状态"), ("状态","状态"))),
     ("enroll", "选课轮次", "xsxk/xklc_list_data", "xsxk/xklc_list", {},
-     (("xklc_mc", "轮次"), ("xqmc", "学期"), ("xksj", "选课时间"))),
+     (("xklc_mc", "轮次"), ("xqmc", "学期"), ("xksj", "选课时间"), ("选课状态", "选课状态"), ("状态","状态"))),
     ("notices", "教务公告", "ggly/ysgg_query", "ggly/ysgg_query", {"type": "list"},
      (("title", "标题"), ("gglbname", "类别"), ("cjr", "发布人"), ("cjsj", "发布时间"),
       ("ggnr", "公告正文"), ("content", "正文"))),
@@ -41,9 +41,10 @@ TABLES = (
 EXTRA_COLUMNS = set("课程编号 课程代码 学分 学时 总学时 学期 开课学期 建议修读学期 课程性质 课程类别 课程属性 考核方式 考核类型 开课单位 开课部门 课程模块 课程类型 培养环节 修读要求 选修要求 方向 状态 审核状态 申请状态 报名状态 报名时间 报名开始时间 报名结束时间 开始时间 结束时间 考试时间 考试日期 考试地点 申请时间 考试等级 考试校区 学分要求 已获学分 必选学分 选修学分 是否必修 实验学时 理论学时 教学班 学分类型 完成状态 要求学分 已修学分 尚缺学分 成绩 考试成绩 考场 座位号 学年学期 开课学院 报名截止时间 审核结果 备注".split())
 EXTRA_COLUMNS.update("课程名称 课程 平时成绩 期中成绩 期末成绩 实验成绩 总评成绩 卷面成绩 补考成绩 重修成绩 绩点 选课状态 修读状态 修读学期 课程英文名称 任课教师 教师 教室 校区 上课时间 上课地点 周次 节次 应修学分 获得学分 考试名称 考试类型 考试级别 报名项目 毕业要求 审核项目 教材名称 出版社 作者 ISBN 领取状态 选订状态 考勤日期 考勤状态 考勤类型 实践项目 实践类型 实践单位 异动类型 学籍异动类别 生效学期 生效日期".split())
 PROFILE_FIELDS = set("院系 学院 专业 专业方向 年级 行政班 班级 学制 学历 培养层次 培养方式 学籍状态 在校状态 入学日期 入学时间 预计毕业日期 毕业时间 校区".split())
+EXTRA_COLUMNS.update("考试状态 轮次状态 考试场地 发证单位 证书类别 证书级别 课程组 课程归属 课程属性 考试性质 考试方式 成绩性质 成绩标记 是否通过 考试周 考试场次 座位 发布日期 考试成绩 取得学分 课程目标 课程简介 教学周 起止周 教学地点 课程学分 已获学时 已修学时 要求学时 实习单位 实习项目 学时类型 活动名称 活动类型 项目名称 项目类别 学分认定类型 认定学分 获奖等级 竞赛名称 证书名称 取得日期 评教状态 评教时间 学分认定结果 课程大类 选课轮次 选课时间".split())
 STATES = {
     "ready": "", "empty": "学校当前没有返回记录", "partial": "仅显示已读取的记录",
-    "official": "此页需在学校系统中继续查看", "unavailable": "学校接口暂时不可用",
+    "official": "暂时无法识别学校返回的内容，请稍后重试", "unavailable": "学校接口暂时不可用",
     "expired": "教务登录状态已失效",
 }
 
@@ -330,6 +331,8 @@ def table_rows(part, body, names, page_number=1):
         return []
     matched = explicit_empty = clipped = False
     for table in parser.tables:
+        if any(set(row).intersection({"学号", "学生姓名", "学生学号", "学生名单", "身份证号"}) for row in table):
+            continue
         header = []
         for values in table:
             labels = [v.strip().rstrip("：:").strip() for v in values]
@@ -442,8 +445,6 @@ def page_data(data):
     if key is None:
         raise ValueError("envelope")
     rows = payload[key]
-    if rows is None or rows == "":
-        rows = []
     if not isinstance(rows, list):
         raise ValueError("rows")
     total = next((clean(payload[k]) for k in ("count", "total", "recordsFiltered", "iTotalDisplayRecords",
@@ -475,6 +476,12 @@ def list_rows(session, part, spec, deadline, page_budget=None, first_response=No
         response = first_response if page == 1 and first_response is not None else read(session, path, referer, query, deadline)
         data = response.json()
         rows, total = page_data(data)
+        if key not in FIXED_IDS and any(isinstance(row, dict) and
+                {"学号","学生姓名","学生学号","学生名单","身份证号","studentName","studentId","xh","xsxm"}.intersection(row)
+                for row in rows):
+            part["items"].clear()
+            part["total"] = None
+            return status(part, "official")
         if total is not None:
             part["total"] = total
         if page == 1:
@@ -541,7 +548,8 @@ def direct_table(session, part, response, path, names, deadline):
         return False
     allowed = PROFILE_FIELDS if part["id"] == "profile" else EXTRA_COLUMNS
     aliases = {"kcmc":"课程名称", "kc_mc":"课程名称", "kch":"课程编号", "xf":"学分", "jd":"绩点",
-               "zcjstr":"成绩", "xnxqid":"学期", "zxs":"学时", "kssj":"考试时间", "js_mc":"教室"}
+               "zcjstr":"成绩", "xnxqid":"学期", "zxs":"学时", "kssj":"考试时间", "js_mc":"教室",
+               "kskcmc":"考试课程", "zwh":"座位", "ksccmc":"考试场次", "ksxq":"考试校区", "jsxm":"教师"}
     by_label = {label: [label] for label in (*names, *sorted(allowed))}
     for key, label in aliases.items():
         if label in by_label:
@@ -603,6 +611,8 @@ def read_list_source(session, part, spec, deadline):
             if grid and grid[0] == path:
                 known = {name for name, _ in columns}
                 columns = (*columns, *((name, label) for name, label in grid[3] if name not in known))
+        except jwxt.LoginError:
+            raise
         except Exception:
             pass
     budget = [MAX_PAGES]
@@ -712,14 +722,17 @@ def timetable(session, part, term, term_start, deadline):
         seen_tables.add(fingerprint)
         loaded_terms += 1
         remaining = MAX_ROWS - len(part["items"])
-        for course in courses[:remaining]:
+        for course in sorted(courses[:remaining], key=lambda c: (c["day"], c["start"], c["end"])):
             day = DAYS[course["day"]]
             counts[day] += 1
             pairs = (("课程", clean(course["name"])), ("学期", semester),
                      ("上课时间", f"{day} 第{course['start']}–{course['end']}节"),
                      ("周次", clean(course.get("weeks"))), ("教室", clean(course.get("room"))),
                      ("教师", clean(course.get("teacher"))))
-            part["items"].append(record(pairs))
+            row = record(pairs)
+            if pairs[3][1]:
+                row["weeks"] = sorted(jwxt._weeks_from_text(jwxt._num_norm(pairs[3][1])))
+            part["items"].append(row)
         part["summary"] = f"已读取 {loaded_terms} 个学期 · 按星期统计排课条目"
         part["bars"] = [{"label": day, "count": counts[day]} for day in DAYS]
         if len(courses) > remaining or (len(part["items"]) >= MAX_ROWS and i + 1 < len(terms)):
@@ -742,6 +755,10 @@ MENU_QUERIES = (
     ("attendance", ("个人考勤查询", "我的考勤记录", "个人考勤明细"), ("课程名称", "考勤日期", "课程")),
     ("practice", ("个人实践记录", "实践成绩查询", "个人实习查询"), ("实践项目", "课程名称", "实践单位")),
     ("changes", ("学籍异动查询", "个人学籍异动", "学籍异动记录查询"), ("异动类型", "学籍异动类别", "生效学期")),
+    ("recognition", ("个人学分认定记录", "学分认定结果查询", "我的学分认定查询"), ("项目名称", "课程名称", "活动名称", "学分认定类型")),
+    ("certificates", ("个人证书查询", "我的获证记录", "个人获证信息查询"), ("证书名称", "考试名称", "项目名称")),
+    ("evaluation", ("个人评教结果查询", "我的评教记录", "评教状态查询"), ("课程名称", "课程", "教学班")),
+    ("competitions", ("我的竞赛记录", "个人竞赛获奖查询"), ("竞赛名称", "项目名称", "活动名称")),
 )
 
 
@@ -772,23 +789,36 @@ class StudentMenu(VisibleContent):
             self.anchor = None
 
 
-def discover_sections(session, deadline):
+ROOM_LABELS = ("空闲教室查询", "空教室查询", "教室空闲查询", "空闲教室", "可用教室查询")
+
+
+def discover_sections(session, deadline, *, rooms=False, strict=False):
     home = "framework/xsMainV.jsp"
     parser = StudentMenu()
     try:
         parser.feed(read(session, home, home, {}, min(deadline, time.monotonic() + 4)).text)
     except Exception:
+        if strict:
+            raise
         return []
+    if strict and not parser.links:
+        raise ValueError("menu")
     available = {}
     for href, label in parser.links:
-        spec = next((s for s in MENU_QUERIES if label in s[1]), None)
+        if rooms:
+            if label not in ROOM_LABELS:
+                continue
+            spec = ("rooms", (label,), ())
+        else:
+            spec = next((s for s in MENU_QUERIES if label in s[1]), None)
         if not spec:
             if (not re.fullmatch(r"(?:我的|本人|个人)[\u4e00-\u9fff]{2,22}", label)
-                    or not re.search(r"课程|成绩|考试|学分|修读|选课|实践|教材|考勤|培养", label)
-                    or re.search(r"申请|报名|办理|修改|评价|名单|排名|导出", label)):
+                    or not re.search(r"课程|成绩|考试|学分|修读|选课|实践|教材|考勤|培养|学时|实习|竞赛|证书|活动", label)
+                    or re.search(r"申请|报名|办理|修改|评价|名单|排名|导出|班级|全校|提交|登记|审批|删除", label)):
                 continue
             spec = ("personal_" + sha256(label.encode()).hexdigest()[:12], (label,),
-                    ("课程名称", "课程", "考试名称", "考试项目", "实践项目", "教材名称", "课程模块", "培养环节"))
+                    ("课程名称", "课程", "考试名称", "考试项目", "实践项目", "教材名称", "课程模块", "培养环节",
+                     "竞赛名称", "活动名称", "项目名称", "实习项目", "证书名称", "学时类型", "学分类型"))
         try:
             url = urlsplit(urljoin(jwxt.MAIN_PAGE_URL, href))
         except ValueError:
@@ -797,16 +827,57 @@ def discover_sections(session, deadline):
             continue
         if not re.fullmatch(r"/jsxsd/[a-z0-9_]+/[a-z0-9_]*(?:cx|query|list|_frm|mx|xx|ck)(?:\.do|\.jsp)?", url.path, re.I):
             continue
-        if re.search(r"save|submit|delete|insert|update|apply|export|import|admin|roster|rank", url.path, re.I):
+        if re.search(r"save|submit|delete|insert|update|apply|export|import|admin|roster|rank|cancel|modify", url.path, re.I):
             continue
         available.setdefault(spec[0], (spec[0], label, url.path[len("/jsxsd/"):], spec[2]))
     return list(available.values())
 
 
-def collect(session, term, term_start):
+FIXED = (*LISTS, ("timetable", "个人课表"), *TABLES)
+FIXED_IDS = {s[0] for s in FIXED}
+MENU_NAMES = {s[0]: s[1][0] for s in MENU_QUERIES}
+
+
+def query_sources(session, deadline, scope):
+    """栏目编号只用于过滤，不作为访问地址。每次在本人的菜单内核对。"""
+    if scope is None:
+        wanted = FIXED_IDS | {"other"}
+    else:
+        wanted = set(scope["sections"])
+        if not wanted or any(k not in FIXED_IDS | MENU_NAMES.keys() | {"other", "rooms"}
+                             and not re.fullmatch("personal_[a-f0-9]{12}", k) for k in wanted):
+            raise ValueError("scope")
+    if "rooms" in wanted:
+        if wanted != {"rooms"}:
+            raise ValueError("scope")
+        return [("rooms", "空教室")], []
+    sources = [spec for spec in FIXED if spec[0] in wanted]
+    requested = wanted - FIXED_IDS
+    missing = []
+    if requested:
+        error = ""
+        try:
+            offered = discover_sections(session, deadline, strict=True)
+        except jwxt.LoginError:
+            offered, error = [], "登录已失效，请重新查询"
+        except Exception:
+            offered, error = [], "未能读取学校菜单，请稍后重试"
+        sources.extend(spec for spec in offered if spec[0] in requested or "other" in requested)
+        absent = requested - {"other"} - {spec[0] for spec in offered}
+        if "other" in requested and (error or (not offered and scope is not None)):
+            absent.add("other")
+        for key in sorted(absent):
+            item = section(key, MENU_NAMES.get(key, "其他教务栏目"))
+            item["note"] = error or "本次学校菜单中未找到可识别的对应栏目"
+            item["reason"] = "menu" if error else "not_offered"
+            missing.append(item)
+    return sources, missing
+
+
+def collect(session, term, term_start, scope=None):
     deadline = time.monotonic() + 100
     parts = []
-    sources = (*LISTS, ("timetable", "个人课表"), *TABLES, *discover_sections(session, deadline))
+    sources, missing = query_sources(session, deadline, scope)
     for i, spec in enumerate(sources):
         remaining = len(sources) - i
         section_deadline = deadline - (remaining - 1) * min(4, max(0, deadline - time.monotonic()) / remaining)
@@ -814,7 +885,10 @@ def collect(session, term, term_start):
         part = section(key, title)
         parts.append(part)
         try:
-            if key == "timetable":
+            if key == "rooms":
+                from dashboard_rooms import read_rooms
+                read_rooms(session, part, scope, section_deadline)
+            elif key == "timetable":
                 timetable(session, part, term, term_start, section_deadline)
             elif len(spec) == 4:
                 path, names = spec[2:]
@@ -843,15 +917,24 @@ def collect(session, term, term_start):
         except Exception:
             # 每一栏独立，异常可能含原始响应或请求上下文，均不写日志。
             status(part, "partial" if part["items"] else "unavailable")
+        finally:
+            part["readAt"] = datetime.now(timezone.utc).isoformat()
+    parts.extend(missing)
     for part in parts:
+        if part["state"] == "official":
+            part["state"] = "unavailable"
+            part["reason"] = "unrecognized"
         if part["id"] == "notices":
             hydrate_notices(session, part, deadline)
+            part["readAt"] = datetime.now(timezone.utc).isoformat()
     fetched = datetime.now(timezone.utc)
     return {"version": 1, "fetchedAt": fetched.isoformat(), "agenda": enrich(parts, fetched), "sections": parts}
 
 
 def run_job(cloud, decrypt, term_config):
-    code, job = cloud.admin("rpc/jw_query_claim", {}, "POST")
+    code, job = cloud.admin("rpc/jw_query_claim_scoped", {}, "POST")
+    if code == 404:  # 尚未迁移的数据库只能领取原有查全任务。
+        code, job = cloud.admin("rpc/jw_query_claim", {}, "POST")
     if code != 200 or not isinstance(job, dict):
         return "idle" if code in (200, 204) else "unavailable"
     try:
@@ -868,7 +951,7 @@ def run_job(cloud, decrypt, term_config):
         finally:
             del password
         with session:
-            payload = collect(session, *term_config())
+            payload = collect(session, *term_config(), scope=job.get("scope"))
         reason = ""
     except jwxt.LoginError as exc:
         reason = "verification" if "验证码" in str(exc) else "login"

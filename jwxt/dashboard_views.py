@@ -46,6 +46,11 @@ GROUPS = {
     "practice": ("实践环节分布", ("实践类型", "完成状态", "学期")),
     "retakes": ("重修记录分布", ("修读学期", "学期", "修读状态")),
     "changes": ("学籍异动类别", ("异动类型", "学籍异动类别", "审核状态")),
+    "rooms": ("空闲教室分布", ("教学楼", "校区")),
+    "recognition": ("学分认定进度", ("审核状态", "学分认定结果")),
+    "evaluation": ("评教进度", ("评教状态", "状态")),
+    "competitions": ("获奖等级分布", ("获奖等级", "竞赛名称")),
+    "certificates": ("证书分布", ("考试级别", "证书名称")),
 }
 
 
@@ -59,7 +64,7 @@ def grade_charts(rows, all_terms):
         if weight and points is not None:
             grade_points += points * weight
             point_credits += weight
-        score = number(fields.get("成绩", ""), 100)
+        score = number(first(fields, "成绩", "总评成绩"), 100)
         if score is None:
             continue
         scores.append(score)
@@ -125,6 +130,9 @@ DATE_TIME = re.compile(r"(?<!\d)(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?!\d)�
 
 def dated_events(key, row, now):
     fields = row["_fields"]
+    if any(re.search(r"取消|撤销|作废|停考|已关闭|已结束|延期|已退报", fields.get(name, ""))
+           for name in ("状态", "考试状态", "报名状态", "选课状态", "轮次状态")):
+        return
     if key in ("exams", "makeup_exams", "social"):
         dates = first(fields, "考试日期")
         times = first(fields, "考试时间")
@@ -164,11 +172,29 @@ def dated_events(key, row, now):
                "detail": detail}
 
 
+def field_cards(key, row):
+    """保留原值；不拆客户端的 detail 文本，也不把缺失成绩补成零。"""
+    fields = row.pop("_fields")
+    important = {
+        "grades": ("成绩", "总评成绩", "平时成绩", "期中成绩", "实验成绩", "期末成绩", "卷面成绩", "学分", "绩点"),
+        "exams": ("考试时间", "考试校区", "校区", "教室", "座位", "场次"),
+        "makeup_exams": ("考试日期", "考试时间", "考试地点", "考场", "座位号"),
+        "timetable": ("上课时间", "教室", "周次", "教师"),
+        "credit_progress": ("已获学分", "已修学分", "要求学分", "尚缺学分"),
+        "rooms": ("教学楼", "校区", "容量", "日期", "节次"),
+    }.get(key, ())
+    primary = next(iter(fields), None)
+    row["fields"] = [{"label": name, "value": fields[name]} for name in dict.fromkeys((*important, *fields))
+                     if name in fields and not (name == primary and fields[name] == row["title"])]
+
+
 def enrich(parts, fetched):
     agenda = []
     now = fetched.astimezone(SCHOOL_ZONE)
     for part in parts:
         key = part["id"]
+        part.setdefault("readAt", fetched.isoformat())
+        part["events"] = []
         rows = part["items"]
         terms = defaultdict(list)
         for row in rows:
@@ -181,14 +207,15 @@ def enrich(parts, fetched):
             if term:
                 row["term"] = term
                 terms[term].append(row)
-            highlight = first(fields, "成绩", "考试时间", "上课时间", "选课时间", "发布时间", "审核结果",
+            highlight = first(fields, "成绩", "总评成绩", "考试时间", "上课时间", "选课时间", "发布时间", "审核结果",
                               "修读状态", "报名状态", "学分", "状态")
             if highlight and highlight != row["title"]:
                 row["highlight"] = highlight
-            agenda.extend(dated_events(key, row, now))
+            part["events"].extend(dated_events(key, row, now))
+        agenda.extend(part["events"])
         if rows:
             part["views"] = [make_view(key, "", rows)] + [
                 make_view(key, term, terms[term]) for term in sorted(terms, reverse=True)]
         for row in rows:
-            del row["_fields"]
+            field_cards(key, row)
     return sorted(agenda, key=lambda event: (event["when"], event["title"], event["sectionId"]))[:8]

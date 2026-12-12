@@ -4104,6 +4104,28 @@ html.mobile-tool .wrap > .brand,html.mobile-tool #tabsBar{display:none!important
 #jwRows summary small { margin-inline-start:10px; color:var(--ink2); font-weight:normal; }
 #jwRows details div { white-space:pre-line; line-height:1.7; color:var(--ink2); padding-top:8px; }
 #jwMore { margin-top:12px; }
+#jwScope{padding:0;border:0;min-width:0;margin:0}
+#jwScope legend{font-size:14px;color:var(--ink2);padding:0;margin-bottom:6px}
+.jw-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--bg);padding:4px;border-radius:14px}
+.jw-modes button{font:inherit;font-weight:600;font-size:14px;border:none;border-radius:10px;padding:12px 2px;background:none;color:var(--ink);cursor:pointer}
+.jw-modes button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.jw-pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));gap:7px;margin-top:14px}
+.jw-pick label{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:9px;cursor:pointer;min-height:42px}
+.jw-pick input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--teal)}
+.jw-pick label:has(:checked){background:color-mix(in srgb,var(--teal,#4e9082) 12%,var(--bg));border-color:var(--teal,#4e9082)}
+#jwRooms .row{flex-wrap:wrap;gap:12px;margin-top:12px}
+#jwRooms label{display:grid;gap:4px}
+#jwWeekLabel{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+#jwRows .jw-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr));gap:8px}
+#jwRows .jw-fields span{display:grid;align-content:start;gap:2px;background:var(--bg);border-radius:10px;padding:9px 12px}
+#jwRows .jw-fields strong{color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums;white-space:pre-wrap}
+#jwRows .jw-fields .jw-long{grid-column:1/-1}
+#jwRows summary{line-height:1.7}
+#jwRows summary small{font-weight:600}
+#jwRows .jw-line{display:block;margin:4px 0 0 16px;font-weight:400;font-size:14px;color:var(--ink2)}
+#jwTabs button {overflow-wrap:anywhere}
+#s-jw .jw-hint{font-size:13px;margin:6px 0;color:var(--ink2)}
+#jwSummary {white-space:pre-line}
 
 /* 由启动脚本解析系统或手动外观。颜色成对定义，原生表单与页面共用主题。 */
 html[data-appearance="light"]{

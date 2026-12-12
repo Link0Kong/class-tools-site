@@ -60,6 +60,9 @@ class QueryContract(unittest.TestCase):
             """)
             db.execute(migration)
             db.execute(migration)
+            scoped = (Path(__file__).resolve().parents[1] / "cloudbase/2026-12-12_jw_selected.sql").read_text("utf-8")
+            db.execute(scoped)
+            db.execute(scoped)
 
             def identity(sid):
                 db.execute("set role anon")
@@ -76,6 +79,32 @@ class QueryContract(unittest.TestCase):
 
             identity("")
             self.assertEqual(start()["reason"], "auth")
+            select = "select jw_query_start_selected('synthetic', %s::text[])"
+            self.assertEqual(scalar(select, (["exams"],))["reason"], "auth")
+            identity("9999000002")
+            for bad in [[], None, [None], ["all"], ["grades", "other_url"], ["grades", "rooms"], ["rooms"]]:
+                self.assertEqual(scalar(select, (bad,))["reason"], "scope")
+            self.assertEqual(scalar(select, (["exams"],))["reason"], "worker")
+            self.assertIsNone(scalar("select jw_query_claim_scoped()"))
+            identity("9999000003")
+            self.assertIsNone(scalar("select jw_query_claim_scoped()"))
+            identity("9999000002")
+            selected = scalar(select, (["grades", "exams", "grades"],))["job_id"]
+            self.assertEqual(start()["reason"], "busy")
+            identity("9999000003")
+            self.assertIsNone(scalar("select jw_query_claim()"))
+            grant = scalar("select jw_query_claim_scoped()")
+            self.assertEqual(grant["id"], selected)
+            self.assertEqual(grant["scope"], {"sections":["exams", "grades"]})
+            lease_id = base64.b64decode(grant["cipher"]).decode().split(":")[0]
+            self.assertTrue(scalar("select jw_query_finish(%s,%s,null,'school')", (selected,lease_id)))
+            identity("9999000002")
+            room = "select jw_query_start_selected('synthetic',array['rooms'],'2026-12-16',%s,%s)"
+            self.assertEqual(scalar(room, (6,5))["reason"], "scope")
+            self.assertTrue(scalar(room, (5,6))["ok"])
+            identity("9999000003")
+            self.assertEqual(scalar("select jw_query_claim_scoped()")["scope"],
+                             {"sections":["rooms"],"day":"2026-12-16","first":5,"last":6})
             identity("9999000001")
             job = start()["job_id"]
             self.assertEqual(start(), {"ok": False, "reason": "busy"})

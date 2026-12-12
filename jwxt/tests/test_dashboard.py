@@ -126,9 +126,10 @@ class DashboardTest(unittest.TestCase):
         with patch.object(d.jwxt, "parse_timetable", return_value={"c": [course]}):
             report = d.collect(session, "合成学期", "2026-08-31")
         parts = {p["id"]: p for p in report["sections"]}
-        self.assertEqual(len(parts), 8)
+        self.assertEqual(len(parts), 9)
+        self.assertEqual(parts["other"]["reason"], "menu")
         self.assertEqual([parts[k]["state"] for k in ("grades", "exams", "enroll", "plan")],
-                         ["ready", "expired", "unavailable", "official"])
+                         ["ready", "expired", "unavailable", "unavailable"])
         self.assertEqual(parts["timetable"]["bars"][0]["count"], 1)
         self.assertEqual(parts["notices"]["items"][0]["detail"], "公告正文　文本")
 
@@ -295,6 +296,121 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(session.get.call_args.kwargs["params"], {"id":"synthetic"})
         self.assertEqual(part["items"][0]["detail"], "公告正文　开考前到场")
         self.assertNotIn("_notice", str(part))
+
+    def test_selected_exams_only_and_structured_seat(self):
+        session = Mock()
+        session.get.side_effect = [Response("<form></form>"), rows([{"kskcmc":"药理","zwh":0,
+            "js_mc":"A101","kssj":"2099-12-12 09:00","secret":"hidden"}],1)]
+        out = d.collect(session,"合成学期","2026-09-01",{"sections":["exams","exams"]})
+        self.assertEqual([s["id"] for s in out["sections"]], ["exams"])
+        self.assertTrue(all("/xsks/" in call.args[0] for call in session.get.call_args_list))
+        part = out["sections"][0]
+        self.assertIn({"label":"座位","value":"0"},part["items"][0]["fields"])
+        self.assertNotIn("hidden", str(out))
+        self.assertTrue(part["readAt"])
+        self.assertEqual(part["events"],out["agenda"])
+        with self.assertRaises(ValueError):
+            d.collect(session,"","",{"sections":[]})
+
+    def test_dynamic_only_and_denied_or_changed_menu(self):
+        session = Mock()
+        menu = '<a href="/jsxsd/hd/my_list">本人活动学时</a><a href="/jsxsd/hd/class_list">本人班级学分名单</a>'
+        session.get.side_effect = [Response(menu),rows([{"活动名称":"实习","学时":0,"手机号":"hidden"}],1)]
+        part, = d.collect(session,"","",{"sections":["other"]})["sections"]
+        self.assertTrue(part["id"].startswith("personal_"))
+        self.assertEqual(part["items"][0]["fields"], [{"label":"学时","value":"0"}])
+        for body, reason in [("<html></html>","menu"),('<a href="home">主页</a>',"not_offered")]:
+            session.get.side_effect = [Response(body)]
+            missing, = d.collect(session,"","",{"sections":[part["id"]]})["sections"]
+            self.assertEqual((missing["id"],missing["reason"]),(part["id"],reason))
+
+    def test_explicit_room_availability_only(self):
+        scope = {"sections":["rooms"],"day":"2026-12-12","first":5,"last":6}
+        menu = '<a href="/jsxsd/rooms/room_query">空闲教室查询</a>'
+        form = '<form><input name="date"><select name="startPeriod"></select><select name="endPeriod"></select></form>'
+        conditions = {"date":scope["day"],"startPeriod":5,"endPeriod":6}
+        def get(data, source=menu):
+            session = Mock()
+            session.get.side_effect = [Response(source),Response(form),Response(data)]
+            section, = d.collect(session,"","",scope)["sections"]
+            if source == menu:
+                self.assertEqual(session.get.call_args.kwargs["params"], conditions)
+            else:
+                self.assertEqual(session.get.call_count,1)
+            return section
+        room = dict(conditions, roomName="A101",status="空闲")
+        values = [room,dict(room,roomName="A102",endPeriod=5),dict(room,roomName="A103",status="未排课"),
+                  dict(room,roomName="A104",date="2026-12-13"),dict(room,roomName="A105",status="占用")]
+        part = get({"data":values,"total":len(values)})
+        self.assertEqual((part["state"],[r["title"] for r in part["items"]]),("partial",["A101"]))
+        self.assertEqual(get({"data":[room],"total":1})["state"], "ready")
+        for data in ({"data":[room,dict(room,status="占用")],"total":2},
+                     {"data":[dict(room,occupied=True)],"total":1},
+                     {"data":[room],"total":1,"query":dict(conditions,endPeriod=5)},
+                     {"data":[],"total":0,"query":conditions,"partial":True},
+                     {"data":None,"total":0,"query":conditions}):
+            blocked = get(data)
+            self.assertEqual((blocked["state"],blocked["items"]),("unavailable",[]))
+        self.assertEqual(get({"data":[],"total":0,"query":conditions})["state"], "empty")
+        self.assertEqual(get({"data":[],"total":0})["state"], "unavailable")
+        self.assertEqual(get({},'<a href="/jsxsd/xskb/class_list">教室课表</a>')["reason"], "not_offered")
+
+    def test_all_menu_types_get_independent_native_views(self):
+        session = Mock()
+        menu = "".join(f'<a href="/jsxsd/mod{i}/my_query">{labels[0]}</a>'
+                       for i, (_, labels, _) in enumerate(d.MENU_QUERIES))
+        replies = [Response(menu)]
+        for key, _, names in d.MENU_QUERIES:
+            if key == "profile":
+                replies.append(Response("<table><tr><th>学院</th><td>示例学院</td><th>专业</th><td>合成专业</td></tr></table>"))
+            else:
+                replies.append(rows([{names[0]: "合成项目", "学期":"2026-1", "状态":"通过",
+                                      "备注":"合成说明"*40, "操作":"不应读取"}], 1))
+        session.get.side_effect = replies
+        report = d.collect(session, "", "", {"sections":["other"]})
+        self.assertEqual([p["id"] for p in report["sections"]],[a[0] for a in d.MENU_QUERIES])
+        for part in report["sections"]:
+            with self.subTest(part=part["id"]):
+                self.assertEqual(part["state"], "ready")
+                self.assertTrue(part["items"][0]["fields"])
+                self.assertNotIn("不应读取",str(part))
+                self.assertTrue(part["views"])
+                if part["id"] != "profile":
+                    self.assertEqual(part["views"][1]["term"],"2026-1")
+
+    def test_ninth_event_available_after_refresh_and_aggregate_limit(self):
+        exams = d.section("exams","考试")
+        exams["items"] = [d.record([("课程",f"测试课{i}"),("考试时间",f"2099-12-{i:02d} 09:00")])
+                          for i in range(1,10)]
+        self.assertEqual(len(d.enrich([exams], datetime.now(timezone.utc))), 8)
+        self.assertEqual(exams["events"][-1]["title"], "测试课9")
+
+    def test_hidden_room_controls_not_submitted(self):
+        from dashboard_rooms import RoomForm
+        parser = RoomForm()
+        parser.feed('<form><input name="date"><input type="HIDDEN" name="startPeriod">'
+                    '<select style="display:none" name="endPeriod"></select></form>')
+        self.assertEqual(parser.forms, [])
+
+    def test_dynamic_report_does_not_render_class_records(self):
+        menu = '<a href="/jsxsd/hd/my_list">本人活动学时</a>'
+        for response in [rows([{"活动名称":"合成实习","学号":"9999000001","学时":1}], 1),
+                         Response("<table><tr><th>活动名称</th><th>学生姓名</th></tr>"
+                                  "<tr><td>合成实习</td><td>测试甲</td></tr></table>")]:
+            session = Mock()
+            session.get.side_effect = [Response(menu),response]
+            out = d.collect(session,"","",{"sections":["other"]})
+            self.assertNotIn("合成实习",str(out))
+            self.assertEqual(out["sections"][0]["state"],"unavailable")
+
+    def test_cancelled_events_and_only_overall_grade_in_mean(self):
+        exams = d.section("exams","考试")
+        exams["items"] = [d.record([("课程","合成课"),("考试时间","2099-12-12 09:00"),("考试状态","已取消")])]
+        grades = d.section("grades","成绩")
+        grades["items"] = [d.record([("课程",name),("总评成绩",score),("平时成绩","80"),("学分",weight)])
+                           for name,score,weight in [("甲","0","1"),("乙","90","2"),("丙","合格","1")]]
+        self.assertEqual(d.enrich([exams, grades],datetime.now(timezone.utc)),[])
+        self.assertEqual([x["value"] for x in grades["views"][0]["metrics"]],["2 门","45.0","60.0"])
 
     def test_agent_returns_only_snapshot_to_leased_job(self):
         cloud = Mock()

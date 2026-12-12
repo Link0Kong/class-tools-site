@@ -33,6 +33,8 @@ def snapshot():
     schedule = status(section("timetable", "个人课表"), "ready")
     schedule["items"] = [record([("课程",name),("学期","甲"),("上课时间",day+" 第1–2节")])
                          for name, day in [("合成课甲","周一"),("合成课乙","周二")]]
+    schedule["items"][0]["weeks"] = [1, 2]
+    schedule["items"][1]["weeks"] = [2, 4]
     parts = [grades, exams, schedule, status(section("social","社会考试"), "empty")]
     return {"version":1, "fetchedAt":now.isoformat(), "agenda":enrich(parts, now), "sections":parts}
 
@@ -41,14 +43,27 @@ def check(browser, width, legacy=False):
     report = LEGACY if legacy else snapshot()
     context = browser.new_context(viewport={"width": width, "height": 900}, service_workers="block")
     context.add_init_script(START)
-    submitted = []
+    submitted, selected = [], []
     def serve(route):
         req = route.request
         url = urlsplit(req.url)
         path = url.path
+        if "jw_query_start_selected" in path:
+            selected.append(req.post_data_json)
+            if len(selected) == 2:
+                return route.fulfill(json={"ok":False, "reason":"worker"})
+            return route.fulfill(json={"ok":True, "job_id":"picked"})
         if "jw_query_start" in path:
             submitted.append(req.post_data_json == {"p_pwd": "synthetic-password"})
             return route.fulfill(json={"ok": True, "job_id": "local-job"})
+        if "jw_query_status" in path and req.post_data_json["p_id"] == "picked":
+            result = dict(report, sections=[report["sections"][1]])
+            if selected[-1]["p_sections"] == ["rooms"]:
+                room = status(section("rooms", "空教室"), "ready")
+                room["items"] = [record([("教室","A101"), ("教学楼","一教"), ("节次","5–6"),("日期","2026-12-12")])]
+                enrich([room], datetime(2026,12,11,tzinfo=timezone.utc))
+                result = dict(report, sections=[room], agenda=[])
+            return route.fulfill(json={"ok": True, "status": "done", "result":result})
         if "jw_query_status" in path:
             return route.fulfill(json={"ok": True, "status": "done", "result": report})
         if "/rpc/class_whoami" in path:
@@ -108,10 +123,45 @@ def check(browser, width, legacy=False):
             page.locator("#jwDay").select_option("2")
             expect(page.locator("#jwRows details")).to_have_count(1)
             expect(page.locator("#jwRows")).to_contain_text("合成课乙")
+            page.locator("#jwWeek").select_option("1")
+            expect(page.locator("#jwRows details")).to_have_count(0)
+            page.locator("#jwWeek").select_option("4")
+            expect(page.locator("#jwRows")).to_contain_text("合成课乙")
         page.locator("#jwBack").click()
         page.locator("#jwTabs button").filter(has_text="考试安排" if legacy else "社会考试").click()
         expect(page.locator("#jwSummary")).to_contain_text("没有返回记录")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        if not legacy:
+            page.locator('#jwScope [data-mode="pick"]').click()
+            page.locator('#jwPick input[value="exams"]').check()
+            page.locator("#jwPwd").fill("synthetic-password")
+            page.locator("#jwPwd").press("Enter")
+            expect(page.locator("#jwTitle")).to_be_focused()
+            expect(page.locator("#jwRows .jw-fields")).to_contain_text("合成教室")
+            assert selected == [{"p_pwd":"synthetic-password","p_sections":["exams"]}]
+            page.locator("#jwPwd").fill("synthetic-password")
+            page.locator("#jwSubmit").click()
+            expect(page.locator("#jwStatus")).to_contain_text("按需查询服务暂不可用")
+            expect(page.locator("#jwTabs button").filter(has_text="考试安排")).to_contain_text("刷新失败")
+            page.locator("#jwTabs button").filter(has_text="考试安排").click()
+            expect(page.locator("#jwSummary")).to_contain_text("12-11 08:00")
+            expect(page.locator("#jwRows")).to_contain_text("合成期末考试")
+            page.locator("#jwBack").click()
+            page.locator("#jwTabs button").filter(has_text="课程成绩").click()
+            expect(page.locator("#jwTerm")).to_have_value("甲")
+            page.locator('#jwScope [data-mode="rooms"]').click()
+            page.locator("#jwDate").fill("2026-12-12")
+            page.locator("#jwFirst").select_option("5")
+            page.locator("#jwLast").select_option("6")
+            page.locator("#jwPwd").fill("synthetic-password")
+            page.locator("#jwSubmit").click()
+            expect(page.locator("#jwRows")).to_contain_text("A101")
+            assert selected[-1] == {"p_pwd":"synthetic-password","p_sections":["rooms"],"p_day":"2026-12-12","p_first":5,"p_last":6}
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            page.locator("#jwLast").select_option("5")
+            expect(page.locator("#jwRows")).to_be_empty()
+            expect(page.locator("#jwTabs")).not_to_contain_text("空教室")
+            assert submitted == [True] and len(context.pages) == 1
         page.locator("#jwTimetable").click()
         expect(page.locator("#s-tt")).to_be_visible()
         assert page.locator("#jwRows").inner_text() == "" and not errors, errors

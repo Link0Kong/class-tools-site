@@ -38,7 +38,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   window.__APPEARANCE_BOOT__={KEY:KEY,mode:MODE,resolved:RESOLVED,resolve:resolve,sysDark:sysDark};
 })();
 </script>
-<link rel="stylesheet" href="assets/app-788c1a06.css">
+<link rel="stylesheet" href="assets/app-67d0f673.css">
 </head>
 <body class="auth-pending">
 
@@ -210,14 +210,31 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   <section id="s-jw" aria-label="我的教务">
     <div class="card jw-head">
       <h2>我的教务</h2>
-      <p>输入当前班级账号对应的教务密码，查看本人学业记录。查询结果可在十分钟内取回。</p>
+      <p>本人查询每小时最多 3 次。多选合查只计 1 次，离开后清除本页记录。</p>
+      <fieldset id="jwScope">
+        <legend>查询范围</legend>
+        <div class="jw-modes" role="group" aria-label="查询方式">
+          <button type="button" data-mode="all" aria-pressed="true">一键查全</button>
+          <button type="button" data-mode="pick" aria-pressed="false">按需查询</button>
+          <button type="button" data-mode="rooms" aria-pressed="false">空教室</button>
+        </div>
+        <div id="jwPick" class="jw-pick" hidden></div>
+        <div id="jwRooms" hidden>
+          <div class="row">
+            <label>日期 <input type="date" id="jwDate" min="2000-01-01" max="2100-12-31" required></label>
+            <label>开始节次 <select id="jwFirst"></select></label>
+            <label>结束节次 <select id="jwLast"></select></label>
+          </div>
+          <p>仅列出学校明确确认整个时段均空闲的教室。未排课不代表可用。</p>
+        </div>
+      </fieldset>
       <form id="jwForm" class="row">
         <label for="jwPwd">教务密码</label>
         <input id="jwPwd" type="password" maxlength="128" autocomplete="off" required>
-        <button class="btn primary" id="jwSubmit" type="submit">查询我的教务</button>
+        <button class="btn primary" id="jwSubmit" type="submit">查询全部个人栏目</button>
       </form>
       <div class="row"><button type="button" class="btn sm ghost" id="jwTimetable">打开课表</button>
-        <button type="button" class="btn sm ghost" id="jwOfficial">到学校系统办理</button></div>
+        <button type="button" class="btn sm ghost" id="jwOfficial">校方认证与业务办理</button></div>
       <p id="jwStatus" role="status"></p>
     </div>
     <div id="jwResults" class="card" hidden>
@@ -232,6 +249,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
       <label id="jwTermLabel" hidden>学期 <select id="jwTerm"></select></label>
       <p id="jwSummary"></p><div id="jwMetrics" class="jw-metrics"></div><div id="jwBars"></div>
       <label id="jwDayLabel" hidden>按星期看课 <select id="jwDay"></select></label>
+      <label id="jwWeekLabel" hidden>教学周 <select id="jwWeek"></select></label>
       <label class="f" for="jwFilter">筛选本栏记录</label>
       <input id="jwFilter" type="search" placeholder="输入课程、学期或地点">
       <p id="jwCount" aria-live="polite"></p><div id="jwRows"></div>
@@ -1718,7 +1736,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   <div class="nt-modal-card" id="ntModalCard" role="dialog" aria-modal="true" aria-label="通知详情"></div>
 </div>
 
-<script src="assets/app-1db1c71b.js"></script>
+<script src="assets/app-352b795e.js"></script>
 </body>
 </html>
 
