@@ -3400,10 +3400,13 @@ function cmLeagueFetch(force){
   try{
     j=cbRpc("class_league",{}).then(function(r){
       if(sid!==AUTH.sid)return [];
-      if(r&&r.ok&&r.seats instanceof Array){CM_LEAGUE=r.seats;CM_LEAGUE_ERR="";}
-      else{CM_LEAGUE=[];CM_LEAGUE_ERR=(r&&r.reason)||"团员名单不可用";}
+      var rows=r&&r.ok===true&&Array.isArray(r.seats)?r.seats:null;
+      if(rows&&rows.every(function(m){return m&&Number.isInteger(Number(m.seat))&&Number(m.seat)>0;})&&
+          (rows.length||r.count==null||r.count===0)){
+        CM_LEAGUE=rows;CM_LEAGUE_ERR="";
+      }else{CM_LEAGUE=[];CM_LEAGUE_ERR="团员名单不可用，请点「团员」重试";}
       return CM_LEAGUE;
-    }).catch(function(){if(sid!==AUTH.sid)return [];CM_LEAGUE=[];CM_LEAGUE_ERR="网络不可用";return CM_LEAGUE;});
+    }).catch(function(){if(sid!==AUTH.sid)return [];CM_LEAGUE=[];CM_LEAGUE_ERR="网络不可用，请点「团员」重试";return CM_LEAGUE;});
   }catch(e){
     CM_LEAGUE=[];CM_LEAGUE_ERR="团员名单不可用";return Promise.resolve(CM_LEAGUE);
   }
@@ -3442,7 +3445,7 @@ function renderCommittee(){
   /* 团员名单：进入名单页即预取（不要求用户先点「团员」tab），人数加载完自动刷新；并发只发一次请求 */
   if(isVerified()&&CM_LEAGUE===null&&!CM_LEAGUE_ERR){cmLeagueFetch().then(function(){renderCommittee();});}
   var cntC=members.filter(isCommitteeMember).length,cntA=members.length,
-      cntL=(CM_LEAGUE===null)?"":((CM_LEAGUE_ERR&&!(CM_LEAGUE||[]).length)?"—":CM_LEAGUE.length);
+      cntL=CM_LEAGUE_ERR?"—":(CM_LEAGUE===null?"…":CM_LEAGUE.length);
   var elC=$("#cmCntC"),elL=$("#cmCntL"),elA=$("#cmCntA");
   if(elC)elC.textContent=cntC||0;if(elL)elL.textContent=cntL;if(elA)elA.textContent=cntA||0;
   var note=$("#cmNote");
@@ -3480,7 +3483,9 @@ function renderCommittee(){
   var tabs=$("#cmTabs");if(!tabs)return;
   tabs.addEventListener("click",function(e){
     var b=e.target.closest?e.target.closest("[data-cmtab]"):null;if(!b)return;
-    CM_TAB=b.getAttribute("data-cmtab")||"committee";CM_EDIT=false;renderCommittee();
+    CM_TAB=b.getAttribute("data-cmtab")||"committee";CM_EDIT=false;
+    if(CM_TAB==="league"&&CM_LEAGUE_ERR){CM_LEAGUE=null;CM_LEAGUE_ERR="";}
+    renderCommittee();
   });
 })();
 bindRosterQuery($("#cmSearch"),renderCommittee);
