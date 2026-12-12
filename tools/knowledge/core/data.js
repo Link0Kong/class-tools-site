@@ -88,8 +88,28 @@ export function dataTable(host, p) {
     },
   };
 }
-const number = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
-const points = (v) => v.slice(0, 2000).map((x) => (Array.isArray(x) ? x.slice(0, 6).map(number) : number(x)));
+const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+function number(v) {
+  if (typeof v === "string" && decimal.test(v.trim())) {
+    const parsed = Number(v);
+    if (parsed === 0 && /[1-9]/.test(v.split(/e/i)[0])) return null;
+    v = parsed;
+  }
+  return Number.isFinite(v) ? (v || 0) : null;
+}
+function points(values, kind) {
+  return values.slice(0, 2000).map((v) => {
+    if (kind === "scatter" || kind === "boxplot" || (kind === "heatmap" && Array.isArray(v))) {
+      const length = { scatter: 2, boxplot: 5, heatmap: 3 }[kind];
+      if (!Array.isArray(v) || (kind === "scatter" ? v.length < length : v.length !== length)) return null;
+      const tuple = v.map(number);
+      if (tuple.includes(null) || (kind === "boxplot" && tuple.some((n, i) => i && n < tuple[i-1]))) return null;
+      return tuple;
+    }
+    const n = number(v);
+    return kind === "pie" && n < 0 ? null : n;
+  });
+}
 export function chartOption(p, host) {
   const css = getComputedStyle(host),
     color = css.color,
@@ -131,16 +151,14 @@ export function chartOption(p, host) {
       axisLabel: { color },
       splitLine: { lineStyle: { color, opacity: 0.1 } },
     };
-  const source = p.series.slice(0, 32).map((s) => ({ name: String(s.name), values: points(s.values) }));
-  const links = (p.links ?? [])
-    .slice(0, 512)
-    .map((l) => ({ source: String(l.source), target: String(l.target), value: number(l.value) ?? 1 }));
+  const source = p.series.slice(0, 32).map((s) => ({ name: String(s.name), values: points(s.values, p.kind) }));
   if (p.kind === "radar") {
     base.radar = {
-      indicator: labels.map((name, i) => ({
-        name,
-        max: Math.max(1, ...source.map((s) => Number(s.values[i]) || 0)) * 1.1,
-      })),
+      indicator: labels.map((name, i) => {
+        const values = source.map((s) => s.values[i]).filter(Number.isFinite);
+        const min = Math.min(0, ...values), max = Math.max(0, ...values);
+        return { name, min, max: max || (min ? 0 : 1) };
+      }),
       axisName: { color },
       splitLine: { lineStyle: { color, opacity: 0.18 } },
       splitArea: { areaStyle: { color: ["transparent", "rgba(47,107,79,.035)"] } },
@@ -148,7 +166,8 @@ export function chartOption(p, host) {
     base.series = [
       {
         type: "radar",
-        data: source.map((s) => ({ name: s.name, value: s.values })),
+        data: source.filter((s) => labels.every((_, i) => Number.isFinite(s.values[i])))
+          .map((s) => ({ name: s.name, value: s.values })),
         lineStyle: { width: 2 },
         areaStyle: { opacity: 0.12 },
       },
@@ -159,8 +178,13 @@ export function chartOption(p, host) {
         type: p.kind,
         layout: p.kind === "graph" ? "circular" : undefined,
         roam: p.kind === "graph",
-        data: labels.map((name) => ({ name })),
-        links,
+        data: (p.nodes ?? labels).map((node) => ({ name: String(node?.name ?? node) })),
+        links: (p.links ?? []).flatMap((link) => {
+          const weight = Object.hasOwn(link, "value") ? number(link.value) : 1;
+          if (weight === null || (p.kind === "sankey" && weight < 0)) return [];
+          return [{ source: link.source, target: link.target, value: weight }];
+        }),
+        ...(p.kind === "graph" ? { edgeSymbol: ["none", "arrow"] } : {}),
         label: { show: true, color },
         lineStyle: { color: "source", curveness: 0.12, opacity: 0.45 },
         emphasis: { focus: "adjacency" },
@@ -176,17 +200,20 @@ export function chartOption(p, host) {
         center: ["50%", "47%"],
         avoidLabelOverlap: true,
         itemStyle: { borderColor: surface, borderWidth: 2, borderRadius: 4 },
-        data: s.values.map((value, i) => ({ name: labels[i] ?? String(i + 1), value })),
+        stillShowZeroSum: false,
+        data: s.values.flatMap((value, i) => value === null ? [] : [{ name: labels[i] ?? String(i + 1), value }]),
         label: { color, formatter: "{b}\n{d}%" },
         labelLine: { lineStyle: { color, opacity: 0.35 } },
       }));
   } else if (p.kind === "heatmap") {
-    const data = source[0]?.values ?? [];
+    const data = source.flatMap((s, y) => s.values.flatMap((v, x) =>
+      v === null ? [] : [Array.isArray(v) ? v : [x, y, v]]));
+    const levels = data.map((d) => d[2]);
     base.xAxis = cat;
     base.yAxis = { type: "category", data: source.map((s) => s.name), axisLabel: { color } };
     base.visualMap = {
-      min: 0,
-      max: Math.max(1, ...data.map((d) => (Array.isArray(d) ? d[2] : d))),
+      min: levels.length ? Math.min(...levels) : 0,
+      max: levels.length ? Math.max(...levels) : 1,
       calculable: true,
       orient: "horizontal",
       bottom: 0,
@@ -196,7 +223,7 @@ export function chartOption(p, host) {
     base.series = [
       {
         type: "heatmap",
-        data: data.every(Array.isArray) ? data : source.flatMap((s, y) => s.values.map((v, x) => [x, y, v])),
+        data,
         itemStyle: { borderColor: surface, borderWidth: 2 },
         emphasis: { itemStyle: { shadowBlur: 8, shadowColor: "rgba(27,52,37,.25)" } },
       },
@@ -216,6 +243,7 @@ export function chartOption(p, host) {
         type,
         name: s.name,
         data: s.values,
+        ...(type === "line" ? { connectNulls: false } : {}),
         itemStyle: { color: paint, borderRadius: type === "bar" ? [6, 6, 0, 0] : 0 },
         lineStyle: { width: 2.5, color: paint },
         symbol: "circle",
@@ -230,30 +258,39 @@ export function chartOption(p, host) {
       const raw = source.flatMap((s) => s.values).filter(Number.isFinite),
         lo = raw.length ? Math.min(...raw) : 0,
         hi = raw.length ? Math.max(...raw) : 1,
-        n = Math.min(32, Math.max(1, Math.ceil(Math.sqrt(raw.length)))),
-        width = (hi - lo || 1) / n;
-      cat.data = Array.from({ length: n }, (_, i) => (lo + i * width).toFixed(2));
+        n = lo === hi ? 1 : Math.min(32, Math.ceil(Math.sqrt(raw.length)));
+      // Convex interpolation across zero avoids overflowing hi - lo.
+      const edges = Array.from({ length: n }, (_, i) => lo < 0 && hi > 0
+        ? lo * (1 - i / n) + hi * (i / n) : lo + (hi - lo) * (i / n));
+      cat.data = edges.map(String);
       base.series = source.map((s) => {
         const counts = Array(n).fill(0);
         for (const x of s.values)
-          if (Number.isFinite(x)) counts[Math.min(n - 1, Math.floor((x - lo) / width))]++;
+          if (Number.isFinite(x)) {
+            const next = edges.findIndex((edge) => edge > x);
+            counts[next < 0 ? n - 1 : next - 1]++;
+          }
         return { name: s.name, type: "bar", data: counts, barGap: "0%", barCategoryGap: "0%" };
       });
     }
   }
   return base;
 }
-export async function chart(host, p, scope) {
-  if (p.kind === "metric") {
-    const dl = el("dl", undefined, "ks-chart-metric");
-    for (const s of p.series) {
-      const item = el("div", undefined, "ks-metric-item");
-      item.append(el("dt", s.name), el("dd", s.values.join(" / ")));
-      dl.append(item);
-    }
-    host.append(dl);
-    return;
+export function metric(p) {
+  const dl = el("dl", undefined, "ks-chart-metric");
+  for (const s of p.series) {
+    const item = el("div", undefined, "ks-metric-item");
+    const values = s.values.map((v) => {
+      if (number(v) !== null) return String(v);
+      return v == null || (typeof v === "string" && !v.trim()) ? "缺失" : "无效数据";
+    });
+    item.append(el("dt", s.name), el("dd", values.join(" / ")));
+    dl.append(item);
   }
+  return dl;
+}
+export async function chart(host, p, scope) {
+  if (p.kind === "metric") return host.append(metric(p));
   const panel = el("div", undefined, "ks-chart");
   panel.style.height = "clamp(280px, 34vw, 420px)";
   panel.setAttribute("role", "img");
@@ -275,7 +312,11 @@ export async function chart(host, p, scope) {
   empty.hidden = true;
   host.insertBefore(empty, panel);
   const detail = el("details", undefined, "ks-chart-data");
-  detail.append(el("summary", "查看图表数据"));
+  const relational = p.kind === "graph" || p.kind === "sankey";
+  detail.append(el("summary", relational ? "查看节点与连接数据" : "查看图表数据"));
+  if (relational && p.links?.some(link => !Object.hasOwn(link, "value"))) {
+    host.append(el("small", "未指定权重的连接按 1 绘制。"));
+  }
   let view = p,
     table;
   const tableRows = () =>
@@ -288,7 +329,13 @@ export async function chart(host, p, scope) {
     );
   detail.ontoggle = () => {
     if (table || !detail.open) return;
-    table = dataTable(detail, { columns: ["系列", "类别", "数值"], rows: tableRows() });
+    if (relational) {
+      const nodes = (p.nodes ?? p.labels ?? []).map(n => [n?.name ?? n]);
+      dataTable(detail, { columns: ["节点"], rows: nodes });
+      const edges = (p.links ?? []).map(l => [l.source, l.target,
+        Object.hasOwn(l, "value") ? (l.value ?? "缺失") : "未指定"]);
+      table = dataTable(detail, { columns: ["起点", "终点", "权重"], rows: edges });
+    } else table = dataTable(detail, { columns: ["系列", "类别", "数值"], rows: tableRows() });
   };
   if (["bar", "line", "area", "pie", "boxplot"].includes(p.kind) && p.labels?.length) {
     const toolbar = el("div", undefined, "ks-chart-filter"),
@@ -348,17 +395,18 @@ export async function chart(host, p, scope) {
       for (const [key, toggle] of pickers) toggle.checked = event.selected[key] !== false;
       syncEmpty();
     });
-    const scalar = (i) => {
-      const v = p.series[0]?.values[i];
-      return Number(Array.isArray(v) ? v[2] : v) || 0;
-    };
+    const sortValues = points(p.series[0]?.values ?? [], p.kind).map(v => Array.isArray(v) ? v[2] : v);
     function apply() {
       const needle = term.value.trim().toLocaleLowerCase(),
         indices = p.labels
           .map((_, i) => i)
           .filter((i) => String(p.labels[i]).toLocaleLowerCase().includes(needle));
       if (order.value !== "original")
-        indices.sort((a, b) => (scalar(a) - scalar(b)) * (order.value === "asc" ? 1 : -1));
+        indices.sort((a, b) => {
+          const left = sortValues[a] ?? null, right = sortValues[b] ?? null;
+          if (left === null || right === null) return (left === null) - (right === null);
+          return (left - right) * (order.value === "asc" ? 1 : -1);
+        });
       view = {
         ...p,
         labels: indices.map((i) => p.labels[i]),

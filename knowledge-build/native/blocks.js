@@ -303,6 +303,17 @@ export function renderBlock(client, row, state, article) {
     if (own(learningLabels, type)) {
       if (!state.learning) state.learning = learningState(type, p);
       const v = learningView(type, p, state.learning);
+      // A background reply can redraw the model before the host presents its next frame.
+      const actionKeys = (state.learningActionKeys ||= []);
+      let slot = 0;
+      const learningButton = (label, fn) => {
+        const run = () => {
+          state.learningActionKeys = [];
+          fn();
+        };
+        actionKeys[slot] = client.button(c, label, run, false, actionKeys[slot]);
+        slot++;
+      };
       c.title = row.group ? row.group + " · " + v.title : v.title;
       c.lines.push(...v.lines);
       for (const f of v.fields) field(f.key, f.label, f.value, f.options);
@@ -310,10 +321,10 @@ export function renderBlock(client, row, state, article) {
         state.learning = learningChange(type, p, state.learning, key, val);
       };
       if (v.fields.length)
-        button("更新结果", () => {
+        learningButton("更新结果", () => {
           for (const f of v.fields) change(f.key, value(f.key));
         });
-      for (const a of v.actions) button(a.label, () => change(a.key));
+      for (const a of v.actions) learningButton(a.label, () => change(a.key));
       for (const l of v.links) {
         c.lines.push(l.detail);
         article.link(c, l.label, l.url);

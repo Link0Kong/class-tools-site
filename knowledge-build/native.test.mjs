@@ -28,7 +28,7 @@ const bundle = fs.readFileSync(
   "utf8",
 );
 const registry = JSON.parse(fs.readFileSync(root("../tools/knowledge/core/registry.json")));
-function open(doc, { anonymous = false, program = bundle, studio } = {}) {
+function open(doc, { anonymous = false, program = bundle, studio, deferReplies = false } = {}) {
   const context = vm.createContext({});
   vm.runInContext(program, context);
   if (studio) {
@@ -57,9 +57,11 @@ function open(doc, { anonymous = false, program = bundle, studio } = {}) {
   );
   assert.equal(read.anonymous, anonymous);
   const pending = reply(read, { id: "sample", version: 3, document: doc });
-  for (const e of pending) reply(e, { items: [], revision: 0, text: "" });
+  if (!deferReplies) for (const e of pending) reply(e, { items: [], revision: 0, text: "" });
   return {
     page: () => current,
+    send,
+    pending,
     click(label, values = {}) {
       const action = current.cards.flatMap((c) => c.buttons).find((b) => b.label === label);
       assert.ok(action, label);
@@ -104,6 +106,21 @@ test("nine learning components remain local and articles respect member permissi
     }
   }
 });
+test("a flashcard tap survives a related-feed reply and can only flip the visible state once", () => {
+  const r = open(article([block("flashcards", { cards: [{ front: "Question", back: "Answer" }] })]), {
+    deferReplies: true,
+  });
+  const flip = r.page().cards.flatMap((card) => card.buttons).find((button) => button.label === "查看答案");
+  assert.ok(flip);
+  for (const effect of r.pending) r.reply(effect, { items: [] });
+  const tap = { type: "action", key: flip.key };
+  r.send(tap);
+  const answerIsVisible = () => r.page().cards.some((card) => card.lines.includes("Answer"));
+  assert.ok(answerIsVisible());
+  r.send(tap);
+  assert.ok(answerIsVisible());
+});
+
 test("table paging, article progress and a public link use the same native reader", () => {
   const doc = article([
     block("data-table", { columns: ["值"], rows: Array.from({ length: 61 }, (_, i) => [i]) }),

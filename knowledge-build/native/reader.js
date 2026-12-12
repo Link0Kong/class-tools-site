@@ -53,10 +53,10 @@ export class Reader {
     if (!Object.prototype.hasOwnProperty.call(this.fields, id)) this.fields[id] = String(value ?? "");
     c.fields.push({ id, label, value: String(this.fields[id]), options: options.map(String), multiline });
   }
-  button(c, label, fn, primary = false) {
-    const key = "a" + this.serial + "-" + this.actions.size;
+  button(c, label, fn, primary = false, key = "a" + this.serial + "-" + this.actions.size) {
     c.buttons.push({ key, label, primary });
     this.actions.set(key, fn);
+    return key;
   }
   fx(kind, props, ok, fail, quiet = false) {
     const id = ++this.seq;

@@ -1,7 +1,7 @@
 import { el, sv, button, cleanSvg, safeColor, loadUmd } from "./surface.js";
 import { expression } from "./expression.js";
 import { compileSignals, createSignalRuntime, formatSignal } from "./signals.js";
-import { dataTable, chartOption } from "./data.js";
+import { dataTable, chartOption, metric } from "./data.js";
 import { joinTable, aggregateChart } from "./relational.js";
 const validKey = (k) => typeof k === "string" && /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(k);
 const W = 600,
@@ -349,9 +349,10 @@ export async function experiment(host, p, scope, readoutsOnly = false) {
   }
   host.append(labels, tools, error);
   if (p.table) host.append(data);
-  if (p.chart) {
+  if (p.chart) host.append(chartHost);
+  if (p.chart?.kind === "metric") chartHost.className = "";
+  else if (p.chart) {
     chartHost.style.height = "280px";
-    host.append(chartHost);
     chartApi = await loadUmd("echarts.js", "echarts");
     if (scope.closed) return;
     chart = chartApi.init(chartHost, null, { renderer: "svg" });
@@ -490,7 +491,7 @@ export async function experiment(host, p, scope, readoutsOnly = false) {
         if (tableController) tableController.setRows(rows);
         else tableController = dataTable(data, { ...t, rows });
       }
-      if (chart) {
+      if (chart || p.chart?.kind === "metric") {
         const spec = p.chart.aggregate
           ? aggregateChart(p.chart, teachingTable, rows)
           : {
@@ -500,7 +501,8 @@ export async function experiment(host, p, scope, readoutsOnly = false) {
                 values: s.values.map((v) => (typeof v === "string" ? get(v) : v)),
               })),
             };
-        chart.setOption(chartOption(spec, host), true);
+        if (spec.kind === "metric") chartHost.replaceChildren(metric(spec));
+        else chart.setOption(chartOption(spec, host), true);
       }
       error.textContent = "";
     } catch (e) {
