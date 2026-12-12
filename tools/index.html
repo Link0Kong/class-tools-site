@@ -38,7 +38,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   window.__APPEARANCE_BOOT__={KEY:KEY,mode:MODE,resolved:RESOLVED,resolve:resolve,sysDark:sysDark};
 })();
 </script>
-<link rel="stylesheet" href="assets/app-39b4f24c.css">
+<link rel="stylesheet" href="assets/app-aa9c770e.css">
 </head>
 <body class="auth-pending">
 
@@ -110,6 +110,8 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   <section id="s-draw" class="on">
     <div class="dgwrap">
       <div class="card dgcfg">
+        <div class="row draw-actions"><b>立即抽签</b><button class="btn sm" id="aPlan">定时抽签</button><button class="btn ghost sm" id="aManage">预约管理</button></div>
+        <label class="f" for="aTitle">抽签名称 · 最多 40 字</label><input id="aTitle" placeholder="随机抽签" autocomplete="off">
         <div class="grid2">
           <div><label class="f">范围 · 起始</label><input type="number" id="aStart" value="1" min="0" placeholder="起始数字"></div>
           <div><label class="f">范围 · 结束</label><input type="number" id="aEnd" value="70" min="0" placeholder="结束数字"></div>
@@ -141,10 +143,12 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
         </div>
       </div>
       <div class="dgout">
-        <div class="dgout-hd"><b>抽签结果</b><span class="rpool" id="aOutMeta"></span></div>
+        <div class="dgout-hd"><b id="aResultTitle">抽签结果</b><span class="rpool" id="aOutMeta"></span></div>
         <div class="result" id="aOut"><div class="empty">—</div></div>
         <div class="proof-line" id="aProof" style="display:none"></div>
         <div class="row dgsc" id="aSortRow" style="display:none">
+          <button class="btn sm pri" id="aDisplay">搜索 · 复制 · 全屏</button>
+          <button class="btn sm" id="aAdjust" aria-pressed="false">调整结果</button>
           <button class="btn sm" data-asort="desc">从大到小</button>
           <button class="btn sm" data-asort="asc">从小到大</button>
           <button class="btn sm" data-asort="rand">随机打乱</button>
@@ -1707,7 +1711,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   <div class="nt-modal-card" id="ntModalCard" role="dialog" aria-modal="true" aria-label="通知详情"></div>
 </div>
 
-<script src="assets/app-5b278318.js"></script>
+<script src="assets/app-019b4e93.js"></script>
 </body>
 </html>
 

@@ -730,6 +730,57 @@ def cmd_smoke(ns):
     return 0 if _ok(st, rc) and '"ok": true' in (out or "") else 1
 
 
+def draw_timer_script(db):
+    # Independent of jobs.env and the other timers. Only the deployment target selects a DB.
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", db):
+        raise ValueError("数据库名无效")
+    return """set -eu
+runuser -u postgres -- psql -X -d %s -Atqc "select 'private.draw_due()'::regprocedure"
+cd /etc/systemd/system
+cat >class-tools-job-draw.service <<'UNIT'
+[Unit]
+Description=ClassTools scheduled draws
+After=postgresql.service
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/bin/psql -X -v ON_ERROR_STOP=1 -d %s -Atqc "select private.draw_due()"
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStartSec=60
+UNIT
+cat >class-tools-job-draw.timer <<'UNIT'
+[Unit]
+Description=ClassTools draw poll
+[Timer]
+OnCalendar=*-*-* *:*:00/10
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now class-tools-job-draw.timer
+systemctl is-active class-tools-job-draw.timer
+""" % (db, db)
+
+
+def cmd_draw(ns):
+    script = draw_timer_script(ns.db)
+    if ns.dry_run:
+        print(script)
+        return 0
+    if not ns.confirm:
+        raise SystemExit("安装并启用抽签定时器需要发布确认")
+    from release_gate import deny
+    deny("ecs_cron")
+    st, rc, _ = _run(script, "jobs-draw", timeout=120, wait=240)
+    return 0 if _ok(st, rc) else 1
+
+
 def cmd_enable(ns):
     if not ns.confirm:
         print("拒绝：enable 会让定时任务真的写库；确认切流后加 --confirm")
@@ -773,6 +824,12 @@ def main(argv=None):
         prog="ecs_cron.py",
         description="CloudBase 云函数 → ECS systemd timer（云助手部署；默认禁用；默认 staging 后端）")
     sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("draw", help="单独安装抽签定时器（先应用预约迁移）")
+    p.add_argument("--db", required=True)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--confirm", action="store_true")
+    p.set_defaults(func=cmd_draw)
 
     p = sub.add_parser("install", help="安装代码/环境/systemd timer（默认 staging、timer 禁用）")
     p.add_argument("--backend", choices=["staging", "live"], default="staging")

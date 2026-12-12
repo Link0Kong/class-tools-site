@@ -44,6 +44,23 @@ window.fetch=async(u,o={})=>{
 
 
 @contextmanager
+def isolated_profile():
+    # Edge child processes can hold the profile briefly after Browser.close on Windows.
+    profile = tempfile.TemporaryDirectory(prefix="ct-web-qa-")
+    try:
+        yield profile.name
+    finally:
+        for attempt in range(25):
+            try:
+                profile.cleanup()
+                break
+            except OSError as error:
+                if attempt == 24 or getattr(error, "winerror", None) not in (5, 32, 145):
+                    raise
+                sleep(.2)
+
+
+@contextmanager
 def browser_fixture(service, html=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -90,7 +107,7 @@ def browser_fixture(service, html=None):
 
     html_bytes = html if html is not None else _source_utils.page_bytes()
     errors, lock = [], threading.Lock()
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory(prefix="ct-web-qa-") as profile:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, isolated_profile() as profile:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         process = subprocess.Popen([EDGE, "--headless=new", "--no-first-run", "--disable-background-networking",
             "--disable-sync", "--remote-allow-origins=http://127.0.0.1", "--remote-debugging-port=0", "--user-data-dir="+profile,

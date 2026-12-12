@@ -8,7 +8,7 @@ from sync_browser_fixture import browser_fixture, click, screenshot, wait
 
 
 class DrawService:
-    tables = ["draw_record_create", "draw_record_get", "draw_event_append", "draw_record_list", "auth_ok"]
+    tables = ["draw_schedule_get","draw_record_create", "draw_record_get", "draw_event_append", "draw_record_list", "auth_ok"]
     def __init__(self):
         self.records = {}
         self.appends = 0
@@ -24,7 +24,9 @@ class DrawService:
         if name == "draw_record_create":
             if key not in self.records:
                 record = {k[2:]:v for k,v in body.items()}
-                canon = "\n".join([key,record["seed"],json.dumps(record["result"])])
+                canon = "\n".join(["v1",key,"1700000000000","2026-11-27","1","draw-v1",record["seed"],""]+
+                    [json.dumps(record[k]) for k in ("params","pool","result","labels")])
+                record.update(prev_hash="")
                 record.update(at=1700000000000,day="2026-11-27",seq_day=1,today_count=1,
                     event_count=0,events=[],canon=canon,hash=hashlib.sha256(canon.encode()).hexdigest())
                 self.records[key] = record
@@ -33,6 +35,9 @@ class DrawService:
             self.appends += 1
             seq = rec["event_count"] + 1
             ev = dict(seq=seq, kind=body["p_kind"], n=body["p_n"], added=body["p_added"])
+            prev=rec["events"][-1]["hash"] if rec["events"] else rec["hash"]
+            canon="\n".join(["e1",key,str(seq),ev["kind"],str(ev["n"] or ""),str(ev["added"] or ""),"","1700000000001",prev])
+            ev.update(at=1700000000001,note="",prev_hash=prev,hash=hashlib.sha256(canon.encode()).hexdigest())
             rec["events"].append(ev)
             rec["event_count"] = seq
             return 200, dict(ok=True,event_count=seq,event=ev), {}
@@ -45,8 +50,10 @@ def main(out):
         page=open_page()
         run=page.evaluate
         run("window.__diag.gotoTab('draw');window.hold=r=>r.table==='draw_record_create';")
+        run("document.querySelector('#aTitle').value='值日安排 🌿'")
         click(page,"#aRun")
         wait(page,"!!window.release")
+        click(page,"#aAdjust")
         original=run("DRAWPROOF.state().result")
         click(page,"#aOut [data-rm]")
         assert original == run("DRAWPROOF.state().result") and not service.appends
@@ -63,11 +70,15 @@ def main(out):
         click(page,"#aImg")
         wait(page,"window.__lastDrawExport?.rec===DRAWPROOF.state().proof.id")
         assert run("__lastDrawExport.qr.includes("+json.dumps(rid)+")")
+        run("document.querySelector('#drawStudio').shadowRoot.querySelector('#back').click()")
         run("window.__lastDrawExport=null;")
         click(page,"#aImg")
         wait(page,"window.__lastDrawExport?.rec===DRAWPROOF.state().proof.id")
+        run("document.querySelector('#drawStudio').shadowRoot.querySelector('#back').click()")
         run("DRAWPROOF.openVerify("+json.dumps(rid)+");")
-        wait(page,"document.querySelector('#recReplay')?.classList.contains('ok')&&document.querySelector('#recHash')?.classList.contains('ok')")
+        wait(page,"document.querySelector('#drawStudio')?.shadowRoot.textContent.includes('存在调整 · 核验通过')")
+        assert run("document.querySelector('#drawStudio').shadowRoot.querySelector('h1').textContent")== "值日安排 🌿"
+        run("document.querySelector('#drawStudio').shadowRoot.querySelector('#back').click()")
         run("window.fail=r=>r.table==='draw_event_append'||r.table==='draw_record_get';")
         click(page,"#aOut [data-rm]")
         wait(page,"!!document.querySelector('#aEventCheck')")
@@ -86,6 +97,7 @@ def main(out):
             run("document.querySelector('#recModal').style.display='none';window.__diag.gotoTab('draw');")
             assert run("document.documentElement.scrollWidth") == width
             screenshot(page,out,f"draw-unknown-{width}")
+        run("document.querySelector('#drawStudio').shadowRoot.querySelector('#back').click()")
         run("window.fail=null;")
         click(page,"#aRun")
         wait(page,"DRAWPROOF.state().proof?.status==='ok'&&DRAWPROOF.state().proof.id!=="+json.dumps(rid))

@@ -1,11 +1,27 @@
-# 抽签升级 v1 · 存证防作弊 + 自定义序号名称（唯一契约）
+# 五端抽签、预约与核验契约
 
-> 2026-11-12 · 用户需求：①「抽签导出图片还是会被质疑有作弊」→ 云端存证 + 扫码核验 + **当天抽签次数统计**
-> （防止看到不理想结果就重新开一轮）；②「重新将可自定义序号对应的名称功能添加回来（可将序号对应组名等）」。
-> 范围：**网页（tools/index.html）+ 小程序源码（mp-class-tools）；安卓本轮不做**。
-> 本文件是云端 / 网页 / 小程序 / 测试的唯一真源；实现与本文冲突时以本文为准，需改契约先改本文。
+## 2026-12-12 修订
+
+本节适用于网页、小程序、Android、鸿蒙和 Windows，沿用下文 v1 的随机算法、公开视图和事件规范。变更如下。
+
+- `params.title` 仅接受单行文字，按 Unicode 码点计数，最多 40 字。新客户端空值写入「随机抽签」。即时抽签可继续剔除补抽，抽签时冻结名称。旧数据缺字段时仅在显示层回退，原始 `canon` 不变。
+- 一次性预约由已登录成员发起，按现有班级权限及测试分区隔离。所有时间传毫秒时间戳，北京时间输入和展示。入参和海报只使用号码及公开映射，不自动带入班级名单姓名、学号或账号信息。
+- `draw_schedule_create(p_id,p_due,p_params,p_pool,p_labels,p_source=null)` 在班内发布后冻结，以 id 幂等。整分钟时间必须晚于服务器当前时间。号码池是范围、参与名单和排除条件共同确定的最终候选集，最多 1000 个，名称映射最多 300 项。复制重建用新 id，传原 id 为 `p_source`。旧记录保留，关联可追溯。
+- `draw_schedule_get(p_id)` 为新旧编号的共同入口。返回 `ok,now,schedule,record`，未开奖无记录，即时记录无预约。预约状态为 `waiting/drawn/cancelled/error`，字段包括 `due,created,cancelled,source,copies,params,pool,labels,is_mine,op_name`。身份无效或编号不可用时返回 `ok:false` 和原因。客户端只刷新，禁止本地替服务器开奖。
+- `draw_schedule_list(p_state='',p_offset=0)` 每次最多 50 条摘要。`draw_schedule_cancel(p_id)` 只允许发起人在到期前取消，重复取消幂等。预约和取消不增加抽签次数。只有实际开奖纳入当天次数。定时记录不可追加事件、覆盖或重置。查看记录不写入最近一次抽签或分组。
+- 服务器开奖用 `private.draw_due()`。每轮最多 50 条，行锁跳过其他执行者，生成随机种子并按 draw-v1 复算。事务内按原存证锁写记录、哈希和状态。预约的 `params` 还包含 `due`（计划开奖）、`scheduledAt`（发布时间）、`source`，记录时间 `at` 为实际开奖。异常保留状态并退避重试，恢复后处理逾期项。
+- `https://tool.furina.fun/l/draw/<id>` 用于预约全生命周期。即时导出带 `?rev=N` 表示前 N 条事件后的版本，0 表示原始结果。无版本及旧 `#verify=` 链接默认最新。核验页检查存证原文与字段、SHA-256、draw-v1 初始结果及全部事件链。预约还要核对发布快照。失败时隐藏核验码和结果。旧图提示后续调整，可切换查看最新。原图无法证明图像像素未被修改，核对以班内云端记录为准。
+- 浏览器和原生端共用离线页面逻辑 `view.js`，原生宿主仅开放指定 RPC、复制、保存和退出。小程序独立原生页位于 `pages/drawhub`。共享结果、复算和画布布局在 `core.js`。每页带标题、时间、统计、规则、编号、页码与水印。只有已确认结果包含摘要和二维码。浏览器多页保存为 ZIP，小程序和原生端逐张写入。
+
+### 构建与启用
+
+- 修改共享逻辑后，从工作区运行 `python web/draw/bundle.py` 和 `python web/tools/build_static_assets.py`。两者支持 `--check`。原生 HTML 和小程序脚本随各自仓库提交。
+- 另行确认部署后，在已有 `2026-11-12_draw_proof.sql` 的目标库应用 `deploy/cloudbase/2026-12-12_draw_schedule.sql`。确认 RPC、私有执行权限与定时任务后再开放预约入口。用 `python web/deploy/ecs_cron.py draw --db <目标库名> --dry-run` 预览专用 systemd 单次任务和每 10 秒检查的 timer，无随机延迟。获准后走现有发布门禁启用。故障时可暂停 `class-tools-job-draw.timer`，保留数据，恢复后自动补执行。
+- 回归入口包含 `deploy/tests/draw_schedule.cjs`（仅临时空库）、`tools/tests/draw_schedule_check.py`、`draw_proof_check.py`、`draw_timeline_check.py`、`draw/tests/draw_pages.cjs` 和 `decode_posters.py`。
 
 ---
+
+## v1 原契约（历史兼容，冲突处以上述修订为准）
 
 ## 0. 红线（继承 AGENTS.md，违反即返工）
 

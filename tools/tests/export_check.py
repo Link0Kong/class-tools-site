@@ -13,6 +13,39 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 WHICH = sys.argv[1] if len(sys.argv) > 1 else "draw"   # draw | group | flow | tt | hw | ft
 WITH_ROSTER = len(sys.argv) > 2 and sys.argv[2] == "roster"   # 可选：种子带 50 人名单，验证带名字的导出层级
 
+if WHICH in ("draw","drawqr"):
+    from pathlib import Path
+    import _source_utils
+    from draw_timeline_check import DrawService
+    from sync_browser_fixture import browser_fixture, click, wait
+
+    service = DrawService()
+    with browser_fixture(service, _source_utils.page_bytes(SRC)) as open_page:
+        page = open_page()
+        page.evaluate("window.__diag.gotoTab('draw');document.querySelector('#aTitle').value='课堂展示顺序'")
+        if WITH_ROSTER:
+            click(page, "#aNamesBtn")
+            page.evaluate("document.querySelector('#nmText').value=Array.from({length:70},(_,i)=>(i+1)+' 第'+(i+1)+'组').join('\\n')")
+            click(page, "#nmOk")
+        click(page, "#aRun")
+        wait(page, "DRAWPROOF.state().proof?.status==='ok'")
+        revision = 0
+        if WHICH=="drawqr":
+            click(page, "#aAdjust")
+            click(page, "#aOut [data-rm]")
+            wait(page,"DRAWPROOF.state().proof.record?.event_count===1")
+            revision = 1
+        click(page,"#aImg")
+        wait(page,"!!document.querySelector('#drawStudio')?.shadowRoot.querySelector('#poster')")
+        data = page.evaluate("document.querySelector('#drawStudio').shadowRoot.querySelector('#poster').src")
+        assert page.evaluate("window.__lastDrawExport.qr").endswith("?rev="+str(revision))
+        assert not page.evaluate("window.jsErrors")
+        file = Path(OUT)/("export_"+WHICH+".png")
+        file.write_bytes(base64.b64decode(data.split(",")[1]))
+        print("已保存",file,file.stat().st_size,"bytes")
+        page.close()
+    sys.exit(0)
+
 html = open(SRC, encoding="utf-8").read()
 html = html.replace("<head>",
     '<head><script>window.__err="";window.addEventListener("error",function(e){window.__err+="["+e.message+"]";});'

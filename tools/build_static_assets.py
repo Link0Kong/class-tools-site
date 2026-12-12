@@ -133,6 +133,12 @@ def extract(index_text):
 # ---------------------------------------------------------------- 构建 / 校验
 
 
+def app_script():
+    import runpy
+    draw = runpy.run_path(str(HERE.parent / 'draw/bundle.py'))
+    return draw['browser']() + APP_JS.read_bytes()
+
+
 def build(check_only=False):
     problems = []
     if not APP_CSS.exists():
@@ -147,7 +153,7 @@ def build(check_only=False):
         return 1
 
     css_bytes = APP_CSS.read_bytes()
-    js_bytes = APP_JS.read_bytes()
+    js_bytes = app_script()
     css_name, js_name = names_for(css_bytes, js_bytes)
     index_text = _read(INDEX)
 
@@ -241,7 +247,7 @@ def clean():
         return 0
     keep = set()
     if APP_CSS.exists() and APP_JS.exists():
-        keep = set(names_for(APP_CSS.read_bytes(), APP_JS.read_bytes()))
+        keep = set(names_for(APP_CSS.read_bytes(), app_script()))
     removed = 0
     keep.update(remote_assets())
     for path in sorted(ASSETS.iterdir()):

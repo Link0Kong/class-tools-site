@@ -4224,3 +4224,18 @@ html[data-appearance] :is(.ttday button i,table.tt .pd,table.tt thead th i,.dcou
 html[data-appearance] :is(.ttseg button,.ttday button).on{background:var(--current);color:var(--cy);border-color:var(--cy)}
 html[data-appearance] .ttday button.on :is(b,i){color:var(--cy)}
 html[data-appearance] .jw-bar progress{accent-color:var(--cy)}
+
+/* Draw results and actions. Keep removal controls out of the reading view. */
+#s-draw .draw-actions{margin-bottom:18px;align-items:center}
+#s-draw .draw-actions b{color:var(--pri);margin-right:auto}
+#aTitle{width:100%;margin:6px 0 18px;font-size:17px}
+#aResultTitle{overflow-wrap:anywhere;font-size:21px;line-height:1.35}
+#s-draw .dgout-hd{flex-wrap:wrap;gap:6px}
+#aOut .rnum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(92px,100%),1fr));gap:10px}
+#aOut .rcell{height:auto;min-width:0;width:100%;margin:0;padding:16px 7px;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:normal;overflow-wrap:anywhere;border-radius:16px;font-size:24px;line-height:1.3}
+#aOut .rno{font-size:24px}
+#aOut .rname{font-size:14px;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#aOut.few .rnum{grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr))}
+#aOut.few .rcell,#aOut.few .rno{font-size:36px}
+#aOut:not(.editing) .rx{display:none}
+#aAdjust[aria-pressed=true]{background:#a34132;color:white}

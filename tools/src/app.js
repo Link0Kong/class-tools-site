@@ -6228,6 +6228,8 @@ var EXPC = {
 };
 function exportCard(o){
   o = o || {};
+  // Draw posters use the measured, paginated layout shared by all five clients.
+  if(o.drawPoster)return drawStudio({action:"poster",data:o.drawPoster});
   var P = EXPC.palette, W = EXPC.W, DPR = EXPC.DPR;
   var M = 22, X = 50, RX = W - 50, CW = RX - X, R = 22;
   var FS = "-apple-system,'PingFang SC','Microsoft YaHei',sans-serif";
@@ -6665,7 +6667,15 @@ function aRead(){
   d.excl=$("#aExcl").value; d.dup=$("#aDup").checked;
   D.save(); return d;
 }
+function drawDraft(){
+  var d=aRead(),mp=drawNameMap().m,sel=(D.d.rosterSel||[]).slice();
+  return {params:{title:DrawKit.title($("#aTitle").value),range:[d.start,d.end],count:d.count,excl:parseExcl(d.excl),dup:d.dup,rosterN:sel.length},
+    labels:Object.keys(mp).map(function(n){return {n:+n,nm:mp[n]};}),pool:sel};
+}
+$("#aManage").onclick=function(){drawStudio({action:"manager"});};
+$("#aPlan").onclick=function(){try{drawStudio({action:"plan",draft:drawDraft()});}catch(e){toast(e.message);}};
 function doDraw(){
+  var title;try{title=DrawKit.title($("#aTitle").value);}catch(e){toast(e.message);return false;}
   var d=aRead();
   var lo=Math.min(d.start,d.end), hi=Math.max(d.start,d.end);
   if(hi-lo+1<=0){toast("范围无效");return false;}
@@ -6689,7 +6699,7 @@ function doDraw(){
   var res=drawV1(pool,n,!!d.dup,seed);
   A.result=res; A.proofOrder=res.slice(); A.pool=pool.slice(); A.log=[]; A.removed=[];
   var nmap=drawNameMap();
-  A.cfg={
+  A.cfg={title:title,at:Date.now(),mapping:Object.assign({},nmap.m),
     range:lo+" – "+hi, rangeF:lo+"-"+hi, count:String(n), dup:d.dup?"是":"否",
     excl:excl.length?excl.join(","):"无",
     sort:"按抽取顺序",
@@ -6700,7 +6710,7 @@ function doDraw(){
   };
   A.proofSeed=seed;
   drawProofStart({
-    params:{range:[lo,hi],count:n,dup:!!d.dup,excl:excl.slice().sort(function(x,y){return x-y;}),sort:"draw",rosterN:sel.length,namesN:nmap.n},
+    params:{title:title,range:[lo,hi],count:n,dup:!!d.dup,excl:excl.slice().sort(function(x,y){return x-y;}),sort:"draw",rosterN:sel.length,namesN:nmap.n},
     pool:pool.slice(), result:res.slice(), labels:drawLabels(res), seed:seed, algo:"draw-v1"
   });
   renderA();
@@ -6767,6 +6777,7 @@ function memberRuns(gp,sep){
 }
 function renderA(){
   if(!A.result){
+    $("#aResultTitle").textContent="抽签结果";
     $("#aOut").innerHTML='<div class="empty">—</div>';
     $("#aSortRow").style.display="none";
     var m0=$("#aOutMeta"); if(m0)m0.textContent="";
@@ -6775,13 +6786,16 @@ function renderA(){
     return;
   }
   var c=A.cfg;
+  $("#aResultTitle").textContent=c.title||"随机抽签";
+  $("#aOut").classList.toggle("few",A.result.length<=6);
+  var localNames=rosterMap().m;
   $("#aOut").innerHTML=
-    '<div class="rnum">'+A.result.map(function(n,i){var nm=nameOf(n);
+    '<div class="rnum">'+A.result.map(function(n,i){var nm=(c.mapping||{})[n]||localNames[n]||"";
       return '<span class="rcell'+(nm?' mapped':'')+'" data-n="'+n+'">'+(nm?'<span class="rno">'+n+'</span><span class="rname">'+esc(nm)+'</span>':String(n))+'<button class="rx" data-rm="'+i+'">×</button></span>';}).join("")+
     '<div style="margin-top:8px"><small>共 '+A.result.length+' 个 · 排序：'+esc(c.sort)+(A.log&&A.log.length?' · 已剔除 '+A.log.length:'')+'</small></div></div>';
   $("#aOut").setAttribute("data-log",String((A.log||[]).length));
   $("#aSortRow").style.display="";
-  var m=$("#aOutMeta"); if(m)m.textContent="范围 "+c.range+" · "+c.count+" 个";
+  var m=$("#aOutMeta"); if(m)m.textContent=DrawKit.time(c.at||Date.now())+" · 抽中 "+A.result.length+" 个";
   var r=$("#aRun"); if(r)r.textContent="重新抽签";
   if(typeof renderProofLine==="function")renderProofLine();
 }
@@ -6852,6 +6866,23 @@ $("#aRosterClear").addEventListener("click",function(){
   if(!(D.d.rosterSel||[]).length){toast("参与名单已为空");return;}
   applyDrawSel([]); toast("已清空参与名单");
 });
+$("#aAdjust").onclick=function(){
+  var yes=$("#aOut").classList.toggle("editing");
+  this.setAttribute("aria-pressed",String(yes));this.textContent=yes?"完成调整":"调整结果";
+};
+function drawDisplay(action){
+  var c=A.cfg,p=A.proof,rec=p&&p.status==="ok"&&!p.event&&p.record,rev=rec?rec.event_count||0:0;
+  if(!A.result||!A.result.length){toast("暂无结果");return;}
+  var data={
+    title:c.title||"随机抽签",id:rec?rec.id:p&&p.id||recId("DRAW"),at:rec?rec.at:c.at||Date.now(),
+    items:A.result.map(function(n){return {n:n,nm:(c.mapping||{})[n]||""};}),range:c.range.split(/\s*[–-]\s*/),
+    total:(A.pool||[]).length,dup:c.dup==="是",excl:parseExcl(c.excl==="无"?"":c.excl),rev:rev,
+    url:rec?DrawKit.link(rec.id,rev):"",hash:rec?rec.hash:""
+  };
+  if(action==="poster")return exportCard({drawPoster:data});
+  drawStudio({action:action,data:data});
+}
+$("#aDisplay").onclick=function(){drawDisplay("result");};
 $("#aImg").addEventListener("click",function(){
   if(!A.result){toast("先抽签");return;}
   var requested=A.proof&&A.proof.id;
@@ -6874,7 +6905,7 @@ $("#aImg").addEventListener("click",function(){
       cf.push(["今日抽签","第 "+r.seq_day+" 次（今日共 "+r.today_count+" 次）"]);
       cf.push(["记录哈希",String(r.hash||"").slice(0,16)]);
       rec=r.id;
-      qr=drawVerifyUrl(r.id);
+      qr=DrawKit.link(r.id,r.event_count||0);
       qrTitle="抽签存证核验";
       qrCap="扫码核验本次抽签记录（需登录班级身份）";
       qrNote=["存证编号 "+r.id,"记录哈希 "+String(r.hash||"").slice(0,12),"今日第 "+r.seq_day+" 次 · 共 "+r.today_count+" 次"];
@@ -6882,22 +6913,13 @@ $("#aImg").addEventListener("click",function(){
       cf.push(["存证","未存证（"+(st&&st.reason||"网络不可用")+"）"]);
       toast("本次未存证，图片无法核验");
     }
-    var blocks=[{label:"抽签结果",chips:A.result.map(function(n){return {n:n,nm:nameOf(n)};})}];
+    var blocks=[{label:"抽签结果",chips:A.result.map(function(n){return {n:n,nm:(c.mapping||{})[n]||""};})}];
     if(A.log&&A.log.length){
       var lines=A.log.slice(0,8).map(function(e,i){return "#"+(i+1)+" 剔除 "+e.r+(e.add&&e.add.length?" → 补抽 "+e.add.join("、"):"（未补抽）");});
       if(A.log.length>8)lines.push("…还有 "+(A.log.length-8)+" 次");
       blocks.push({label:"剔除重抽",lines:lines});
     }
-    exportCard({
-      title:"随机抽签结果",
-      sub:"Step 1",
-      file:safeName("抽签结果_"+stamp()+"_范围"+c.rangeF+"_抽"+c.count+"个_"+(c.dup==="是"?"允许重复":"不重复")+"_"+c.sort)+".png",
-      rec:rec,
-      config:cf,
-      qr:qr, qrTitle:qrTitle, qrCap:qrCap, qrNote:qrNote,
-      blocks:blocks,
-      foot:"生成时间 "+timeStr()
-    });
+    drawDisplay("poster");
     try{window.__lastDrawExport={rec:rec,config:cf,qr:qr,qrTitle:qrTitle,qrCap:qrCap,qrNote:qrNote,blocks:blocks};}catch(e){}
   });
 });
@@ -7215,7 +7237,7 @@ function recRenderList(j){
       var labels={}; (r.labels||[]).forEach(function(l){labels[l.n]=l.nm;});
       var res=(r.result||[]).map(function(n){return labels[n]?(n+" "+labels[n]):String(n);}).join(" · ");
       var p=r.params||{};
-      var meta="范围 "+(p.range?(p.range[0]+"–"+p.range[1]):"?")+" · 抽 "+(p.count||"?")+" 个"+(p.dup?" · 允许重复":"")+(p.rosterN?(" · 名单 "+p.rosterN+" 人"):"")+(p.namesN?(" · 映射 "+p.namesN+" 项"):"");
+      var meta=(p.title||"随机抽签")+" · 范围 "+(p.range?(p.range[0]+"–"+p.range[1]):"?")+" · 抽 "+(p.count||"?")+" 个"+(p.dup?" · 允许重复":"")+(p.rosterN?(" · 名单 "+p.rosterN+" 人"):"")+(p.namesN?(" · 映射 "+p.namesN+" 项"):"");
       h+='<button type="button" class="rec-item" data-recid="'+esc(r.id)+'">'
         +'<div class="ri-top"><span class="ri-seq">第'+r.seq_day+'次</span><span>'+esc(drawTimeText(r.at))+'</span><span class="rpool" style="margin-left:auto">'+(r.is_mine?"我 · ":"")+esc(r.op_name||"")+'</span></div>'
         +'<div class="ri-meta">'+esc(meta)+'</div>'
@@ -7241,85 +7263,53 @@ function paintQr(cv,text){
     for(var y=0;y<n;y++)for(var x=0;x<n;x++){if(m.m[y][x])ctx.fillRect(off+(x+quiet)*mod,off+(y+quiet)*mod,mod,mod);}
   }catch(e){}
 }
-function openRecordDetail(id){
-  if(!id)return;
-  if(!REC.open){
-    if(!AUTH.ready){toast("请先进入班级");return;}
-    REC.open=true; REC.lastFocus=document.activeElement;
-    $("#recModal").style.display="";
-    try{HIST.openModal("drawrec",function(){closeRecModal();});}catch(e){}
+var drawScreenOpen=null,DRAW_REV=null;
+function drawStudio(options){
+  var owner=currentShareOwner();
+  if(!owner){toast("请先登录班级");return;}
+  if(drawScreenOpen)drawScreenOpen();
+  var el=document.createElement("section"),focus=document.activeElement;
+  el.id="drawStudio"; el.setAttribute("aria-label","抽签");el.setAttribute("role","dialog");
+  var root=el.attachShadow({mode:"open"}),style=document.createElement("style");
+  style.textContent=window.DrawPanelCSS;root.appendChild(style);document.body.appendChild(el);
+  var restore=document.body.style.overflow;document.body.style.overflow="hidden";
+  function guard(){if(owner!==currentShareOwner()||!el.isConnected)throw Error("身份已变化");}
+  function leave(fromHistory){
+    if(!el.isConnected)return;
+    clearInterval(watch);document.removeEventListener("keydown",escape,true);
+    if(controller)controller.destroy();el.remove();drawScreenOpen=null;
+    document.body.style.overflow=restore;if(!fromHistory)HIST.closeModal();
+    if(focus&&focus.isConnected)focus.focus();
   }
-  REC.detailId=id;
-  var b=$("#recBody");
-  if(b)b.innerHTML='<div class="rec-hd"><b>存证核验</b></div><div class="rec-empty">读取中…</div>';
-  drawRpc("draw_record_get",{p_id:id}).then(function(j){
-    if(!j||!j.ok||!j.record)throw new Error((j&&j.reason)||"记录不存在");
-    recRenderDetail(j.record);
-  }).catch(function(e){
-    var bb=$("#recBody"); if(!bb)return;
-    bb.innerHTML='<div class="rec-hd"><b>存证核验</b></div><div class="rec-empty">'+esc((e&&e.message)||"记录不存在")+'</div><div class="rec-acts"><button class="btn" type="button" id="recClose3">关闭</button></div>';
-    var c=$("#recClose3"); if(c)c.addEventListener("click",recUiClose);
+  function escape(e){if(e.key==="Escape"){e.stopImmediatePropagation();controller.back();}}
+  var watch=setInterval(function(){if(currentShareOwner()!==owner)leave();},500);
+  drawScreenOpen=leave;document.addEventListener("keydown",escape,true);
+  HIST.openModal("drawStudio",function(){leave(true);});
+  var controller=window.DrawPanel(root,options,{
+    gen:qrGen,close:leave,copy:function(s){guard();copy(s);},
+    rpc:async function(name,body){
+      guard();var data=await drawRpc(name,body);guard();return data;
+    },
+    saveAll:async function(count,getPage){
+      var pack=await window.DrawArchive(count,getPage,guard),a=document.createElement("a");
+      guard();a.download=pack.name;a.href=URL.createObjectURL(pack.blob);a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);},60000);
+    },
+    save:async function(url,name){
+      guard();
+      if(opt2InWX()&&navigator.share&&navigator.canShare){
+        var file=new File([Uint8Array.from(atob(url.split(",")[1]),function(c){return c.charCodeAt(0);})],name,{type:"image/png"});
+        if(navigator.canShare({files:[file]})){guard();return navigator.share({files:[file]});}
+      }
+      var a=document.createElement("a");a.download=name;a.href=url;a.click();
+      await new Promise(function(r){setTimeout(r,170);});
+    }
   });
+  root.querySelector("button")?.focus();
 }
-function recCheckReplay(r){
-  var el=$("#recReplay"); if(!el)return;
-  try{
-    var p=r.params||{};
-    var got=drawV1(r.pool||[],Number(p.count)||0,!!p.dup,r.seed);
-    var want=(r.result||[]).slice();
-    var ok=got.length===want.length;
-    for(var i=0;ok&&i<want.length;i++){if(got[i]!==want[i])ok=false;}
-    el.textContent="复算 "+(ok?"✓ 一致":"✗ 不一致");
-    el.className="rec-badge "+(ok?"ok":"bad");
-  }catch(e){el.textContent="复算 ✗ 失败";el.className="rec-badge bad";}
-}
-function recCheckHash(r){
-  var el=$("#recHash"); if(!el)return;
-  var canon=String(r.canon||"");
-  if(!canon||!window.crypto||!crypto.subtle){el.textContent="哈希 · 浏览器不支持";el.className="rec-badge";return;}
-  try{
-    crypto.subtle.digest("SHA-256",new TextEncoder().encode(canon)).then(function(ab){
-      var hx=""; new Uint8Array(ab).forEach(function(x){hx+=("0"+x.toString(16)).slice(-2);});
-      var ok=hx===String(r.hash||"");
-      el.textContent="哈希 "+(ok?"✓ 自检通过":"✗ 不一致");
-      el.className="rec-badge "+(ok?"ok":"bad");
-    },function(){el.textContent="哈希 · 校验失败";el.className="rec-badge bad";});
-  }catch(e){el.textContent="哈希 · 校验失败";el.className="rec-badge bad";}
-}
-function recRenderDetail(r){
-  var b=$("#recBody"); if(!b)return;
-  var p=r.params||{};
-  var labels={}; (r.labels||[]).forEach(function(l){labels[l.n]=l.nm;});
-  var h='<button type="button" class="rec-back" id="recBack">‹ 返回列表</button>';
-  h+='<div class="rec-hd" style="padding-right:36px"><b>存证核验</b><span class="rpool">'+(r.is_mine?"我发起":"")+'</span></div>';
-  h+='<div class="rec-kv"><span class="k">存证编号</span><span class="v">'+esc(r.id)+'</span></div>';
-  h+='<div class="rec-kv"><span class="k">存证时间</span><span class="v">'+esc(drawTimeFull(r.at))+'（服务器）</span></div>';
-  h+='<div class="rec-kv"><span class="k">抽签人</span><span class="v">'+esc(r.op_name||"")+(r.op_seat!=null?"（座号 "+r.op_seat+"）":"")+'</span></div>';
-  h+='<div class="rec-kv"><span class="k">今日抽签</span><span class="v">第 '+r.seq_day+' 次（全班今日共 '+r.today_count+' 次）</span></div>';
-  h+='<div class="rec-kv"><span class="k">参数</span><span class="v">范围 '+(p.range?(p.range[0]+"–"+p.range[1]):"?")+' · 抽 '+(p.count||"?")+' 个'+(p.dup?" · 允许重复":" · 不重复")+(p.excl&&p.excl.length?(" · 排除 "+p.excl.join(",")):"")+(p.rosterN?(" · 参与名单 "+p.rosterN+" 人"):"")+(p.namesN?(" · 名称映射 "+p.namesN+" 项"):"")+'</span></div>';
-  h+='<div class="rec-kv" style="border-bottom:0;padding-top:8px"><span class="k">初始结果</span><span class="v">按抽取顺序</span></div>';
-  h+='<div class="rec-chips">'+(r.result||[]).map(function(n){return '<span class="rec-chip"><i>'+esc(n)+'</i>'+(labels[n]!=null?esc(labels[n]):"")+'</span>';}).join("")+'</div>';
-  var evs=r.events||[];
-  if(evs.length){
-    h+='<div class="rec-kv" style="border-bottom:0;padding-top:8px"><span class="k">剔除重抽</span><span class="v">'+evs.length+' 条</span></div><ul class="rec-tl">';
-    evs.forEach(function(ev){
-      var txt=ev.kind==="remove"?("剔除 "+ev.n+(ev.added!=null?(" → 补抽 "+ev.added):"（未补抽）")):ev.kind==="reset"?"重置本轮":esc(ev.kind);
-      h+='<li>'+esc(drawTimeText(ev.at))+' · '+esc(txt)+'</li>';
-    });
-    h+='</ul>';
-  }
-  h+='<div class="rec-check"><span class="rec-badge" id="recReplay">复算 · 校验中…</span><span class="rec-badge" id="recHash">哈希 · 校验中…</span></div>';
-  h+='<div class="rec-kv"><span class="k">算法</span><span class="v">'+esc(r.algo||"")+' · 种子 '+esc(r.seed||"")+'</span></div>';
-  h+='<div class="rec-kv"><span class="k">记录哈希</span><span class="v" style="font-size:11px;line-height:1.5">'+esc(r.hash||"")+'</span></div>';
-  if(r.prev_hash)h+='<div class="rec-kv"><span class="k">前序哈希</span><span class="v" style="font-size:11px;line-height:1.5">'+esc(r.prev_hash)+'</span></div>';
-  h+='<div class="rec-qr"><canvas id="recQr" width="132" height="132"></canvas><div class="qr-side"><b>核验链接</b>'+esc(drawVerifyUrl(r.id))+'<br><br>本班同学登录后扫码/打开链接即可核对本次记录与哈希。</div></div>';
-  h+='<div class="rec-acts"><button type="button" class="btn" id="recCopyLink">复制核验链接</button><button type="button" class="btn" id="recClose2">关闭</button></div>';
-  b.innerHTML=h;
-  paintQr($("#recQr"),drawVerifyUrl(r.id));
-  recCheckReplay(r); recCheckHash(r);
-  var bk=$("#recBack"); if(bk)bk.addEventListener("click",function(){ openRecModal(REC.scope); });
-  var cl=$("#recClose2"); if(cl)cl.addEventListener("click",recUiClose);
-  var cp=$("#recCopyLink"); if(cp)cp.addEventListener("click",function(){copy(drawVerifyUrl(r.id));});
+function openRecordDetail(id,rev){
+  if(REC.open){closeRecModal(); HIST.modal=null; HIST.modalFn=null; history.replaceState({zqTab:CURTAB},"");}
+  drawStudio({id:id,rev:rev});
 }
 var DRAW_PENDING_VERIFY="";
 /* 深链 #verify=<id>：登录前/页面渲染前先把 id 收进内存并从 URL 去掉 hash（避免关闭弹层时
@@ -7339,7 +7329,7 @@ function drawHandleVerifyHash(){
   if(!ready){setTimeout(drawHandleVerifyHash,600);return true;}
   if(REC.open&&REC.detailId===id){DRAW_PENDING_VERIFY="";return true;}
   DRAW_PENDING_VERIFY="";
-  openRecordDetail(id);
+  openRecordDetail(id,DRAW_REV);DRAW_REV=null;
   return true;
 }
 /* ---------- 绑定 ---------- */
@@ -11622,6 +11612,7 @@ var CTAPPLINK=(function(){
       if(segs.length!==2)return fail("bad_path");
       var id=dec(segs[1]);
       if(id===null||id.length>MAX_ID||!DRAW_ID.test(id))return fail("bad_id");
+      if(qmap.rev!==undefined){if(!/^(0|[1-9]\d{0,8})$/.test(qmap.rev))return fail("bad_id");out.rev=Number(qmap.rev);}
       out.id=id.toLowerCase();
     }else if(type==="notice"){
       if(segs.length!==2)return fail("bad_path");
@@ -11764,7 +11755,7 @@ var CTAPPLINK=(function(){
 
   /* ---------------- 目标分发 ---------------- */
   function ready(){
-    try{return !!(window.AUTH&&AUTH.ready);}catch(e){return false;}
+    try{return !!AUTH.ready;}catch(e){return false;}
   }
   function stripPath(){
     try{history.replaceState(history.state||null,"",ORIGIN+"/");}catch(e){}
@@ -11851,7 +11842,7 @@ var CTAPPLINK=(function(){
     try{
       if(p.type==="draw"){
         if(typeof drawHandleVerifyHash!=="function"||typeof DRAW_PENDING_VERIFY==="undefined"){S.busy=false;setTimeout(attempt,600);return;}
-        DRAW_PENDING_VERIFY=p.id;
+        DRAW_REV=p.rev==null?null:p.rev; DRAW_PENDING_VERIFY=p.id;
         var handled=drawHandleVerifyHash();
         if(handled===false){S.busy=false;setTimeout(attempt,600);return;}
         finish();
@@ -15272,8 +15263,8 @@ try{window.VOTE=VOTE;}catch(e){}
   function drawLastSave(){
     try{
       if(typeof A==="undefined"||!A||!A.result||!A.result.length)return;
-      var o={at:Date.now(),proofRef:A.proof&&A.proof.id||"",result:A.result.slice(0,80),pool:(A.pool||[]).slice(0,300),
-        cfg:{range:(A.cfg&&A.cfg.range)||"",count:(A.cfg&&A.cfg.count)||"",dup:(A.cfg&&A.cfg.dup)||"否",sort:(A.cfg&&A.cfg.sort)||"按抽取顺序"}};
+      var o={at:Date.now(),proofRef:A.proof&&A.proof.id||"",result:A.result.slice(0,1000),pool:(A.pool||[]).slice(0,1000),
+        cfg:{title:A.cfg.title,at:A.cfg.at,mapping:A.cfg.mapping,excl:A.cfg.excl,range:(A.cfg&&A.cfg.range)||"",count:(A.cfg&&A.cfg.count)||"",dup:(A.cfg&&A.cfg.dup)||"否",sort:(A.cfg&&A.cfg.sort)||"按抽取顺序"}};
       localStorage.setItem(LS_LAST,JSON.stringify(o));
     }catch(e){}
   }
@@ -15299,8 +15290,8 @@ try{window.VOTE=VOTE;}catch(e){}
       A.proofOrder=null;A.proofSeed=null;
       A.result=last.result.slice();
       A.pool=last.pool&&last.pool.length?last.pool.slice():null;
-      A.cfg={range:last.cfg.range||"",rangeF:"",count:last.cfg.count||"",dup:last.cfg.dup||"否",
-        excl:"无",sort:last.cfg.sort||"按抽取顺序",pool:String(A.pool?A.pool.length:last.result.length),rosterN:0};
+      A.cfg={title:last.cfg.title,at:last.cfg.at,mapping:last.cfg.mapping,range:last.cfg.range||"",rangeF:"",count:last.cfg.count||"",dup:last.cfg.dup||"否",
+        excl:last.cfg.excl||"无",sort:last.cfg.sort||"按抽取顺序",pool:String(A.pool?A.pool.length:last.result.length),rosterN:0};
       A.log=[]; A.removed=[];
       if(typeof renderA==="function")renderA();
       toast("已恢复上次结果");

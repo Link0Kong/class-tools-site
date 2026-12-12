@@ -56,7 +56,8 @@ def app_css():
 
 
 def app_js():
-    return APP_JS.read_text(encoding="utf-8")
+    import runpy
+    return runpy.run_path(str(TOOLS / 'build_static_assets.py'))['app_script']().decode('utf-8')
 
 
 def notice_tpl_b64(text=None):

@@ -45,11 +45,12 @@ sys.path.insert(0, DRAWQA)
 import _cdp          # noqa: E402
 import draw_canon    # noqa: E402
 
-SHOTS = os.path.join(DRAWQA, "shots")
+OUTPUT = os.environ.get("DRAW_QA_OUTPUT", DRAWQA)
+SHOTS = os.path.join(OUTPUT, "shots")
 os.makedirs(SHOTS, exist_ok=True)
-REPORT = os.path.join(DRAWQA, "report_mock.json")
+REPORT = os.path.join(OUTPUT, "report_mock.json")
 # 并行会话可能同时编辑 tools/index.html：测试固定跑「当前 index.html 的快照」，报告记录 sha256
-SNAPSHOT = os.path.join(DRAWQA, "index_drawsnapshot.html")
+SNAPSHOT = os.path.join(OUTPUT, "index_drawsnapshot.html")
 PAGE_PATH = "/tests/_draw_qa/index_drawsnapshot.html"
 SNAPSHOT_SHA = [""]
 
@@ -209,7 +210,7 @@ class MockCloud(object):
             return {"ok": True}
         if name == "draw_record_create":
             return self.rpc_create(body)
-        if name == "draw_record_get":
+        if name in ("draw_record_get","draw_schedule_get"):
             return self.rpc_get(body)
         if name == "draw_record_list":
             return self.rpc_list(body)
@@ -258,6 +259,7 @@ class MockCloud(object):
                 body.get("p_params"), body.get("p_pool"), body.get("p_result"), body.get("p_labels"))
         except draw_canon.BadParam as exc:
             return {"ok": False, "reason": str(exc)}
+        params["title"]=body["p_params"].get("title","随机抽签")
         with self.lock:
             if rid in self.records:
                 rec = self.records[rid]
@@ -402,6 +404,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
 
     def do_GET(self):
+        if self.path.split("?")[0] == PAGE_PATH:
+            self.send_response(200)
+            self.send_header("Content-Type","text/html; charset=utf-8")
+            self.end_headers()
+            with open(SNAPSHOT,"rb") as f:
+                self.wfile.write(f.read())
+            return
         if self.path.startswith("/__mock/state"):
             return self._json(MOCK.snapshot())
         if self.path.startswith("/__mock/cb/"):
@@ -528,8 +537,8 @@ def init_js():
 def make_snapshot():
     """把当前 tools/index.html 复制成测试快照（并行会话仍在编辑，测试只针对快照）。"""
     src = os.path.join(ROOT, "index.html")
-    with open(src, "rb") as fh:
-        data = fh.read()
+    import _source_utils
+    data = _source_utils.page_bytes(src)
     tmp = SNAPSHOT + ".tmp"
     with open(tmp, "wb") as fh:
         fh.write(data)
@@ -637,6 +646,16 @@ def wait_idle(pg, sec=0.25):
 # ============================================================
 # 主流程
 # ============================================================
+PANEL = "document.querySelector('#drawStudio')?.shadowRoot"
+def panel_has(pg,text):
+    return pg.wait_for(PANEL+".textContent.includes("+jsq(text)+")",10)
+
+
+def close_panel(pg):
+    ev(pg, PANEL+".querySelector('#back').click()")
+    pg.sleep(0.3)
+
+
 def run(pg, port):
     # ---------------- A. 启动 / 静态 ----------------
     ok = pg.wait_for("document.body.classList.contains('auth-pending')===false && typeof DRAWPROOF!=='undefined'", 25)
@@ -735,8 +754,8 @@ def run(pg, port):
     T("C4 create 请求 p_seed 为 16 位小写 hex", bool(seed1 and re.match(r"^[0-9a-f]{16}$", seed1)), seed1)
     T("C5 create 请求 p_algo=draw-v1", cre.get("p_algo") == "draw-v1")
     params = cre.get("p_params") or {}
-    T("C6 p_params 白名单键齐全（range/count/dup/excl/sort/rosterN/namesN）",
-      set(params.keys()) == {"range", "count", "dup", "excl", "sort", "rosterN", "namesN"},
+    T("C6 p_params 白名单键齐全，默认名称随机抽签",
+      set(params.keys()) == {"range", "count", "dup", "excl", "sort", "rosterN", "namesN", "title"} and params["title"]=="随机抽签",
       str(sorted(params.keys())))
     T("C7 p_params 值：range[1,70] / count=10 / dup=false / sort=draw",
       params.get("range") == [1, 70] and params.get("count") == 10 and params.get("dup") is False
@@ -817,7 +836,7 @@ def run(pg, port):
         T("D7 参数区 名称映射=70 项", cfg.get("名称映射") == "70 项", str(cfg.get("名称映射")))
         T("D8 参数区其它项齐全（范围/个数/允许重复/排除/排序/可用池）",
           all(k in cfg for k in ("范围", "抽取个数", "允许重复", "排除序号", "结果排序", "可用池")))
-        want_qr = "https://tool.furina.fun/l/draw/" + rid2
+        want_qr = "https://tool.furina.fun/l/draw/" + rid2 + "?rev=0"
         T("D9 QR=本站核验深链（非本站域名回退 tool.furina.fun）", eo.get("qr") == want_qr, str(eo.get("qr")))
         T("D10 qrTitle=抽签存证核验", eo.get("qrTitle") == "抽签存证核验")
         T("D11 qrCap=扫码核验本次抽签记录（需登录班级身份）",
@@ -828,22 +847,20 @@ def run(pg, port):
         chips = (blocks[0] or {}).get("chips") if blocks else None
         T("D13 抽签结果 chips 10 个且带名称",
           bool(chips) and len(chips) == 10 and all(c.get("nm", "").startswith("第") for c in chips))
-        T("D14 导出文件名规范（抽签结果_YYYYMMDD-HHMM_范围…png）",
-          wait_dl(pg, dl_before) and any(
-              re.match(r"^抽签结果_\d{8}-\d{4}_范围1-70_抽10个_不重复_按抽取顺序\.png$", n)
-              for n in dl_names(pg)),
-          str(dl_names(pg)[-1:]))
+        ev(pg,PANEL+".querySelector('#save').click()")
+        T("D14 文件名含名称、时间与页码", wait_dl(pg,dl_before) and any(
+              re.match(r"^抽签_随机抽签_\d{14}_001\.png$", n) for n in dl_names(pg)), str(dl_names(pg)[-1:]))
         texts = drawn_texts(pg)
-        T("D15 导出图实际渲染「抽签存证核验」标题（canvas 文本）", "抽签存证核验" in texts)
-        T("D16 导出图实际渲染 存证编号（canvas 文本）",
-          any(t == "存证编号 " + rid2 for t in texts), str([t for t in texts if "存证编号" in t][:2]))
-        T("D17 导出图实际渲染 记录哈希（canvas 文本）",
-          any(t == "记录哈希 " + rec2["hash"][:12] for t in texts), str([t for t in texts if "记录哈希" in t][:2]))
+        T("D15 标题和核验提示", "随机抽签" in texts and any("扫码核对" in s for s in texts))
+        T("D16 实际渲染存证编号", any(rid2 in s for s in texts))
+        T("D17 实际渲染摘要", any(rec2["hash"][:16] in s for s in texts))
+        close_panel(pg)
     pg.screenshot(os.path.join(SHOTS, "draw_after_proof_430.png"))
 
     # ---------------- E. 剔除重抽事件（§3.2 事件链） ----------------
     n_ev = len(MOCK.reqs("draw_event_append"))
     removed_n = ev(pg, "(function(){var e=document.querySelector('#aOut .rcell');return e?Number(e.getAttribute('data-n')):null;})()")
+    click(pg,"#aAdjust")
     click(pg, "#aOut .rcell .rx")
     pg.sleep(0.6)
     evs = MOCK.reqs("draw_event_append")
@@ -883,9 +900,10 @@ def run(pg, port):
     want_line = "#1 剔除 %s → 补抽 %s" % (evb.get("p_n"), evb.get("p_added"))
     T("E10 剔除块内容「#1 剔除 x → 补抽 y」", bool(rm_lines and rm_lines[0] == want_line), str(rm_lines))
     T("E11 带剔除时 QR 存证信息仍保留（qrNote 3 行，统一内容链接）",
-      (eo2 or {}).get("qr") == "https://tool.furina.fun/l/draw/" + rid2,
+      (eo2 or {}).get("qr") == "https://tool.furina.fun/l/draw/" + rid2 + "?rev=1",
       str((eo2 or {}).get("qr")))
 
+    close_panel(pg)
     # ---------------- F. 重置本轮（reset 事件 + 清空） ----------------
     click(pg, "#aReset")
     pg.sleep(0.7)
@@ -929,40 +947,14 @@ def run(pg, port):
       "第1次" in text_of(pg, "#recBody"), text_of(pg, "#recBody")[:80])
     # 打开详情
     click(pg, '#recBody [data-recid="%s"]' % rid2)
-    ok = pg.wait_for("(function(){var b=document.getElementById('recBody');return b&&b.textContent.indexOf('存证编号')>=0;})()", 10)
-    T("G13 点击记录打开存证核验详情", ok)
-    detail = text_of(pg, "#recBody")
-    T("G14 详情：存证编号 = 记录 id", rid2 in detail)
-    T("G15 详情：存证时间（服务器 · 精确到秒）",
-      "存证时间" in detail and bool(re.search(r"存证时间\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", detail)))
-    T("G16 详情：抽签人姓名（+座号可空）", "抽签人" in detail and TEST_NAME in detail)
-    T("G17 详情：今日抽签 第 8 次（全班今日共 8 次）",
-      ("第 8 次" in detail) and ("全班今日共 8 次" in detail))
-    T("G18 详情：参数（范围 1–70 / 抽 10 个 / 不重复 / 名称映射 70 项）",
-      "范围 1–70" in detail and "抽 10 个" in detail and "不重复" in detail and "名称映射 70 项" in detail)
-    T("G19 详情：初始结果 chips 10 个（带名称）",
-      count(pg, "#recBody .rec-chip") == 10 and ("第%d组" % rec2["result"][0]) in text_of(pg, "#recBody"))
-    T("G20 详情：剔除重抽时间线 1 条", "剔除重抽" in detail and "剔除" in detail and "补抽" in detail)
-    pg.wait_for("document.getElementById('recReplay').textContent.indexOf('✓')>=0", 8)
-    T("G21 算法自检：复算 ✓ 一致（draw-v1 seed+pool）",
-      "✓" in text_of(pg, "#recReplay") and "一致" in text_of(pg, "#recReplay"), text_of(pg, "#recReplay"))
-    T("G22 哈希自检：哈希 ✓ 自检通过（crypto.subtle 复算 canon）",
-      "✓" in text_of(pg, "#recHash") and "自检" in text_of(pg, "#recHash"), text_of(pg, "#recHash"))
-    T("G23 详情：算法 draw-v1 + 种子明文", "draw-v1" in detail and rec2["seed"] in detail)
-    T("G24 详情：完整记录哈希", rec2["hash"] in detail)
-    T("G25 详情：核验链接 /l/draw/ + 二维码 canvas",
-      ("https://tool.furina.fun/l/draw/" + rid2) in detail and count(pg, "#recQr") == 1)
-    pg.screenshot(os.path.join(SHOTS, "rec_detail_430.png"))
-    T("G26 返回列表按钮", click(pg, "#recBack"))
-    T("G27 返回后重建列表（保持「全部」筛选 9 条）",
-      pg.wait_for("document.querySelectorAll('#recBody .rec-item').length===9", 10),
-      "items=%s" % count(pg, "#recBody .rec-item"))
-    # 关闭弹层
-    click(pg, "#recClose")
-    pg.sleep(0.4)
-    T("G28 关闭记录弹层且 history 回退（modal 状态清除）",
-      (not modal_open(pg, "recModal")) and
-      ev(pg, "(function(){try{return !(history.state&&history.state.modal);}catch(e){return false;}})()"))
+    T("G13 独立核验页加载", panel_has(pg,"复算一致"))
+    detail = ev(pg,PANEL+".textContent")
+    for i, expected in enumerate([rid2, "实际开奖", "当日第 8 次", TEST_NAME, "抽签规则", "不重复", "原始结果",
+                                  "剔除", "补抽", "重置本轮", "draw-v1", rec2["hash"], rec2["seed"], "复算一致"]):
+        T("G%d 详情含 %s" % (14+i,expected),expected in detail)
+    T("G28 详情含核验码和复制链接",ev(pg,"!!"+PANEL+".querySelector('#qr')&&!!"+PANEL+".querySelector('#copyLink')"))
+    close_panel(pg)
+    T("G28b 关闭独立页后列表已关闭",not modal_open(pg,"recModal"))
 
     # 重新抽签两次（供深链/篡改用）
     click(pg, "#aRun")
@@ -979,79 +971,34 @@ def run(pg, port):
     pg.sleep(0.2)
     pg.navigate(page_url(port)+"#verify="+id_b)
     pg.wait_load(25)
-    ok = pg.wait_for("(function(){var e=document.getElementById('recModal');return e&&e.style.display!=='none'&&"
-                     "document.getElementById('recBody').textContent.indexOf(%s)>=0;})()" % jsq(id_b), 20)
-    T("H1 #verify=<id> 深链登录后自动打开存证核验", ok)
-    T("H2 深链详情含编号与哈希", id_b in text_of(pg, "#recBody") and rec_b["hash"] in text_of(pg, "#recBody"))
-    pg.wait_for("document.getElementById('recReplay').textContent.indexOf('✓')>=0", 8)
-    T("H3 深链详情复算/哈希自检双 ✓",
-      "✓" in text_of(pg, "#recReplay") and "✓" in text_of(pg, "#recHash"))
-    # 关闭：同一 evaluate 内点击并读状态（关闭同步生效；随后 history.back 不得重开）
-    closed_now = ev(pg, "(function(){var e=document.getElementById('recClose2');if(!e)return false;"
-                        "e.click();return document.getElementById('recModal').style.display==='none';})()")
-    pg.sleep(0.8)
-    h4_hash = ev(pg, "(function(){return String(location.hash||'');})()")
-    h4_open = ev(pg, "(function(){var e=document.getElementById('recModal');return !!e&&getComputedStyle(e).display!=='none';})()")
-    T("H4a ①点详情「关闭」：核验弹层关闭", closed_now)
-    T("H4b ④关闭后 URL 无 #verify= hash", h4_hash == "", "hash=%r" % h4_hash)
-    T("H4c ⑤关闭 800ms 后不自动重开", not h4_open)
-    # ⑥ 再次手动设置 location.hash → hashchange 路径仍能打开
-    ev(pg, "location.hash='#verify='+%s;true" % jsq(id_b))
-    ok = pg.wait_for("(function(){var e=document.getElementById('recModal');return e&&e.style.display!=='none'&&"
-                     "document.getElementById('recBody').textContent.indexOf(%s)>=0;})()" % jsq(id_b), 15)
-    T("H4d ⑥手动设置 location.hash=#verify= 仍能打开（hashchange 路径）", ok)
-    # ② Esc 关闭：不得重开
-    esc_closed = ev(pg, "(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));"
-                        "return document.getElementById('recModal').style.display==='none';})()")
-    pg.sleep(0.8)
-    esc_reopen = ev(pg, "(function(){var e=document.getElementById('recModal');return !!e&&getComputedStyle(e).display!=='none';})()")
-    esc_hash = ev(pg, "(function(){return String(location.hash||'');})()")
-    T("H4e ②Esc 关闭核验弹层", esc_closed)
-    T("H4f Esc 关闭后 800ms 不重开且 URL 无 hash", (not esc_reopen) and esc_hash == "",
-      "hash=%r 重开=%s" % (esc_hash, esc_reopen))
-    # ③ 浏览器返回键：重新打开 → history.back()（popstate 路径）应关闭而不是重开
-    ev(pg, "location.hash='#verify='+%s;true" % jsq(id_b))
-    ok = pg.wait_for("document.getElementById('recBody')&&document.getElementById('recBody').textContent.indexOf(%s)>=0" % jsq(id_b), 15)
-    T("H4g 浏览器返回键用例：先重新打开详情", ok)
-    ev(pg, "history.back();true")
-    pg.sleep(0.9)
-    back_open = ev(pg, "(function(){var e=document.getElementById('recModal');return !!e&&getComputedStyle(e).display!=='none';})()")
-    back_alive = ev(pg, "typeof DRAWPROOF!=='undefined'")
-    T("H4h ③浏览器返回键关闭详情（不重开、仍在本页）", back_alive and not back_open,
-      "重开=%s 页面存活=%s" % (back_open, back_alive))
-    # 不存在的记录（整页新加载，避免上一次弹层/历史干扰）
-    pg.navigate("about:blank")
-    pg.sleep(0.2)
+    T("H1 深链打开独立页", panel_has(pg,"核验通过"))
+    T("H2 深链编号和完整哈希", panel_has(pg,id_b) and panel_has(pg,rec_b["hash"]))
+    T("H3 深链复算",panel_has(pg,"复算一致"))
+    close_panel(pg)
+    for action in ["document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))","history.back()"]:
+        pg.sleep(.8)
+        T("H4 关闭后不自动重开",ev(pg,"!document.querySelector('#drawStudio')&&!location.hash.startsWith('#verify=')"))
+        ev(pg,"location.hash='#verify='+%s;true" % jsq(id_b))
+        T("H4 hashchange 仍能打开",panel_has(pg,id_b))
+        ev(pg,action)
+        pg.sleep(.8)
+        T("H4 退出 "+action, ev(pg,"!document.querySelector('#drawStudio')&&!location.hash.startsWith('#verify=')"))
     pg.navigate(page_url(port)+"#verify=dnonexistent0001")
-    pg.wait_load(25)
-    ok = pg.wait_for("(function(){var b=document.getElementById('recBody');return b&&b.textContent.indexOf('记录不存在')>=0;})()", 20)
-    T("H5 #verify=不存在的记录给出中文提示（记录不存在）", ok, text_of(pg, "#recBody")[:80])
+    T("H5 不存在的记录", panel_has(pg,"记录不存在"))
 
     # ---------------- I. 哈希/复算篡改检测（负例） ----------------
     pg.navigate(page_url(port))
     pg.wait_load(25)
-    pg.wait_for("document.body.classList.contains('auth-pending')===false && typeof DRAWPROOF!=='undefined'", 25)
-    MOCK.tamper_hash = 1
-    click(pg, "#aRun")
-    wait_proof(pg, "ok", 15)
-    id_t1 = state(pg)["proof"]["id"]
-    ev(pg, "window.DRAWPROOF.openVerify(%s);true" % jsq(id_t1))
-    ok = pg.wait_for("(function(){var e=document.getElementById('recHash');return e&&e.textContent.indexOf('✗')>=0;})()", 10)
-    T("I1 篡改 hash：哈希自检 ✗ 不一致", ok, text_of(pg, "#recHash"))
-    T("I2 篡改 hash 但 canon 未变：复算仍 ✓", "✓" in text_of(pg, "#recReplay"), text_of(pg, "#recReplay"))
-    click(pg, "#recClose2")
-    pg.sleep(0.4)
-    MOCK.tamper_result = 1
-    click(pg, "#aRun")
-    wait_proof(pg, "ok", 15)
-    id_t2 = state(pg)["proof"]["id"]
-    ev(pg, "window.DRAWPROOF.openVerify(%s);true" % jsq(id_t2))
-    ok = pg.wait_for("(function(){var e=document.getElementById('recReplay');return e&&e.textContent.indexOf('✗')>=0;})()", 10)
-    T("I3 篡改 result（canon/hash 自洽）：复算 ✗ 不一致", ok, text_of(pg, "#recReplay"))
-    T("I4 篡改 result 但 hash 与 canon 自洽：哈希 ✓ 自检通过", "✓" in text_of(pg, "#recHash"), text_of(pg, "#recHash"))
-    click(pg, "#recClose2")
-    pg.sleep(0.4)
-
+    pg.wait_for("typeof DRAWPROOF!=='undefined'",25)
+    for key,reason in [("tamper_hash","存证内容与哈希不一致"),("tamper_result","原始结果复算不一致")]:
+        setattr(MOCK,key,1)
+        click(pg,"#aRun")
+        wait_proof(pg,"ok",15)
+        rid=state(pg)["proof"]["id"]
+        ev(pg,"window.DRAWPROOF.openVerify(%s);true"%jsq(rid))
+        T("I 发现异常 "+key,panel_has(pg,reason))
+        T("I 不展示错误结果或核验码 "+key,ev(pg,"!"+PANEL+".querySelector('#qr,#grid')"))
+        close_panel(pg)
     # ---------------- J. 失败降级「未存证」（§3.3） ----------------
     MOCK.fail_create = True
     click(pg, "#aRun")
@@ -1066,12 +1013,13 @@ def run(pg, port):
     eo = export_obj(pg)
     T("J3 未存证仍可导出（降级不阻塞）", ok and bool(eo))
     cfg = {str(k): v for k, v in ((eo or {}).get("config") or [])}
-    T("J4 参数区「存证=未存证（网络不可用）」", cfg.get("存证") == "未存证（网络不可用）", str(cfg.get("存证")))
+    T("J4 参数区保留云端失败原因", cfg.get("存证") == "未存证（存证失败，请重试）", str(cfg.get("存证")))
     T("J5 未存证导出不带 QR", not (eo or {}).get("qr"))
-    T("J6 未存证导出 rec 回退 DRAW- 编号", str((eo or {}).get("rec") or "").startswith("DRAW-"), str((eo or {}).get("rec")))
+    T("J6 未存证导出保留本轮编号", (eo or {}).get("rec")==state(pg)["proof"]["id"], str((eo or {}).get("rec")))
     T("J7 导出前 toast「本次未存证，图片无法核验」", "本次未存证，图片无法核验" in text_of(pg, "#toast"),
       text_of(pg, "#toast"))
     T("J8 未存证导出图不渲染核验标题", "抽签存证核验" not in drawn_texts(pg))
+    close_panel(pg)
     MOCK.fail_create = False
     pg.screenshot(os.path.join(SHOTS, "proof_failed_430.png"))
 
@@ -1092,6 +1040,7 @@ def run(pg, port):
     T("K4 pending 超时导出不带 QR", not (eo or {}).get("qr"))
     T("K5 未返回前状态行不误报成功（仍为存证中）",
       "存证中" in text_of(pg, "#aProof"), text_of(pg, "#aProof"))
+    close_panel(pg)
     MOCK.hang_create = 0
 
     # ---------------- L. draw-v1 固定测试向量（契约 §2） ----------------
@@ -1190,7 +1139,7 @@ def main():
     MOCK.seed()
     port = free_port()
     srv = start_server(port)
-    b = _cdp.Browser(window=(430, 900))
+    b = _cdp.Browser(window=(430, 900),extra_flags=["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"])
     try:
         pg = b.new_page("about:blank")
         pg.set_device(430, 900, 2.0, True, True)
