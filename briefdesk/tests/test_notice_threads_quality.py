@@ -22,6 +22,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
@@ -282,6 +283,95 @@ class QualityTimeProtectionTest(_TempFileCase):
              "items": [{"kind": "text", "time": "11-12 10:00", "text": "每日 07:30 前私发导员请假"}]}
         out = self._run(g, {"isNotice": True, "confidence": 0.95, "isNoticeNote": ""})
         self.assertEqual(out.get("recurrence"), {"freq": "daily", "time": "07:30"})
+
+
+class SignupReviewTest(_TempFileCase):
+    start = "2026-12-10T17:30:00+08:00"
+    end = "2026-12-10T20:30:00+08:00"
+    event = "2026-12-11T09:00:00+08:00"
+
+    def card(self, text, **fields):
+        return dict({"id": "test", "title": "冬季读书分享活动", "group": "测试群", "source": "测试来源",
+                     "signupStart": self.start, "eventAt": self.event,
+                     "items": [{"kind": "text", "text": text, "time": "2026-12-09 10:00"}]}, **fields)
+
+    def test_signup_window_survives_quality_and_activity_start(self):
+        for sep in ("‑", "‐", "～", "－", "–", "-"):
+            with self.subTest(sep=sep):
+                g = self.card("报名时间：12月10日17：30" + sep + "20：30，报满即止。",
+                              deadline=self.start, eventAt=self.start, deadlineAction="报名截止")
+                self.use_quality({"test": {"result": {"deadline": None, "signupEnd": None}}})
+                bnb.apply_quality([g])
+                bnb.reconcile_signup_times([g])
+                bnb._drop_passed_signup_end([g])
+                self.assertEqual(g["signupEnd"], self.end)
+                self.assertEqual(g["expireAt"], self.end)
+                self.assertNotIn("deadline", g)
+                self.assertNotIn("deadlineAction", g)
+
+    def test_capacity_only_and_real_submission_cutoff(self):
+        text = "报名时间：12月10日17:30，额满即止。"
+        midnight = "2026-12-10T23:59:00+08:00"
+        cap = self.card(text, deadline=midnight)
+        task = self.card(text + "请于12月10日23:59前提交材料。", deadline=midnight)
+        close = self.card("报名截止时间：12月10日17:30。", deadline=self.start)
+        bnb.reconcile_signup_times([cap, task, close])
+        self.assertNotIn("deadline", cap)
+        self.assertEqual(task["deadline"], midnight)
+        self.assertEqual(close["deadline"], self.start)
+
+    def test_correction_removes_unsupported_close_only_in_generated_text(self):
+        text = "时间更正，报名时间：12月10日17:30。活动时间：12月11日到12月15日。"
+        g = self.card(text, deadline=self.end, signupEnd=self.end, deadlineAction="报名截止",
+                      aiSummary="12-10 17:30开始报名、20:30截止。", aiPoints=["读书分享", "20:30截止"],
+                      aiSegments=[{"type": "报名", "text": "报名截止12-10 20:30，携带学生证。"}])
+        explicit = self.card(text + "报名截至20:30。", deadline=self.end, signupEnd=self.end,
+                             deadlineAction="报名截止")
+        bnb.reconcile_signup_times([g, explicit])
+        self.assertNotIn("signupEnd", g)
+        self.assertNotIn("deadline", g)
+        self.assertEqual(g["aiSummary"], "12-10 17:30开始报名。")
+        self.assertEqual(g["aiPoints"], ["读书分享"])
+        self.assertEqual(g["aiSegments"][0]["text"], "携带学生证。")
+        self.assertEqual(g["items"][0]["text"], text)
+        self.assertEqual(explicit["signupEnd"], self.end)
+
+    def test_later_action_protected_without_changing_windows_or_manual_expiry(self):
+        windows = [{"start": self.start, "end": self.end}, {"start": self.event, "end": self.event}]
+        multi = self.card("报名时间：12月10日17:30。", signupWindows=windows,
+                          eventAt=self.start, signupEnd=self.event)
+        task = self.card("提交材料", eventAt=self.start, deadline=self.event)
+        manual = self.card("提交材料", id="manual", eventAt=self.start, deadline=self.event,
+                           expireAt=self.end)
+        bnb.MANUAL_SET_FIELDS["manual"] = {"expireAt"}
+        bnb._drop_passed_signup_end([multi, task, manual])
+        self.assertEqual(multi["signupWindows"], windows)
+        self.assertEqual(multi["expireAt"], self.event)
+        self.assertEqual(task["expireAt"], self.event)
+        self.assertEqual(manual["expireAt"], self.end)
+
+    def test_same_notice_correction_repost_is_folded_conservatively(self):
+        text = ("冬季读书分享活动，请参加的同学按时阅读并完成记录。报名时间：12月10日17:30。"
+                "活动时间：12月11日至12月15日，期间每天都要提交读书笔记，详细要求见附件。")
+        target = self.card("更正：" + text, id="main")
+        target["items"].append({"kind": "file", "name": "说明.pdf"})
+        other = self.card(text, id="repost", deadline=self.start)
+        bnb.reconcile_signup_times([target, other])
+        with patch.dict(bnb.os.environ, NOTICE_SKIP_THREADS="1"):
+            self.assertEqual(len(bnb.merge_reposted_corrections([other, target])), 2)
+            self.assertEqual(len(target["items"]), 2)
+        result = bnb.merge_reposted_corrections([other, target])
+        self.assertEqual([x["id"] for x in result], ["main"])
+        self.assertEqual(len(target["items"]), 3)
+        self.assertEqual(target["items"][1]["name"], "说明.pdf")
+        self.assertEqual(target["items"][2]["text"], text)
+        self.assertTrue(target["items"][2]["supplement"])
+        self.assertEqual(bnb.merge_reposted_corrections([target, other]), result)
+        self.assertEqual(len(target["items"]), 3)
+        for different in (self.card(text, source="其他来源"), self.card(text, eventAt=self.end),
+                          self.card(text.replace("15日", "16日")), self.card(text + "活动取消"),
+                          self.card(text, patchReason="人工拆分"), self.card(text, signupEnd=self.end)):
+            self.assertEqual(len(bnb.merge_reposted_corrections([target, different])), 2)
 
 
 # ================================================================ 3. recurrence 校验

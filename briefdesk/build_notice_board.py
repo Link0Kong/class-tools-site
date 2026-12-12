@@ -4721,7 +4721,7 @@ _PERIOD_RE = r"(上午|下午|晚上|傍晚|中午|凌晨)"
 _WINDOW_RANGE_RE = re.compile(
     r"(?:(?P<y>20\d{2})\s*年\s*)?(?P<m>\d{1,2})\s*月\s*(?P<d>\d{1,2})\s*[日号]?\s*"
     r"(?P<p1>上午|下午|晚上|傍晚|中午|凌晨)?\s*(?P<h1>\d{1,2})\s*[:：点时]\s*(?P<n1>半|\d{1,2})?\s*分?\s*"
-    r"[-—–~～至到]\s*"
+    r"[-‐‑—–−－~～至到]\s*"
     r"(?P<p2>上午|下午|晚上|傍晚|中午|凌晨)?\s*(?P<h2>\d{1,2})\s*[:：点时]\s*(?P<n2>半|\d{1,2})?\s*分?"
 )
 _DATE_RANGE_RE = re.compile(
@@ -6706,18 +6706,155 @@ def _drop_passed_signup_end(groups):
             continue
         if isinstance(g.get("recurrence"), dict) and g["recurrence"].get("freq"):
             continue
-        if g.get("signupWindows") or g.get("expired") is True:
+        if g.get("expired") is True:
             continue
+        manual = MANUAL_SET_FIELDS.get(str(g.get("id") or ""), set())
         se = _parse_ref_time(g.get("signupEnd"))
         dl = _parse_ref_time(g.get("deadline"))
-        if not se or not dl or se >= now or dl <= now:
+        event = _parse_ref_time(g.get("eventAt"))
+        ex = _parse_ref_time(g.get("expireAt"))
+        # 各端会先判断活动是否过期，再展示报名窗口或提交截止。活动开始不能截断后续动作。
+        last_action = max((t for t in (se, dl) if t), default=None)
+        follow_deadline = (se and dl and se < now < dl and not g.get("signupWindows")
+                           and "signupEnd" not in manual)
+        if ("expireAt" not in manual and last_action and (not ex or ex < last_action)
+                and (follow_deadline or (event and (ex or event) < last_action))):
+            g["expireAt"] = _iso_of(last_action)
+        if not follow_deadline:
             continue
         g.pop("signupEnd", None)
-        ex = _parse_ref_time(g.get("expireAt"))
-        if not ex or ex < dl:
-            g["expireAt"] = _iso_of(dl)
         print("signup-end->deadline:", g.get("id"), "|", str(g.get("title") or "")[:40],
               "| signupEnd", _iso_of(se), "-> deadline", g.get("deadline"))
+
+
+def _remove_unconfirmed_close(g, close):
+    """仅删除生成文案中含错误截止钟点的分句，不改原始消息或其他时间。"""
+    clock = rf"(?<!\d)0?{close.hour}[:：]{close.minute:02d}(?!\d)"
+
+    def clean(text):
+        if not isinstance(text, str) or "截止" not in text or not re.search(clock, text):
+            return text
+        clauses = re.split(r"([，、；。,;\n])", text)
+        out = ""
+        for pos in range(0, len(clauses), 2):
+            part = clauses[pos]
+            if "截止" in part and re.search(clock, part):
+                continue
+            if out:
+                out += clauses[pos - 1]
+            out += part
+        return out.strip("，、；,; \n")
+
+    for key in ("aiSummary", "summary"):
+        if g.get(key):
+            g[key] = clean(g[key])
+    if g.get("aiPoints"):
+        g["aiPoints"] = [s for p in g["aiPoints"] if (s := clean(p))]
+    if g.get("aiSegments"):
+        g["aiSegments"] = [dict(seg, text=s) for seg in g["aiSegments"]
+                           if isinstance(seg, dict) and (s := clean(seg.get("text") or ""))]
+
+
+def reconcile_signup_times(groups):
+    """质检后对照原文区分开放和截止。只处理明确写出报名时间的单窗口，先于线程和人工覆盖。"""
+    nt = _notice_time_module()
+    if nt is None:
+        return
+    for g in groups:
+        if not g.get("signupStart") or g.get("signupWindows") or g.get("recurrence"):
+            continue
+        start = nt.parse_iso(g["signupStart"])
+        if not start:
+            continue
+        parts = _group_item_texts(g)
+        raw = "\n".join(text for text, _ in parts)
+        if not re.search(r"报名时间|报名开始|开放报名|开始报名", raw):
+            continue
+        matching = []
+        deadlines = set()
+        for text, sent in parts:
+            ref = nt.parse_msg_time(sent) or start
+            st, en = nt.extract_signup_window(text, ref)
+            if st == start:
+                matching.append((text, en))
+            deadlines.update(nt.extract_deadline_candidates(text, ref))
+        if not matching:
+            continue
+        ends = {end for _, end in matching if end and end > start}
+        if len(ends) > 1:
+            continue
+        end = nt.parse_iso(g.get("signupEnd"))
+        dl = nt.parse_iso(g.get("deadline"))
+        if ends and (end is None or end == start):
+            end = next(iter(ends))
+            g["signupEnd"] = nt.iso(end)
+            g.pop("timeLabel", None)
+        # 同日出现日期字面不足以证明存在截止时间，尤其是“额满即止”的默认 23:59。
+        if not dl or dl.date() != start.date() or dl in deadlines:
+            continue
+        if re.search(r"截止|截至|报名结束|关闭报名|停止报名", raw):
+            continue
+        capacity_only = (not end and dl.hour == 23 and dl.minute == 59
+                         and not re.search(r"23[:：]59", raw)
+                         and re.search(r"(?:额满|报满|满员|人满)即止", raw))
+        # 新的报名时间更正只给出开放时刻，旧版整理却额外生成了同日的报名截止。
+        # 原文中出现过该钟点或中文钟点时从严保留，避免抹掉真实的截止。
+        unconfirmed = (not ends and end == dl and g.get("deadlineAction") == "报名截止"
+                       and any(re.search(r"更正|修正|改为|调整为", t) for t, _ in matching)
+                       and not re.search(rf"(?<!\d)0?{dl.hour}[:：]{dl.minute:02d}|[一二三四五六七八九十\d][点时]", raw))
+        if dl == start or capacity_only or unconfirmed:
+            if end == dl:
+                g.pop("signupEnd", None)
+            g.pop("deadline", None)
+            g.pop("deadlineAction", None)
+            g.pop("timeLabel", None)
+            _remove_unconfirmed_close(g, dl)
+
+
+def merge_reposted_corrections(groups):
+    """同群完整卡已收录更正原文时，并回再次转发的单条文本。保留完整卡的 ID 和有效字段。"""
+    # 逐卡质检和线程识别需要完整的候选集，否则下一轮会丢掉被合并卡的质检缓存。
+    if os.environ.get("NOTICE_SKIP_THREADS") == "1":
+        return groups
+    candidates = {}
+    for g in groups:
+        if (not g.get("source") or not g.get("group") or not g.get("signupStart")
+                or not g.get("eventAt") or g.get("signupWindows") or g.get("recurrence")
+                or g.get("id") in MANUAL_SET_FIELDS or g.get("patchReason")):
+            continue
+        title = _norm_title(g.get("title"))
+        if len(title) < 6:
+            continue
+        key = (g["source"], g["group"], title, g["signupStart"], g["eventAt"])
+        candidates.setdefault(key, []).append(g)
+    dropped = set()
+    for same in candidates.values():
+        full = [g for g in same if len(g.get("items") or []) > 1]
+        if len(full) != 1:
+            continue
+        target = full[0]
+        corrections = [t for t, _ in _group_item_texts(target)
+                       if re.search(r"更正|修正|调整为|改为", t)]
+        for g in same:
+            items = g.get("items") or []
+            if len(items) != 1 or items[0].get("kind") != "text":
+                continue
+            if any(g.get(k) and g.get(k) != target.get(k) for k in ("deadline", "signupEnd")):
+                continue
+            text = str(items[0].get("text") or "")
+            body = _norm_title(text)
+            if not 60 <= len(body) <= 2000 or re.search(r"取消|作废|暂停", text):
+                continue
+            facts = _summary_facts(text)
+            if not facts or not any(
+                    len(t) <= 2500 and facts == _summary_facts(t) and not re.search(r"取消|作废|暂停", t)
+                    and difflib.SequenceMatcher(None, body, _norm_title(t), autojunk=False).ratio() >= 0.90
+                    for t in corrections):
+                continue
+            _append_items(target, [dict(items[0], label="补充通知", supplement=True)])
+            target["supplement"] = True
+            dropped.add(g["id"])
+    return [g for g in groups if g.get("id") not in dropped]
 
 
 def main():
@@ -6809,6 +6946,7 @@ def main():
     groups = normalize_group_times(groups)
     # 2026-11-09 用户第 6 条：AI 逐条质检——丢弃非通知/无内容、校正时间/过期状态（人工补丁之前）
     groups = apply_quality(groups)
+    reconcile_signup_times(groups)
     # 2026-11-14 契约 §1.4：AI 更新/更正通知合并（keep 覆盖最终有效状态，merge 组删除）——
     # 在质检之后（AI 处置结果优先于逐条质检）、人工补丁与 final 归一之前。
     groups = apply_threads(groups)
@@ -6826,6 +6964,7 @@ def main():
     # 人工补丁后 final pass：只补缺（null/缺失才写），并用补丁追加的更正文本刷新报名窗口；
     # 人工补丁 set 过的字段不在覆盖范围内（人工优先级最高）。
     groups = normalize_group_times(groups, final=True)
+    groups = merge_reposted_corrections(groups)
     # 2026-11-18：长期安排 × 一次性报名/截止/活动时间冲突归一（固定日期活动不是长期安排）
     resolve_recurrence_conflicts(groups)
     # 2026-11-22：报名截止已过但还有更晚的提交截止 → 卡片跟踪剩下的动作，不整卡提前过期
