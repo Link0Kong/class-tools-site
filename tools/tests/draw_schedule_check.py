@@ -58,10 +58,24 @@ def main():
         run = p.evaluate
         run("""window.__diag.gotoTab('draw');window.q=s=>document.querySelector('#drawStudio')?.shadowRoot.querySelector('#'+s);
             document.querySelector('#aTitle').value='周五展示 🌿'""")
+        click(p,"#aNamesBtn")
+        click(p,"#nmExample")
+        assert run("document.querySelector('#nmText').value").startswith("1 星河组")
+        run("""const field=document.querySelector('#nmText');
+            field.value='3\\t星河组\\n3 海洋组\\n99999 备用组';field.dispatchEvent(new Event('input'))""")
+        assert "3 → 海洋组" in run("document.querySelector('#nmSamples').textContent")
+        note=run("document.querySelector('#nmNote').textContent")
+        assert "1 个号码不参与" in note and "最后一行" in note
+        click(p,"#nmCancel")
+        wait(p,"!history.state?.modal")
         click(p,"#aPlan")
         wait(p,"!!q('title')")
+        assert run("q('title').getBoundingClientRect().height>0 && q('title').getRootNode().host.clientWidth>0")
         assert run("q('title').value") == "周五展示 🌿"
-        run("q('hi').value=10;q('count').value=3;q('names').value='4 第四组';q('submit').click()")
+        run("q('hi').value=10;q('count').value=3;q('exclude').value='1,3';q('example').click()")
+        assert run("q('names').value").startswith('2 星河组')
+        assert '8 个号码参与' in run("q('summary').textContent")
+        run("q('erase').click();q('exclude').value='';q('names').value='4 第四组';q('submit').click()")
         wait(p,"!!q('cancel')&&!!q('timer')")
         key = next(iter(service.plans))
         assert service.plans[key]["pool"] == list(range(1,11))
@@ -94,6 +108,7 @@ def main():
             assert not p.evaluate("qaReady()||!!document.querySelector('#drawStudio')||calls.some(c=>c.table==='draw_schedule_get')")
             p.evaluate("qaLogin()")
             wait(p,"!!document.querySelector('#drawStudio')?.shadowRoot.querySelector('#grid')")
+            assert p.evaluate("document.querySelector('#drawStudio').shadowRoot.querySelector('#grid').offsetHeight>0")
             p.evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
             wait(p,"!document.querySelector('#drawStudio')")
             assert not p.evaluate("window.jsErrors")

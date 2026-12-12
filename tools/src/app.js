@@ -3253,7 +3253,7 @@ function drawPoolCount(){
 function updateDrawHint(){
   var h=$("#aPoolHint"); if(!h)return;
   var sel=(D.d.rosterSel||[]).length, n=drawPoolCount();
-  h.textContent=sel?("已选 "+sel+" 人 · 抽签池 "+n):("未选名单 · 抽签池 "+n+" 个序号");
+  h.textContent=sel?("已选 "+sel+" 人，范围内可抽 "+n+" 人"):("按号码范围抽，共 "+n+" 个可选号码");
 }
 /* ---------- 单例名单选择弹层（draw / group / roll 共用） ---------- */
 var RST={open:false,pending:false,mode:"draw",sel:[],lastFocus:null};
@@ -6732,13 +6732,13 @@ function rosterCount(){return rosterMap().n;}
 function parseNameMapText(txt){
   var m={},order=[];
   String(txt==null?"":txt).split(/\r?\n/).forEach(function(line){
-    var s=String(line).replace(/[\u0000-\u001f\u007f]/g,"").trim();
+    var s=String(line).replace(/\t/g," ").replace(/[\u0000-\u001f\u007f]/g,"").trim();
     if(!s)return;
-    var mm=s.match(/^(\d{1,4})\s*[.,、:：=\-]?\s*(.+)$/),num,name;
+    var mm=s.match(/^(\d{1,5})\s*[.,，、:：=\-]?\s*(.+)$/),num,name;
     if(mm){num=+mm[1];name=mm[2].trim();}
     else{num=order.length?Math.max.apply(null,order)+1:1;name=s;}
     if(!isFinite(num)||num<0||num>99999)return;
-    name=name.slice(0,40).trim(); if(!name)return;
+    name=Array.from(name).slice(0,40).join("").trim(); if(!name)return;
     if(m[num]===undefined)order.push(num);
     m[num]=name;
     if(order.length>300)return;
@@ -7143,14 +7143,34 @@ function drawTodayPull(){
 function renderNamesSum(){
   var el=$("#aNamesSum"); if(!el)return;
   var nm=drawNameMap();
-  el.textContent=nm.n?("已映射 "+nm.n+" 项"):"未设置";
+  el.textContent=nm.n?("已起名 "+nm.n+" 个"):"未设置";
   var b=$("#aNamesBtn");
   if(b){b.classList.toggle("on",!!nm.n);b.setAttribute("aria-pressed",nm.n?"true":"false");}
 }
 /* ---------- 名称映射弹层 ---------- */
 var NM={open:false,lastFocus:null};
 function nmParsed(){var t=$("#nmText");return parseNameMapText(t?t.value:"");}
-function nmUpdateCount(){var el=$("#nmCount");if(el)el.textContent="已映射 "+nmParsed().n+" 项";}
+function nmPool(){
+  var s=+$("#aStart").value,e=+$("#aEnd").value,lo=Math.max(0,Math.min(s,e)),hi=Math.min(99999,Math.max(s,e));
+  var selected=D.d.rosterSel||[],excluded=parseExcl($("#aExcl").value);
+  return {lo:lo,hi:hi,has:function(n){return n>=lo&&n<=hi&&!excluded.includes(n)&&(!selected.length||selected.includes(n));}};
+}
+function nmUpdateCount(){
+  var p=nmParsed(),pool=nmPool(),value=$("#nmText").value;
+  var preview=DrawKit.namePreview(value,Object.keys(p.m).map(function(n){return {n:+n,nm:p.m[n]};}),pool.has);
+  $("#nmCount").textContent="已起名 "+p.n+" 个";
+  $("#nmExample").hidden=!!value.trim();
+  $("#nmCaption").textContent=p.n?"本次可用 "+preview.used+" 个名称":"显示示例";
+  $("#nmSamples").innerHTML=(p.n?preview.samples:["1 → 星河组","2 → 海洋组"]).map(function(s){return "<span>"+esc(s)+"</span>";}).join("");
+  $("#nmNote").textContent=preview.note;
+}
+$("#nmExample").onclick=function(){
+  var pool=nmPool(),ids=[],t=$("#nmText");
+  if(t.value.trim())return;
+  for(var i=pool.lo;i<=pool.hi&&ids.length<3;i++)if(pool.has(i))ids.push(i);
+  if(!ids.length){$("#nmNote").textContent="没有可抽的号码，请先检查号码范围和排除项。";return;}
+  t.value=DrawKit.nameExample(ids);nmUpdateCount();
+};
 function openNamesModal(){
   if(NM.open)return;
   NM.open=true; NM.lastFocus=document.activeElement;
@@ -7169,7 +7189,7 @@ function closeNamesModal(save){
     D.d.draw.names=nameMapTextFromObj(p.m);
     D.save();
     renderNamesSum(); renderA();
-    toast(p.n?("名称映射已保存："+p.n+" 项"):"已清空名称映射");
+    toast(p.n?"已保存 "+p.n+" 个名称，下次抽签生效":"已清空号码名称");
   }
   try{if(NM.lastFocus&&NM.lastFocus.focus)NM.lastFocus.focus();}catch(e){}
   NM.lastFocus=null;
@@ -7268,7 +7288,7 @@ function drawStudio(options){
   var owner=currentShareOwner();
   if(!owner){toast("请先登录班级");return;}
   if(drawScreenOpen)drawScreenOpen();
-  var el=document.createElement("section"),focus=document.activeElement;
+  var el=document.createElement("div"),focus=document.activeElement;
   el.id="drawStudio"; el.setAttribute("aria-label","抽签");el.setAttribute("role","dialog");
   var root=el.attachShadow({mode:"open"}),style=document.createElement("style");
   style.textContent=window.DrawPanelCSS;root.appendChild(style);document.body.appendChild(el);

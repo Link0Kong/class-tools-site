@@ -50,12 +50,13 @@ def isolated_profile():
     try:
         yield profile.name
     finally:
-        for attempt in range(25):
+        deadline = monotonic()+45
+        while True:
             try:
                 profile.cleanup()
                 break
             except OSError as error:
-                if attempt == 24 or getattr(error, "winerror", None) not in (5, 32, 145):
+                if monotonic() >= deadline or getattr(error, "winerror", None) not in (5, 32, 145):
                     raise
                 sleep(.2)
 
@@ -110,7 +111,7 @@ def browser_fixture(service, html=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, isolated_profile() as profile:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         process = subprocess.Popen([EDGE, "--headless=new", "--no-first-run", "--disable-background-networking",
-            "--disable-sync", "--remote-allow-origins=http://127.0.0.1", "--remote-debugging-port=0", "--user-data-dir="+profile,
+            "--disable-sync", "--disable-background-mode", "--remote-allow-origins=http://127.0.0.1", "--remote-debugging-port=0", "--user-data-dir="+profile,
             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -139,7 +140,7 @@ def browser_fixture(service, html=None):
             assert not errors, errors
         finally:
             try:
-                if process.poll() is not None and active.is_file():
+                if active.is_file():
                     # Recent Edge launchers may exit while their headless browser is still alive.
                     port, path = active.read_text().splitlines()[:2]
                     control = websocket.create_connection("ws://127.0.0.1:"+port+path, timeout=3, suppress_origin=True)
@@ -148,9 +149,13 @@ def browser_fixture(service, html=None):
                         control.recv()
                     finally:
                         control.close(timeout=1)
+                    if process.poll() is None:
+                        process.wait(timeout=8)
                     sleep(.8)
                 else:
                     stop_browser(process, profile)
+            except (OSError, ValueError, subprocess.TimeoutExpired, websocket.WebSocketException):
+                stop_browser(process, profile)
             finally:
                 server.shutdown()
 

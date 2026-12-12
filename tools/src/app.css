@@ -4239,3 +4239,20 @@ html[data-appearance] .jw-bar progress{accent-color:var(--cy)}
 #aOut.few .rcell,#aOut.few .rno{font-size:36px}
 #aOut:not(.editing) .rx{display:none}
 #aAdjust[aria-pressed=true]{background:#a34132;color:white}
+
+/* Draw number labels */
+#s-draw .dgcfg .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#s-draw .dgcfg .grid2>div{min-width:0}
+#s-draw .dgcfg .grid2>div:nth-child(3){grid-column:1 / -1}
+.draw-guide{display:block;font-size:13px;color:var(--ink2);margin-top:7px;line-height:1.65;overflow-wrap:anywhere}
+#nmModal .nm-card{max-width:520px;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
+#nmModal .lghead{padding-right:28px}
+.nm-format{display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap;align-items:center;margin:18px 0 8px;font-size:14px;font-weight:600}
+#nmExample[hidden]{display:none}
+#nmModal #nmText{min-height:112px;height:clamp(112px,18dvh,190px);font-size:16px;line-height:1.65}
+.nm-preview{margin:14px 0 10px;background:rgba(26,150,129,.08);border-radius:14px;padding:12px;font-size:13px;overflow-wrap:anywhere}
+#nmSamples{display:flex;gap:7px;flex-wrap:wrap}
+#nmSamples span{border-radius:9px;padding:6px 9px;background:rgba(26,150,129,.12);font-size:14px;font-weight:600;max-width:100%;margin-top:7px}
+#nmNote:not(:empty){margin-top:8px}
+#nmModal .nm-ft{margin-top:18px}
+@media(max-width:410px){#nmModal #nmCount{flex-basis:100%}#nmModal .nm-ft .btn{flex:1;padding-inline:6px}}

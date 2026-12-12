@@ -38,7 +38,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   window.__APPEARANCE_BOOT__={KEY:KEY,mode:MODE,resolved:RESOLVED,resolve:resolve,sysDark:sysDark};
 })();
 </script>
-<link rel="stylesheet" href="assets/app-aa9c770e.css">
+<link rel="stylesheet" href="assets/app-788c1a06.css">
 </head>
 <body class="auth-pending">
 
@@ -111,14 +111,14 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
     <div class="dgwrap">
       <div class="card dgcfg">
         <div class="row draw-actions"><b>立即抽签</b><button class="btn sm" id="aPlan">定时抽签</button><button class="btn ghost sm" id="aManage">预约管理</button></div>
-        <label class="f" for="aTitle">抽签名称 · 最多 40 字</label><input id="aTitle" placeholder="随机抽签" autocomplete="off">
+        <label class="f" for="aTitle">抽签名称（选填，最多 40 字）</label><input type="text" id="aTitle" placeholder="例如 周五展示顺序，留空用「随机抽签」" autocomplete="off">
         <div class="grid2">
-          <div><label class="f">范围 · 起始</label><input type="number" id="aStart" value="1" min="0" placeholder="起始数字"></div>
-          <div><label class="f">范围 · 结束</label><input type="number" id="aEnd" value="70" min="0" placeholder="结束数字"></div>
-          <div><label class="f">抽取个数</label><input type="number" id="aCount" value="10" min="1" placeholder="抽几个"></div>
-          <div class="wfull"><label class="f">排除序号（可留空，如 3,7,10-12）</label><input type="text" id="aExcl" placeholder="如 3,7,10-12"></div>
+          <div><label class="f">开始号码</label><input type="number" id="aStart" value="1" min="0" placeholder="起始数字"></div>
+          <div><label class="f">结束号码</label><input type="number" id="aEnd" value="70" min="0" placeholder="结束数字"></div>
+          <div><label class="f">抽几个</label><input type="number" id="aCount" value="10" min="1" placeholder="抽几个"></div>
+          <div class="wfull"><label class="f">排除号码（选填）</label><input type="text" id="aExcl" placeholder="例如 3,7,10-12"><small class="draw-guide">这样会跳过 3、7、10、11、12 号。</small></div>
           <div class="wfull roster-block">
-            <label class="f" id="aRosterLbl">参与名单（可选）</label>
+            <label class="f" id="aRosterLbl">参与名单（选填）</label>
             <div class="rsum" id="aRosterSum"><span class="rsum-empty">未选择</span></div>
             <div class="row" style="margin-top:8px">
               <button class="btn" id="aRosterPick" type="button">选择名单</button>
@@ -126,14 +126,15 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
               <span class="rpool" id="aPoolHint"></span>
             </div>
             <div class="a-extra-row">
-              <button class="btn ghost" id="aNamesBtn" type="button">名称映射</button>
+              <button class="btn ghost" id="aNamesBtn" type="button">给号码起名</button>
               <span class="rpool" id="aNamesSum">未设置</span>
             </div>
+            <small class="draw-guide">例如把 1 号叫作「星河组」。起名不改变参与范围。</small>
           </div>
         </div>
         <div class="row dgopts">
-          <label class="ck"><input type="checkbox" id="aDup"> 允许重复</label>
-          <label class="ck"><input type="checkbox" id="aAutoRe" checked> 剔除后自动重抽</label>
+          <label class="ck"><input type="checkbox" id="aDup"> 同一号码可多次抽中</label>
+          <label class="ck"><input type="checkbox" id="aAutoRe" checked> 移除后自动补抽</label>
         </div>
         <div class="row">
           <button class="btn pri" id="aRun">开始抽签</button>
@@ -1623,15 +1624,21 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
 <!-- __WEB_B2_NTMODAL_END__ -->
 <!-- 名称映射（自定义序号→名称，可写组名；契约 web/draw/CONTRACT.md §3.1） -->
 <div class="modal" id="nmModal" style="display:none">
-  <div class="mcard nm-card" role="dialog" aria-modal="true" aria-label="名称映射">
+  <div class="mcard nm-card" role="dialog" aria-modal="true" aria-labelledby="nmHeading">
     <button class="mclose" id="nmClose" aria-label="关闭">×</button>
-    <div class="lghead"><span class="lgico">名</span><div><b>名称映射</b><div class="lgsub">每行：序号 名称（如 1 第一组）</div></div></div>
-    <textarea id="nmText" placeholder="1 第一组&#10;2 第二组&#10;3 第三组" spellcheck="false"></textarea>
+    <div class="lghead"><span class="lgico">名</span><div><b id="nmHeading">给号码起名</b><div class="lgsub">只改变抽中时显示的名称，不改变抽签范围。</div></div></div>
+    <div class="nm-format"><label for="nmText">每行一个号码和名称，用空格分开</label><button class="btn ghost sm" id="nmExample" type="button">填入示例</button></div>
+    <textarea id="nmText" aria-describedby="nmHelp" placeholder="1 星河组&#10;2 海洋组&#10;3 森林组" spellcheck="false"></textarea>
+    <small class="draw-guide" id="nmHelp">可以从表格粘贴两列。只填名称时，从 1 号开始依次编号。</small>
+    <div class="nm-preview" aria-live="polite">
+      <b id="nmCaption">显示示例</b><div id="nmSamples"></div><div id="nmNote"></div>
+    </div>
+    <small class="draw-guide">名称会显示在班内记录和分享图上，请用组名或代号。保存后从下一次抽签生效。</small>
     <div class="nm-ft">
-      <span class="rpool" id="nmCount">已映射 0 项</span>
+      <span class="rpool" id="nmCount">已起名 0 个</span>
       <button class="btn ghost" id="nmClear" type="button">清空</button>
       <button class="btn" id="nmCancel" type="button">取消</button>
-      <button class="btn pri" id="nmOk" type="button">保存</button>
+      <button class="btn pri" id="nmOk" type="button">保存名称</button>
     </div>
   </div>
 </div>
@@ -1711,7 +1718,7 @@ if(location.protocol==="file:"){var b=document.querySelector("base");if(b)b.remo
   <div class="nt-modal-card" id="ntModalCard" role="dialog" aria-modal="true" aria-label="通知详情"></div>
 </div>
 
-<script src="assets/app-019b4e93.js"></script>
+<script src="assets/app-1db1c71b.js"></script>
 </body>
 </html>
 

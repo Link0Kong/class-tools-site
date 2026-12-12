@@ -675,25 +675,25 @@ def run(pg, port):
     click(pg, "#aNamesBtn")
     pg.wait_for("(function(){var e=document.getElementById('nmModal');return e&&e.style.display!=='none';})()", 8)
     T("B1 名称映射弹层可打开（#nmModal）", modal_open(pg, "nmModal"))
-    T("B2 弹层标题/说明：名称映射 + 每行：序号 名称",
-      ("名称映射" in text_of(pg, "#nmModal")) and ("每行：序号 名称" in text_of(pg, "#nmModal")))
-    T("B3 初始 textarea 为空、计数「已映射 0 项」",
-      ev(pg, "document.getElementById('nmText').value===''") and ("已映射 0 项" in text_of(pg, "#nmCount")))
+    T("B2 起名说明区分展示和参与范围",
+      ("给号码起名" in text_of(pg, "#nmModal")) and ("不改变抽签范围" in text_of(pg, "#nmModal")))
+    T("B3 初始 textarea 为空、计数「已起名 0 个」",
+      ev(pg, "document.getElementById('nmText').value===''") and ("已起名 0 个" in text_of(pg, "#nmCount")))
     T("B4 打开弹层压入 history（HIST modal=drawnames）",
       ev(pg, "(function(){try{return !!(history.state&&history.state.modal==='drawnames');}catch(e){return false;}})()"))
     # 解析规则：带分隔符 / 无序号自增 / 重复后值覆盖
     parse_txt = "5 第五组\n3. 第三组\n10、第十组\n2: 第二组\n2 覆盖二\n无序号名称"
     set_val(pg, "#nmText", parse_txt)
     pg.sleep(0.15)
-    T("B5 输入即时解析计数：已映射 5 项（重复序号后值覆盖）",
-      "已映射 5 项" in text_of(pg, "#nmCount"), text_of(pg, "#nmCount"))
+    T("B5 输入即时解析计数：已起名 5 个（重复序号后值覆盖）",
+      "已起名 5 个" in text_of(pg, "#nmCount"), text_of(pg, "#nmCount"))
     click(pg, "#nmOk")
     pg.wait_for("(function(){var e=document.getElementById('nmModal');return e&&e.style.display==='none';})()", 6)
     st = state(pg)
     want_names = "2 覆盖二\n3 第三组\n5 第五组\n10 第十组\n11 无序号名称"
     T("B6 保存归一：升序「序号 名称」行（含无序号自增 11）", st.get("names") == want_names,
       repr(st.get("names")))
-    T("B7 摘要显示「已映射 5 项」", "已映射 5 项" in text_of(pg, "#aNamesSum"))
+    T("B7 摘要显示「已起名 5 个」", "已起名 5 个" in text_of(pg, "#aNamesSum"))
     T("B8 名称优先级：映射 > 班级名单派生名 > ''",
       pg.wait_for("(function(){var p=window.DRAWPROOF;return p.nameOf(2)==='覆盖二'&&p.nameOf(9)==='张九座'&&p.nameOf(70)==='';})()", 6),
       "2=%r 9=%r 70=%r" % (ev(pg, "DRAWPROOF.nameOf(2)"), ev(pg, "DRAWPROOF.nameOf(9)"), ev(pg, "DRAWPROOF.nameOf(70)")))
@@ -705,7 +705,7 @@ def run(pg, port):
     # 清空按钮只改 textarea，取消不保存
     click(pg, "#nmClear")
     T("B10 清空按钮：textarea 清空且计数归零",
-      ev(pg, "document.getElementById('nmText').value===''") and ("已映射 0 项" in text_of(pg, "#nmCount")))
+      ev(pg, "document.getElementById('nmText').value===''") and ("已起名 0 个" in text_of(pg, "#nmCount")))
     click(pg, "#nmCancel")
     pg.wait_for("(function(){var e=document.getElementById('nmModal');return e&&e.style.display==='none';})()", 6)
     T("B11 取消不保存（映射仍为 5 项）", state(pg).get("names") == want_names)
@@ -721,11 +721,11 @@ def run(pg, port):
     pg.wait_for("(function(){var e=document.getElementById('nmModal');return e&&e.style.display!=='none';})()", 8)
     set_val(pg, "#nmText", all70)
     pg.sleep(0.15)
-    T("B13 70 项映射计数正确（已映射 70 项）", "已映射 70 项" in text_of(pg, "#nmCount"))
+    T("B13 70 项映射计数正确（已起名 70 个）", "已起名 70 个" in text_of(pg, "#nmCount"))
     click(pg, "#nmOk")
     pg.wait_for("(function(){var e=document.getElementById('nmModal');return e&&e.style.display==='none';})()", 6)
     st = state(pg)
-    T("B14 70 项映射保存/摘要", st.get("mapped") == 70 and ("已映射 70 项" in text_of(pg, "#aNamesSum")))
+    T("B14 70 项映射保存/摘要", st.get("mapped") == 70 and ("已起名 70 个" in text_of(pg, "#aNamesSum")))
     T("B15 映射持久化到本机（zq_tools_v2_<sid>.draw.names）",
       ev(pg, "(function(){try{var d=JSON.parse(localStorage.getItem('zq_tools_v2___SID__')||'{}');"
              "return !!(d.draw&&d.draw.names&&d.draw.names.split('\\n').length===70);}catch(e){return false;}})()"
@@ -738,7 +738,7 @@ def run(pg, port):
     ok = pg.wait_for("document.body.classList.contains('auth-pending')===false && typeof DRAWPROOF!=='undefined'", 25)
     T("B16 刷新后身份/探针恢复", ok)
     T("B17 刷新后名称映射仍为 70 项（draw.names 持久化）",
-      pg.wait_for("(function(){try{return DRAWPROOF.state().mapped===70&&document.getElementById('aNamesSum').textContent.indexOf('70 项')>=0;}catch(e){return false;}})()", 12))
+      pg.wait_for("(function(){try{return DRAWPROOF.state().mapped===70&&document.getElementById('aNamesSum').textContent.indexOf('已起名 70 个')>=0;}catch(e){return false;}})()", 12))
 
     # ---------------- C. 抽签创建存证（§3.2） ----------------
     n_before = len(MOCK.reqs("draw_record_create"))

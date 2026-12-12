@@ -43,3 +43,11 @@ main.focus .grid b{font-size:clamp(32px,6vw,76px)}
 code{font-size:13px;white-space:pre-wrap}
 @media(max-width:480px){article,details{padding:16px}main{padding:0 10px 44px}.grid.big{grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}.bar{gap:6px}}
 @media(prefers-color-scheme:dark){:host,body,nav{background:#102221;color:#e6f5f2}article,details{background:#1a302e;border-color:#304a47}input,textarea{background:#122825;border-color:#45645e}.grid div,button,select{background:#243f3d;color:#b6eee1}.grid b{color:#9de7d8}small,.muted{color:#bbd3ce}}
+
+.dup{display:flex;align-items:center;gap:9px;margin-top:18px}
+.dup input{width:20px;min-height:20px;margin:0;accent-color:#087463}
+#exampleResult span{display:inline-block;max-width:100%;padding:6px 11px;border-radius:10px;background:#16766215;font-size:14px;margin:10px 6px 0 0}
+#exampleResult p{font-size:14px}
+#summary{font-size:16px}
+h2 small{font-weight:400;font-size:13px;margin-left:4px}
+[hidden]{display:none!important}
