@@ -9,16 +9,19 @@ from pathlib import Path
 
 TARGETS = {"FUN": 35, "POETRY": 25, "ENGLISH_SENTENCE": 20,
            "ENGLISH_QUOTE": 10, "INTERACTION": 5, "NEWS": 5}
-REVIEW_VERSION = "editorial-20261202-v3"
-SCHEDULE = "2h-v1"
+REVIEW_VERSION = "editorial-20261212-v4"
+SCHEDULE = "30m-v1"
 LEGACY_MINUTES = 240
-WINDOW_MINUTES = 120
+WINDOW_MINUTES = 30
 WINDOW_SHARES = {"work": 10, "poetry": 5, "fun": 2, "interaction": 1,
                  "english_sentence": 2, "english_quote": 2}
 WINDOW_TARGET = sum(WINDOW_SHARES.values())
 ENGLISH_TARGET = sum(v for k, v in WINDOW_SHARES.items() if k.startswith("english_"))
 CHINESE_TARGET = WINDOW_TARGET - ENGLISH_TARGET
 COOLDOWN_HOURS = 24
+WEATHER_CUES = {"rain", "sun", "night", "cloud", "snow", "fog", "wind", "hot", "cold"}
+COURSE_CUES = {"pre", "live", "break", "end", "free", "math", "english", "history",
+               "physics", "biology", "cs", "language", "art", "music", "sport"}
 EDITORIAL_LIMITS = {"english_words": 14, "english_text": 80, "english_caption": 24, "chinese_work": 30}
 ENGLISH_WORD = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*|[0-9]+")
 STATES = {"unverified", "pending", "approved", "live", "paused", "withdrawn"}
@@ -32,6 +35,10 @@ def records():
         if row["status"] not in STATES:
             raise ValueError("unknown editorial status")
         if row["status"] == "live":
+            cues = row.get("cues", "")
+            if ((cues and (not isinstance(cues, str) or set(cues.split(",")) - WEATHER_CUES - COURSE_CUES))
+                    or type(row.get("strict", False)) is not bool or (row.get("strict") and not cues)):
+                raise ValueError("invalid context cues: " + row["text"])
             if not all(row.get(k) for k in ("rights", "review", "reviewDate", "meaning", "topic", "form")):
                 raise ValueError("missing review evidence: " + row["text"])
             if not row.get("generated") and not all(row.get(k) for k in
@@ -45,7 +52,7 @@ def editorial_rows():
         if record["status"] == "live":
             row = {k: record[k] for k in ("kind", "subtype", "text", "meaning", "topic", "sourceTitle",
                    "sourceUrl", "translation", "generated", "original", "author", "work", "locator",
-                   "form", "collection", "restoreReview") if k in record}
+                   "form", "collection", "restoreReview", "cues", "strict") if k in record}
             yield dict(row, reviewVersion=REVIEW_VERSION), record["review"]
 
 
@@ -115,7 +122,19 @@ def _ratio(left, right):
     return matcher.quick_ratio() >= 0.8 and matcher.ratio() >= 0.8
 
 
-def select_rows(candidates, previous, maximum, normalize, *, window=False, initial=()):
+def similarity_tokens(text):
+    # A match of >=80% must contain an adjacent pair. Otherwise each
+    # single-character run needs a gap in at least one of the two strings.
+    if len(text) <= 3:
+        yield "short"
+    for i in range(len(text) - 1):
+        yield text[i:i + 2]
+    for i, pattern in enumerate(NEAR_THEMES):
+        if pattern.search(text):
+            yield "theme" + str(i)
+
+
+def select_rows(candidates, previous, maximum, normalize, *, window=False, initial=(), verified=()):
     selected = list(initial)
     counts = Counter()
     authors = Counter()
@@ -148,18 +167,57 @@ def select_rows(candidates, previous, maximum, normalize, *, window=False, initi
         count(row)
     recent = list(previous.values())
     history_keys = set().union(*(identity(row, normalize) for row in recent))
+    # The live catalog is pairwise validated at load. Only older or
+    # external texts still need fuzzy comparison after identity checks.
+    if verified:
+        recent = [r for r in recent if normalize(r["text"]) not in verified]
     buckets = {}
     for row in candidates:
         if identity(row, normalize) & history_keys:
             continue
         buckets.setdefault(group(row), []).append(row)
 
-    while buckets and len(selected) < maximum:
-        kind = max(buckets, key=lambda key: (1 - counts[key] / shares[key], shares[key]) if window
-                   else (shares.get(key, 0) * (len(selected) + 1) - counts[key] * 100, 0))
-        row = buckets[kind].pop(0)
-        if not buckets[kind]:
-            del buckets[kind]
+    # Reserve varied contexts before filling by editorial share. Use a
+    # sorted pass per cue so one sentence cannot occupy two seats.
+    preferred = []
+    if window and len(selected) < maximum:
+        cues = {cue for r in selected for cue in r.get("cues", "").split(",")
+                if cue or not r["kind"].startswith("ENGLISH_")}
+        # Rotate the order for short English lists using the already seeded
+        # order, otherwise the same four contexts can take all English seats.
+        targets = ["", "rain", "sun", "cloud", "live", "pre", "break", "end", "free", "math", "english"]
+        if candidates and candidates[0]["kind"].startswith("ENGLISH_"):
+            targets = list(dict.fromkeys(c for row in candidates for c in row.get("cues", "").split(",")))
+        else:
+            # Give less frequent fields a turn too. Pick two distinct ones
+            # in oldest-first order before applying the form quotas.
+            extra = dict.fromkeys(c for row in candidates if row.get("cues") and not identity(row, normalize) & history_keys
+                                  for c in row["cues"].split(",") if c not in targets and c not in cues)
+            targets.extend(list(extra)[:2])
+        for cue in targets:
+            if len(preferred) >= maximum - len(selected):
+                break
+            if cue in cues:
+                continue
+            options = [(i, k, r) for k, bucket in buckets.items()
+                       for i, r in enumerate(bucket) if cue in r.get("cues", "").split(",")]
+            if options:
+                i, k, row = min(options, key=lambda item: item[0])
+                preferred.append((k, row))
+                cues.update(row.get("cues", "").split(","))
+                buckets[k].pop(i)
+                if not buckets[k]:
+                    del buckets[k]
+
+    while (preferred or buckets) and len(selected) < maximum:
+        if preferred:
+            kind, row = preferred.pop(0)
+        else:
+            kind = max(buckets, key=lambda key: (1 - counts[key] / shares[key], shares[key]) if window
+                       else (shares.get(key, 0) * (len(selected) + 1) - counts[key] * 100, 0))
+            row = buckets[kind].pop(0)
+            if not buckets[kind]:
+                del buckets[kind]
         work, author, opening = keys(row)
         topic = row.get("topic")
         if (openings[opening] >= 2 or (work and row["kind"] != "NEWS" and (works[work] or authors[author] >= 2))

@@ -21,17 +21,17 @@ fun main(args: Array<String>) {
             var previous: String? = null
             var cached: HomePhraseBatch? = null
             var refresh = 0
-            for (window in 0 until 84) {
-                val times = ((0 until 120 step 10) + (if (stress) (1..119 step 3).toList() else listOf(3, 37, 65, 99))).distinct().sorted()
+            for (window in batches.indices) {
+                val times = ((0 until 30 step 10) + (if (stress) (1..29 step 3).toList() else listOf(3, 17, 25))).distinct().sorted()
                 for (minute in times) {
-                    val now = first + (window * 120L + minute) * 60000
-                    if (minute == 3 || minute == 65) {
+                    val now = first + (window * 30L + minute) * 60000
+                    if (minute == 3 || minute == 25) {
                         // Cold reopening restores the on-disk ID -> timestamp map.
                         history = NetJson.decodeFromString<Map<String, Long>>(NetJson.encodeToString(history))
                         previous = history.maxByOrNull { it.value }?.key
                     } else if (minute % 10 != 0) refresh++
-                    val idx = window * 4 + minute / 30
-                    val failed = window == 7 && (minute == 30 || minute == 65)
+                    val idx = window
+                    val failed = window == 7 && (minute == 0 || minute == 25)
                     val batch = if (failed) cached?.takeIf { it.validAt(now) } else batches[idx]
                     cached = batch
                     val seed = (sid.hashCode() * 31 + now.hashCode()) * 31 + refresh

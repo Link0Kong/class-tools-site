@@ -41,12 +41,12 @@ def test_channel_contract_and_soft_composition(tmp_path):
         assert item["weight"] == 1 and all(app.single_line(item[key], 180)
                                            for key in ("text", "caption", "credit") if key in item)
         if item["group"] in app.ENGLISH_GROUPS:
-            assert item["caption"] and item["credit"] and app.title_source(item["url"])
+            assert item["caption"] and item["credit"] and (item["credit"] == "AI 辅助创作" or app.title_source(item["url"]))
     assert app.batch_content(path, NOW + timedelta(minutes=4), DEFAULTS, "channel") == response
     next_batch = app.batch_content(path, NOW + timedelta(minutes=30), DEFAULTS, "channel")
     old_ids = {item["text"]: item["id"] for item in items}
     assert next_batch["card"]["revision"] != card["revision"]
-    assert {item["text"]: item["id"] for item in next_batch["card"]["items"]} == old_ids
+    assert not set(old_ids).intersection(item["text"] for item in next_batch["card"]["items"])
 
 
 def test_24_hour_cross_midnight_filter_and_legacy_views(tmp_path):
@@ -261,7 +261,7 @@ def test_rotation_cooldown_recovery_and_late_request(tmp_path):
         if index == 0:
             with ThreadPoolExecutor(max_workers=8) as pool:
                 responses = list(pool.map(
-                    lambda _: app.batch_content(path, instant + timedelta(minutes=30), DEFAULTS, "channel"),
+                    lambda _: app.batch_content(path, instant + timedelta(minutes=1), DEFAULTS, "channel"),
                     range(8),
                 ))
             assert all(value == responses[0] for value in responses)
@@ -362,7 +362,7 @@ def test_schema8_uses_actual_legacy_end_and_fails_closed_on_damage(tmp_path):
     assert first["schedule"] == "4h-v2"
     assert (app.parse_time(first["windowStart"]), app.parse_time(first["windowEnd"])) == (start, end)
     second = app.batch_content(path, end, DEFAULTS, "library")["cardDeployment"]["supply"]
-    assert second["schedule"] == "2h-v1" and not second["nextCapacityRisk"]
+    assert second["schedule"] == "30m-v1" and not second["nextCapacityRisk"]
     ledger_value = app.stored_batch(ledger)
     assert len(ledger_value["windows"]) == 2
     del ledger_value["withdrawn"]
@@ -385,3 +385,43 @@ def test_compatibility_projection_and_catalog_aliases(tmp_path):
     assert sum(r["group"] in app.ENGLISH_GROUPS for r in modern["items"]) == 4
     alias = next(r for r in records() if r["text"] == "休息属于劳作，正如眼睑属于眼睛。" and r["status"] == "withdrawn")
     assert any(similar(alias, r, app.normalized) for r in app.catalog().values())
+
+
+def test_schema9_active_end_and_ledger_write_failure(tmp_path, monkeypatch):
+    path = tmp_path / app.BATCH_FILE
+    ledger = path.with_name(app.ROTATION_FILE)
+    start, end = app.batch_window(NOW, 120)
+    app.batch_content(path, NOW, DEFAULTS, "channel")
+    data = app.stored_batch(ledger)
+    data.update(schema=9, reviewVersion="previous", policyRevision="previous")
+    data.pop("olderKeys")
+    data["windows"][0].update(start=start.isoformat(), end=end.isoformat(), schedule="2h-v1")
+    app.atomic_write(ledger, data)
+    info = app.batch_content(path, NOW, DEFAULTS, "library")["cardDeployment"]["supply"]
+    assert info["schedule"] == "2h-v1" and app.parse_time(info["windowEnd"]) == end
+    before = ledger.read_bytes()
+    with monkeypatch.context() as patch:
+        def fail(*args, **kwargs):
+            raise OSError("write failed")
+        patch.setattr(app, "atomic_write", fail)
+        with pytest.raises(OSError):
+            app.batch_content(path, end, DEFAULTS, "channel")
+    assert ledger.read_bytes() == before
+    next_info = app.batch_content(path, end, DEFAULTS, "library")["cardDeployment"]["supply"]
+    assert next_info["schedule"] == "30m-v1"
+    data = app.stored_batch(ledger)
+    data["olderKeys"] = {"broken": "yesterday"}
+    app.atomic_write(ledger, data)
+    with pytest.raises(ValueError, match="older"):
+        app.batch_content(path, end, DEFAULTS, "channel")
+
+
+def test_review_context_and_no_original_quota():
+    from home_context_editorial import records, select_rows
+    rows = [r for r in records() if r["status"] == "live"]
+    assert all(r.get("review") and r.get("rights") for r in rows)
+    assert not any(r.get("cues") == "sun" and "洛阳" in r["text"] for r in rows)
+    assert not any(r.get("cues") == "cloud" and "云胡" in r["text"] for r in rows)
+    assert any(r["text"].endswith("才发现人家在热身。") for r in rows)
+    works = [r for r in app.catalog().values() if not r.get("generated")]
+    assert len(select_rows(works, {}, 22, app.normalized, window=True)) == 22

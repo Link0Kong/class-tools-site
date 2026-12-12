@@ -15,18 +15,18 @@ if (process.argv[4]) {
 const out=[];
 for(const english of [true,false]) for(const stress of [false,true]){
  let history=new Map(), seq=0, previous='', cache;
- for(let w=0;w<84;w++){
-  const offsets=new Set(Array.from({length:12},(_,i)=>i*10));
-  for(const m of (stress? Array.from({length:40},(_,i)=>1+i*3):[3,37,65,99])) offsets.add(m);
+ for(let w=0;w<raw.length;w++){
+  const offsets=new Set(Array.from({length:3},(_,i)=>i*10));
+  for(const m of (stress? Array.from({length:10},(_,i)=>1+i*3):[3,17,25])) offsets.add(m);
   for(const m of [...offsets].sort((a,b)=>a-b)){
-   const now=first+(w*120+m)*60000;
+   const now=first+(w*30+m)*60000;
    seq++;
-   if(m===3 || m===65){
+   if(m===3 || m===25){
     history=new Map(JSON.parse(JSON.stringify([...history].sort((a,b)=>a[1]-b[1]).slice(-160))));
     previous=[...history].at(-1)?.[0]??'';
    }
-   const offline=w===7 && (m===30 || m===65);
-   const payload=offline ? cache :raw[w*4+Math.floor(m/30)];
+   const offline=w===7 && (m===0 || m===25);
+   const payload=offline ? cache :raw[w];
    const b=payload ? Rules.batch(payload,now):undefined;
    cache=b?payload:undefined;
    let pick;

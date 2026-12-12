@@ -30,7 +30,7 @@ from task_ai_app import OPENER, read_credential
 from home_context_editorial import (
     CHINESE_TARGET, COOLDOWN_HOURS, EDITORIAL_LIMITS, REVIEW_VERSION, TARGETS,
     WINDOW_MINUTES, WINDOW_SHARES, WINDOW_TARGET, editorial_length, editorial_rows,
-    identity, select_rows, similar, LEGACY_MINUTES, SCHEDULE,
+    identity, select_rows, similar, similarity_tokens, LEGACY_MINUTES, SCHEDULE,
 )
 
 CONTENT_PATH = "/home-context/content/v1"
@@ -46,7 +46,7 @@ BATCH_FILE = "minhou_batch.json"
 NEWS_FILE = "editorial_news.json"
 CONTEXT_FILE = "editorial_weather_context.json"
 BATCH_LOCK = Lock()
-BATCH_SCHEMA = 9
+BATCH_SCHEMA = 10
 ROTATION_FILE = "editorial_rotation.json"
 MAX_STATE_BYTES = 2 * 1024 * 1024
 EDITORIAL_FIELDS = {"subtype", "meaning", "original", "form", "locator", "work", "author", "collection", "restoreReview"}
@@ -231,15 +231,23 @@ def publication_slot(now, minutes):
     return max(start, window_start), min(end, window_end)
 
 
+def validate_older_keys(older):
+    if not isinstance(older, dict) or any(
+            not key or type(stamp) is not int or not 0 < stamp < 253402300800 for key, stamp in older.items()):
+        raise ValueError("invalid older publication keys")
+
+
 def stored_batch(path, *, required=False):
     try:
         raw = path.read_bytes()
         if len(raw) <= MAX_STATE_BYTES:
             value = json.loads(raw)
             if isinstance(value, dict) and value.get("source") == BATCH_SOURCE:
-                if required and value.get("schema") in (8, BATCH_SCHEMA) and not all(
+                if required and value.get("schema") in (8, 9, BATCH_SCHEMA) and not all(
                         isinstance(value.get(k), list) for k in ("windows", "withdrawn", "catalogIds", "entries")):
                     raise ValueError("incomplete publication ledger")
+                if required and value.get("schema") == BATCH_SCHEMA:
+                    validate_older_keys(value.get("olderKeys"))
                 return value
     except FileNotFoundError:
         if not required:
@@ -255,13 +263,18 @@ def stored_batch(path, *, required=False):
 
 @lru_cache(maxsize=1)
 def catalog():
-    rows = {}
+    rows, seen, tokens = {}, set(), defaultdict(set)
     for row, _ in editorial_rows():
         key = normalized(row["text"])
         if key in rows or not editorial_length(row):
             raise ValueError("invalid or duplicate live record: " + row["text"])
-        if any(similar(row, other, normalized) for other in rows.values()):
+        aliases = identity(row, normalized)
+        related = set().union(*(tokens[t] for t in similarity_tokens(key)))
+        if seen & aliases or any(similar(row, rows[k], normalized) for k in related):
             raise ValueError("equivalent live records require editorial review: " + row["text"])
+        seen.update(aliases)
+        for token in similarity_tokens(key):
+            tokens[token].add(key)
         rows[key] = dict(row, id="source-" + digest(key)[:24])
     return rows
 
@@ -292,8 +305,11 @@ def valid_row(row, now, end, reviewed):
         return False
     if kind == "NEWS":
         return news_is_current(row, now, end)
-    if kind in ENGLISH_GROUPS and not all(row.get(field) for field in ("translation", "sourceTitle", "sourceUrl")):
-        return False
+    if kind in ENGLISH_GROUPS:
+        if not row.get("translation") or not row.get("sourceTitle"):
+            return False
+        if not row.get("generated") and not row.get("sourceUrl"):
+            return False
     return editorial_length(row) and row == reviewed.get(normalized(text))
 
 
@@ -426,6 +442,9 @@ def batch_content(path, now, defaults, view, *, legacy_english_filter=False):
             item["group"] = "ENGLISH_SENTENCE"
         if item["size"] == "auto":
             item["size"] = typography if english else "large"
+        if row.get("cues"):
+            item["cues"] = row["cues"]
+            item["strict"] = row.get("strict", False)
         if caption:
             item["caption"] = caption
         if credit and credit not in policy.get("hiddenCredits", []):
@@ -538,10 +557,12 @@ def fill_window(eligible, cooling, rows, previous_keys, window_start):
         if int(window_start.timestamp()) // (WINDOW_MINUTES * 60) % 2:
             groups.reverse()
         for candidates, needed in groups:
+            if not needed:
+                continue
             rows = select_rows(candidates, cooling, min(WINDOW_TARGET, len(rows) + needed),
-                               normalized, window=True, initial=rows)
+                               normalized, window=True, initial=rows, verified=catalog())
         if len(rows) < WINDOW_TARGET:
-            rows = select_rows(eligible, cooling, WINDOW_TARGET, normalized, window=True, initial=rows)
+            rows = select_rows(eligible, cooling, WINDOW_TARGET, normalized, window=True, initial=rows, verified=catalog())
     return rows
 
 
@@ -554,7 +575,7 @@ def publishable_batch(previous, path, now, policy):
 
     # The predecessor stored only its last live batch. Seed from that response,
     # never from minhou_prepared.json. Older slots cannot be reconstructed.
-    if previous.get("schema") in (8, BATCH_SCHEMA) and not all(isinstance(previous.get(k), list)
+    if previous.get("schema") in (8, 9, BATCH_SCHEMA) and not all(isinstance(previous.get(k), list)
             for k in ("windows", "withdrawn", "catalogIds")):
         raise ValueError("incomplete publication ledger")
     if previous.get("schema", 0) > BATCH_SCHEMA:
@@ -588,7 +609,13 @@ def publishable_batch(previous, path, now, policy):
                 withdrawn.add(digest(text))
     history = [window for window in history if parse_time(window["end"]) > window_start - timedelta(days=7)]
     current = next((window for window in history if parse_time(window["end"]) == window_end and parse_time(window["start"]) == window_start), None)
-    previous_keys = {}
+    # Full snapshots are needed for fuzzy cooldown checks. Retain only
+    # the latest use of each identity for the rest of the seven-day sort.
+    older = previous.get("olderKeys", {} if previous.get("schema") != BATCH_SCHEMA else None)
+    validate_older_keys(older)
+    cutoff = (window_start - timedelta(days=7)).timestamp()
+    older = {k: stamp for k, stamp in older.items() if stamp > cutoff}
+    previous_keys = {k: datetime.fromtimestamp(stamp, timezone.utc) for k, stamp in older.items()}
     cooling = {}
     for window in history:
         finish = parse_time(window["end"])
@@ -597,9 +624,12 @@ def publishable_batch(previous, path, now, policy):
         for row in window["rows"]:
             for key in identity(row, normalized):
                 previous_keys[key] = max(previous_keys.get(key, finish), finish)
+                if finish + timedelta(hours=COOLDOWN_HOURS) <= window_start:
+                    older[key] = max(older.get(key, 0), int(finish.timestamp()))
             if finish + timedelta(hours=COOLDOWN_HOURS) > window_start:
                 cooling[digest(row)] = row
 
+    history = [w for w in history if parse_time(w["end"]) + timedelta(hours=COOLDOWN_HOURS) > window_start]
     restored = dict(previous.get("restorations", {}))
     for text, row in reviewed.items():
         key = digest(text)
@@ -682,7 +712,7 @@ def publishable_batch(previous, path, now, policy):
                 previous_keys[key] = max(previous_keys.get(key, parse_time(w["end"])), parse_time(w["end"]))
     next_rows = fill_window(next_pool, projected_history, [], previous_keys, window_end)
     next_en = sum(r["kind"] in ENGLISH_GROUPS for r in next_rows)
-    value.update(restorations=restored, windows=history, withdrawn=sorted(withdrawn), catalogIds=sorted(catalog_ids),
+    value.update(restorations=restored, olderKeys=older, windows=history, withdrawn=sorted(withdrawn), catalogIds=sorted(catalog_ids),
                  policyRevision=policy_revision(policy),
                  recentNews=list({normalized(row["text"]): row for row in [
                      *recent_news, *(history_entry(row) for row in rows if row["kind"] == "NEWS"),
