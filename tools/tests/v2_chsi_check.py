@@ -52,7 +52,7 @@ BASE_TS = 1762000000000
 # 规格 §1 实测官方 URL（顺序即卡片顺序）
 CARDS = [
     ("学信档案", "学籍 · 学历 · 学位", "https://my.chsi.com.cn/archive/index.jsp", "需登录"),
-    ("学籍/学历查询", "公开查询", "https://www.chsi.com.cn/xlcx/lscx.jsp", ""),
+    ("学历零散查询", "公开查询", "https://www.chsi.com.cn/xlcx/lscx.jsp", ""),
     ("学位查询", "公开查询", "https://www.chsi.com.cn/xwcx/index.jsp", ""),
     ("在线验证报告", "申请 / 查看报告", "https://my.chsi.com.cn/archive/bab/index.jsp", "需登录"),
     ("报告在线验证", "用人单位核验", "https://www.chsi.com.cn/xlcx/bgcx.jsp", ""),
@@ -86,7 +86,7 @@ PORT = _free_port()
 BASE = "http://127.0.0.1:%d/" % PORT
 
 DATA = {
-    "members": [{"seat": i, "sid": "9000%06d" % i, "name": "同学%02d" % i,
+    "members": [{"seat": i, "sid": "9999%06d" % i, "name": "同学%02d" % i,
                  "role": "", "badge": "", "is_admin": False} for i in range(1, 71)],
     "notices": [], "homework": [], "marks": [], "fitrecs": [],
     "tt": {"c": [], "t": "2026-08-31", "meta": {"fetchedAt": BASE_TS}},
@@ -221,14 +221,15 @@ async function run(){
     var be=badExternal(w);
     T("J10 430 加载+切页 0 外部请求（performance 资源不含 chsi.com.cn）", be.ok,
       JSON.stringify(be.ext).slice(0,200)+" | "+JSON.stringify(be.res));
+    T("档案入口加载", !!q(f,'#chsiArchive button[data-chsi="file"]'));
     T("J11 页面内无 iframe（不内嵌学信网）", qa(f,"#s-chsi iframe").length===0, qa(f,"#s-chsi iframe").length);
     /* ===== 路径 B：全部页 chsi 卡片点击 ===== */
     w.__chsitest.gotoTab("all"); await sleep(450);
     var allCards=qa(f,'#allCards [data-card="chsi"]');
     var act=allCards.length?String(allCards[0].textContent||""):"";
-    T("J12 「全部」页有且仅有 1 张 chsi 卡且 tone=blue、含「学信网 / 学籍 · 学历 · 学位；官方入口卡」",
+    T("J12 「全部」页有且仅有 1 张 chsi 卡且 tone=blue、含「学信网 / 学籍 · 学历 · 学位与验证报告」",
       allCards.length===1&&allCards[0].getAttribute("data-tone")==="blue"
-      &&act.indexOf("学信网")>=0&&act.indexOf("学籍 · 学历 · 学位；官方入口卡")>=0&&act.indexOf("打开")>=0,
+      &&act.indexOf("学信网")>=0&&act.indexOf("学籍 · 学历 · 学位与验证报告")>=0&&act.indexOf("打开")>=0,
       act.slice(0,140));
     if(allCards.length)allCards[0].click();
     await sleep(450);
@@ -285,7 +286,9 @@ def chsi_css_block(html):
     e = html.find("</style>", s)
     if e < 0:
         return ""
-    return html[s:e]
+    # Adjacent feature styles may use URLs. Inspect this feature only.
+    other = html.find("/* ========== __", s + 1, e)
+    return html[s:other if other >= 0 else e]
 
 
 def static_checks(html):
@@ -335,7 +338,7 @@ def static_checks(html):
     # S8 TOOLS / ALL_TONE
     m = re.search(r"var TOOLS=\[(.*?)\];", html, re.S)
     tools = m.group(1) if m else ""
-    chsi_entry = '{k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位；官方入口卡"}'
+    chsi_entry = '{k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位与验证报告"}'
     jw_entry = '{k:"jw",n:"教务",d:"成绩、选课与考试",url:"http://210.34.74.77/sso.jsp"}'
     add("S8 TOOLS 末尾追加 chsi（jw 之后，逐字）",
         tools.rstrip().endswith(chsi_entry) and chsi_entry in tools,
@@ -359,14 +362,14 @@ def static_checks(html):
     ug = m.group(1) if m else ""
     add("S12 UG CARDS 19 张且含 chsi 卡（cat=study / scene 复用 / 3 步 + tip）",
         ug.count('{id:"') == 19
-        and '{id:"chsi",cat:"study",title:"学信网入口",sub:"学信档案、学历学位查询官方入口",scene:"grid",tone:"blue"' in ug
-        and 'steps:["工具栏或「全部」页打开学信网","点工具卡在新窗口打开官方页面","学信档案/照片校对需先登录学信网账号"]' in ug
+        and '{id:"chsi",cat:"study",title:"学信档案",sub:"导入报告并查看学籍、学历、学位",scene:"grid",tone:"blue"' in ug
+        and 'steps:["从学信档案下载本人中文 PDF","导入后查看档案与教育经历","按需开启加密同步，原件另行选择"]' in ug
         and 'tip:"本站不保存学信网账号；查询与报告以官方页面为准"' in ug,
         "cards=%d" % ug.count('{id:"'))
 
     # S13 版本 / 零外部资源 / 不内嵌
     add("S13 APP_VER 仍 2.0.0；零外部资源（无 <script src/外部字体/CDN）；section 内无 iframe/script",
-        'var APP_VER="2.0.0"' in html and "<script src=" not in html
+        'var APP_VER="2.0.0"' in html and not re.search(r'<script[^>]*src="(?:https?:)?//', html)
         and "fonts.googleapis" not in html and "cdn." not in html
         and "<iframe" not in sec and "<script" not in sec, "")
 
@@ -492,6 +495,9 @@ def main():
     tmp = tempfile.mkdtemp(prefix="v2chsi_")
     srv = None
     try:
+        os.makedirs(os.path.join(tmp, "assets"), exist_ok=True)
+        for asset in ("chsi-ui-v1.js","chsi-v1.js","chsi-scan-v1.js","chsi-v1.css"):
+            shutil.copyfile(os.path.join(ROOT, "assets", asset), os.path.join(tmp, "assets", asset))
         preview = build_preview()
         open(os.path.join(tmp, "preview.html"), "w", encoding="utf-8", newline="").write(preview)
         body = COMMON_JS + "\n" + MAIN_JS.replace("__HREFS__", json.dumps([c[2] for c in CARDS]))

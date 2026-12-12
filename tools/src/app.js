@@ -3574,7 +3574,7 @@ var TOOLS=[
  {k:"map",n:"地图",d:"校园 2.5D 地图与道路导航"},
  {k:"knowledge",n:"知识工坊",d:"阅读班级文章与互动讲解"},
  {k:"jw",n:"教务",d:"成绩、考试、课表与空教室"},
- {k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位；官方入口卡"}];
+ {k:"chsi",n:"学信网",d:"学籍 · 学历 · 学位与验证报告"}];
 
 /* ---------------- 校内地图：iframe 宿主 + 与课表联动 ---------------- */
 var MAP={frame:null,room:"",target:"",ready:false,pending:false,timer:0,
@@ -3718,6 +3718,19 @@ function gotoTab(k,noScroll){
   if(CURTAB==="hw"&&k!=="hw"&&typeof TK!=="undefined"&&TK)TK.leaveAi();
   if(CURTAB==="jw"&&k!=="jw"&&jwBoard)jwBoard.leave();
   if(CURTAB==="remote"&&k!=="remote"&&window.CTRemote)window.CTRemote.leave();
+  if(window.CTChsi){
+    if(k!=="chsi")window.CTChsi.leave();
+    else if(AUTH.ready&&AUTH.token){
+      var archiveOwner=AUTH.token;
+      window.CTChsi.enter(async function(official,body,signal){
+        if(archiveOwner!==AUTH.token||signal.aborted)return null;
+        var path=official?"chsi_official":"chsi_store";
+        var response=await fetch(CB+"rpc/"+path,{method:"POST",headers:cbH(false),body:JSON.stringify(body),cache:"no-store",signal:signal});
+        if(!response.ok||archiveOwner!==AUTH.token)return null;
+        return response.json();
+      });
+    }
+  }
   CURTAB=k;
   $$("#tabsBar button").forEach(function(x){x.classList.toggle("on",x.dataset.tab===parentToolKey(k));});
   $$("section").forEach(function(s){s.classList.remove("on");});
@@ -11158,6 +11171,7 @@ function bootRefresh(){
   else setTimeout(function(){visitLog();},1500);
 }
 function enterClass(r){
+  if(window.CTChsi&&(AUTH.sid!==r.sid||AUTH.token!==r.token))window.CTChsi.leave();
   if(knowledgeOwner&&knowledgeOwner!==r.token)knowledgeLeave(true);
   if(jwBoard&&(AUTH.sid!==r.sid||AUTH.token!==r.token))jwBoard.leave();
   if(window.CTRemote&&(AUTH.sid!==r.sid||AUTH.token!==r.token))window.CTRemote.reset();
@@ -19253,8 +19267,8 @@ var UG=(function(){
     {id:"jw",cat:"study",title:"我的教务",sub:"按需查看个人记录和空教室",scene:"list",tone:"blue",
      steps:["选择一键查全，或按需勾选多个栏目","输入教务密码，按学期和教学周查看明细","查空教室时指定日期和节次，查看校方确认的结果"],
      tip:"需要验证或提交申请时点「校方认证与业务办理」"},
-    {id:"chsi",cat:"study",title:"学信网入口",sub:"学信档案、学历学位查询官方入口",scene:"grid",tone:"blue",
-     steps:["工具栏或「全部」页打开学信网","点工具卡在新窗口打开官方页面","学信档案/照片校对需先登录学信网账号"],
+    {id:"chsi",cat:"study",title:"学信档案",sub:"导入报告并查看学籍、学历、学位",scene:"grid",tone:"blue",
+     steps:["从学信档案下载本人中文 PDF","导入后查看档案与教育经历","按需开启加密同步，原件另行选择"],
      tip:"本站不保存学信网账号；查询与报告以官方页面为准"}
   ];
   var N=CARDS.length, idx=0, built=false, track=null, catsEl=null, ovEl=null, ovList=null,
