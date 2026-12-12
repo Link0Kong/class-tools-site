@@ -2,6 +2,10 @@
 
 > 每次上线记一条：时间 / 内容 / 回滚点。部署命令：`python deploy/sync_tools.py`。
 
+## 2026-12-12 · 深浅色显示优化（待发布）
+
+- 改善登录页、表单、工具卡与任务选中态的深浅色对比度，周课表随系统或手动外观切换。任务编号 `THEME-20261212-web`。
+
 ## 2026-12-12 · 本人教务查询上线（生产）
 
 - 生产库 `class_tools_cut` 应用 `deploy/cloudbase/2026-12-10_jw_query.sql`（sha256 `db323a28148af928…`），PostgREST 回读 4 个 RPC；采集端运行面热修 `diag_agent.py`、`jwxt.py`、`dashboard.py`、`dashboard_views.py`。

@@ -7908,11 +7908,13 @@ var TT_COLORS=[["#DCE6F0","#3D5872"],["#E7D9EC","#5A4368"],["#DDEBDD","#3F6047"]
   ["#F0E5CD","#66572F"],["#D9E3E8","#3E5A63"],["#EEDCE4","#6B4356"],["#DFE6CD","#546132"],
   ["#D8E7E4","#35605A"],["#E8DBD2","#644A3A"],["#DEDBEC","#474569"],["#F2E3D4","#6D4F36"],
   ["#D5E3F2","#3B5578"],["#E9E2C9","#625A33"],["#E5D8DE","#5D4250"],["#D3E5DB","#39604E"]];
-var _ttColorMap={}, _ttColorNext=0;
+var _ttColorMap=Object.create(null), _ttColorNext=0;
 function ttColorOf(name){
   var s=String(name||"");
   if(_ttColorMap[s])return _ttColorMap[s];
-  var cc=TT_COLORS[_ttColorNext%TT_COLORS.length]; _ttColorNext++;
+  var i=_ttColorNext++ % TT_COLORS.length, pair=TT_COLORS[i];
+  // DOM 缓存颜色引用，系统切换时无需重建课表或重置课程序号。
+  var cc=["var(--tt-bg-"+i+","+pair[0]+")","var(--tt-fg-"+i+","+pair[1]+")"];
   _ttColorMap[s]=cc;
   return cc;
 }

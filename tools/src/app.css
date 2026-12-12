@@ -4104,3 +4104,123 @@ html.mobile-tool .wrap > .brand,html.mobile-tool #tabsBar{display:none!important
 #jwRows summary small { margin-inline-start:10px; color:var(--ink2); font-weight:normal; }
 #jwRows details div { white-space:pre-line; line-height:1.7; color:var(--ink2); padding-top:8px; }
 #jwMore { margin-top:12px; }
+
+/* 由启动脚本解析系统或手动外观。颜色成对定义，原生表单与页面共用主题。 */
+html[data-appearance="light"]{
+  color-scheme:light;
+  --ink2:#4E5B52;--ink3:#58675F;
+  --cy:#285F55;--bl:#395774;--sd:#714F24;--danger:#903D36;--warn:#794E1A;
+  --on-accent:#FFF;--action-hover:#204E45;--control-edge:#85988F;
+  --control-fill:#FCFDFA;--inactive:#DFE8E3;--inactive-text:#506059;
+  --current:#E2F0EA;--focus-halo:rgba(40,95,85,.16);
+}
+html[data-appearance="dark"]{
+  color-scheme:dark;
+  --ink2:#C2CFC8;--ink3:#A4B5AC;--line:#34423B;--line-strong:#435249;
+  --cy:#9BD7C8;--bl:#ACCEE9;--sd:#EBC794;--danger:#FFB4AB;--warn:#F1C28B;
+  --on-accent:#102E27;--action-hover:#B3E5D9;--control-edge:#647D71;
+  --control-fill:#131C18;--inactive:#34453E;--inactive-text:#B8C9C1;
+  --current:#25443C;--focus-halo:rgba(155,215,200,.20);
+}
+html[data-appearance] :is(input,textarea)::placeholder{color:var(--ink3);opacity:1}
+html[data-appearance] :is(input,select,textarea){caret-color:var(--cy);accent-color:var(--cy)}
+html[data-appearance] :is(input,select,textarea):focus{
+  border-color:var(--cy);box-shadow:0 0 0 3px var(--focus-halo)
+}
+html[data-appearance] :is(button,a,[role="button"]):focus-visible{
+  outline:2px solid var(--cy);outline-offset:2px
+}
+html[data-appearance] .tabs button:focus-visible{outline-offset:-3px}
+html[data-appearance] .tabs-thumb{background:var(--surface)}
+html[data-appearance="dark"] .tabs-thumb{background:#2B4039;box-shadow:inset 0 0 0 1px #425E55}
+html[data-appearance] .tabs button.on{background:transparent;color:var(--cy)}
+html[data-appearance] .tabs:not(:has(.tabs-thumb)) button.on{background:var(--current)}
+html[data-appearance] .ap-opt.on{background:var(--current);color:var(--cy);border-color:var(--cy)}
+html[data-appearance] .ap-opt.on .ap-sub{color:var(--ink2);opacity:1}
+html[data-appearance] .ap-opt .ap-sw{border-color:var(--control-edge)}
+html[data-appearance] .ap-opt.on .ap-sw{border-color:var(--cy)}
+html[data-appearance] .ap-opt.on .ap-ico{background:var(--surface);color:var(--cy)}
+html[data-appearance] .gcard.tool .tdesc{color:var(--ink2);line-height:1.6}
+html[data-appearance] .gcard.tool .hd .n{opacity:1}
+html[data-appearance="light"] .gcard.tool[data-tone="sand"]{--tl-ink:#755326}
+html[data-appearance="light"] .gcard.tool[data-tone="rose"]{--tl-ink:#854A45}
+html[data-appearance="dark"] .gcard.tool[data-tone="rose"]{--tl-ink:#EDB8AE}
+
+/* 实心操作的前景与强调色配对，保留工具自身的选中标识。 */
+html[data-appearance] :is(.btn.pri,.btn.primary,.idgo,.an-chip.on,.na-chip.on,.nt-remind-fab.on,.ug-cat.on,
+  .vd-opt.sel .vd-mark,.rcard.in .rpill,.rcard.in button[data-rs=in],.ppt-confirm-btns button[data-act="leave"]),
+html[data-appearance] #s-file .file-dl.opened{
+  background:var(--cy);border-color:var(--cy);color:var(--on-accent)
+}
+html[data-appearance] :is(.btn.pri,.btn.primary,.idgo,.ug-cat.on):enabled:hover{background:var(--action-hover)}
+html[data-appearance] .na-chip.on em{color:inherit}
+html[data-appearance] :is(.rcard.ab .rpill,.rcard.ab button[data-rs=ab],.tk-segn){
+  background:var(--sd);color:var(--on-accent)
+}
+html[data-appearance] .att-rm{background:var(--danger);color:var(--on-accent)}
+html[data-appearance] .chk.on{background:var(--cy);color:var(--on-accent)}
+html[data-appearance] .tk-check i{border-color:var(--control-edge)}
+html[data-appearance] .tk-star{color:var(--ink3)}
+html[data-appearance] .tk-star:is(.on,:hover){color:var(--sd)}
+html[data-appearance] :is(.tk-check.on i,.tk-tp-cell.on,.tk-dp-day.is-sel,.tk-seg button.on .tk-segn,
+  .tk-rb-acts button[data-tkrb="done"]){
+  background:var(--tk-accent);border-color:var(--tk-accent);color:var(--on-accent)
+}
+html[data-appearance] .tk-dp-day.is-sel::after{background:currentColor}
+
+/* 短屏和字体放大时让整张身份卡可滚动，避免顶部移出可视区。 */
+html[data-appearance] .idgate{
+  overflow:auto;align-items:flex-start;
+  padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))
+}
+html[data-appearance] .idcard{margin:auto 0;padding:clamp(18px,5vw,28px);box-shadow:var(--elev-card)}
+html[data-appearance="dark"] .idlogo rect{fill:#2B3933}
+html[data-appearance="dark"] .idlogo circle:first-of-type{fill:var(--cy)}
+html[data-appearance="dark"] .idlogo circle:nth-of-type(2){fill:var(--bl)}
+html[data-appearance="dark"] .idlogo circle:last-of-type{fill:var(--sd)}
+html[data-appearance] .idlogo{margin-bottom:10px}
+html[data-appearance] .idsub{font-size:13px;color:var(--ink2);margin:2px 0 20px}
+html[data-appearance] .idfield label{color:var(--ink);font-size:13px}
+html[data-appearance] .idfield input{background:var(--control-fill);border-color:var(--control-edge);color:var(--ink)}
+html[data-appearance] .idfield input:focus{border-color:var(--cy)}
+html[data-appearance] .idcard button.idgo:disabled,html[data-appearance] .qrccard button.idgo:disabled{background:var(--inactive);color:var(--inactive-text);opacity:1}
+html[data-appearance] .idcard .iderr:empty{display:none}
+html[data-appearance] .idor{color:var(--ink3);margin:12px 0}
+html[data-appearance] .idor i{background:var(--line)}
+html[data-appearance] .idqr{color:var(--cy);border-color:var(--control-edge);background:var(--surface)}
+html[data-appearance] .idqr:hover{background:var(--current)}
+html[data-appearance] .idagree{color:var(--ink2);font-size:12px;gap:7px;margin-top:14px}
+html[data-appearance] .idagree a{color:var(--cy);border-color:currentColor}
+html[data-appearance] .idfoot{border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+html[data-appearance] :is(.idfoot,.idver,.idicp a){color:var(--ink3);font-size:11.5px}
+html[data-appearance] .idicp a:hover{color:var(--cy)}
+@media (forced-colors:active){
+  html[data-appearance] :is(button,a,input,select,textarea):focus-visible{outline:2px solid Highlight}
+  html[data-appearance] :is(.ap-opt.on,.tabs button.on){outline:2px solid Highlight;outline-offset:-3px}
+}
+
+/* 课表按原序号取色，切换时保留行列、滚动位置和当前课程。 */
+html[data-appearance="dark"]{
+  --tt-bg-0:#2A3C4E;--tt-fg-0:#CCD4DC;
+  --tt-bg-1:#432D4B;--tt-fg-1:#D5CED9;
+  --tt-bg-2:#304830;--tt-fg-2:#CED9D1;
+  --tt-bg-3:#512E27;--tt-fg-3:#DBCECD;
+  --tt-bg-4:#544524;--tt-fg-4:#DED8CA;
+  --tt-bg-5:#314047;--tt-fg-5:#CDD7DA;
+  --tt-bg-6:#4B2C3A;--tt-fg-6:#DACDD3;
+  --tt-bg-7:#434B2D;--tt-fg-7:#D7DCCB;
+  --tt-bg-8:#314742;--tt-fg-8:#CCDBD9;
+  --tt-bg-9:#4A392D;--tt-fg-9:#DBD2CD;
+  --tt-bg-10:#332E4A;--tt-fg-10:#CFCED9;
+  --tt-bg-11:#543C24;--tt-fg-11:#DDD3CB;
+  --tt-bg-12:#243B54;--tt-fg-12:#CAD2DD;
+  --tt-bg-13:#4F4729;--tt-fg-13:#DCD9CB;
+  --tt-bg-14:#45333B;--tt-fg-14:#D8CFD4;
+  --tt-bg-15:#30473B;--tt-fg-15:#CDDBD4;
+}
+html[data-appearance] table.tt .crs :is(i,em.tch){opacity:1}
+html[data-appearance] table.tt .crs.now{box-shadow:0 0 0 2px var(--cy)}
+html[data-appearance] :is(.ttday button i,table.tt .pd,table.tt thead th i,.dcourse .dt i,.dcourse .db i,.dcourse .db em){color:var(--ink2)}
+html[data-appearance] :is(.ttseg button,.ttday button).on{background:var(--current);color:var(--cy);border-color:var(--cy)}
+html[data-appearance] .ttday button.on :is(b,i){color:var(--cy)}
+html[data-appearance] .jw-bar progress{accent-color:var(--cy)}
