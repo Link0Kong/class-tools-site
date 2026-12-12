@@ -1,3 +1,4 @@
+import { timeline } from "./lab.js";
 import { learningLabels } from "./learning-types.js";
 import { learningReader } from "./learning-reader.js";
 import { registry } from "./registry.js";
@@ -232,12 +233,42 @@ export function renderDocument(container, doc, options = {}) {
             case "function":
             case "controls":
             case "interactive":
-              await experiment(base, p, local, compact);
+              {
+                const preset = options.lab?.id === b.id ? options.lab.values : null;
+                const t = timeline(p);
+                if (!options.keyframes) {
+                  await experiment(base, p, local, compact, preset, state => options.onLab?.(b,state));
+                  break;
+                }
+                const summary = (p.controls || []).filter(c => c.key !== t?.key && c.kind !== "text")
+                  .map(c => (c.label || c.key) + " " + (preset?.[c.key] ?? c.value));
+                if (summary.length) base.append(el("p",summary.join("　·　"),"ks-parameters"));
+                const frames = t ? [t.min, (t.min+t.max)/2, t.max] : [0];
+                if (t && preset && !frames.includes(preset[t.key])) frames.push(preset[t.key]);
+                for (const [i,value] of frames.entries()) {
+                  const panel = el("figure", undefined, "ks-keyframe");
+                  if (t) panel.append(el("figcaption",["起点","半程","终点","分享位置"][i] +
+                    "　" + Math.round(100*(value-t.min)/(t.max-t.min)) + "%"));
+                  base.append(panel);
+                  await experiment(panel, p, local, false, t ? {...preset, [t.key]:value} : preset);
+                  panel.querySelectorAll(".ks-lab-inputs,.ks-toolbar,button").forEach(n=>n.remove());
+                }
+              }
               break;
             case "steps":
             case "animation":
             case "code-trace":
-              await sequence(base, p, local, b.type);
+              if (options.keyframes && p.steps?.length) {
+                const last = Math.min(p.steps.length,256)-1;
+                const first = p.steps[0].bars || p.steps[0].array;
+                const changed = first ? p.steps.findIndex(step => JSON.stringify(step.bars || step.array) !== JSON.stringify(first)) : -1;
+                for (const index of new Set([0, changed > 0 ? changed : Math.floor(last/2), last])) {
+                  const panel = el("figure",undefined,"ks-keyframe");
+                  base.append(panel);
+                  await sequence(panel,p,local,b.type,index);
+                  panel.querySelectorAll(".ks-toolbar,button").forEach(n=>n.remove());
+                }
+              } else await sequence(base, p, local, b.type);
               break;
             case "drawing":
               figure(base, serialize(drawingSvg(p)), b.alt || "自由绘图");

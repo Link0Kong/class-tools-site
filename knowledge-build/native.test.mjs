@@ -28,7 +28,7 @@ const bundle = fs.readFileSync(
   "utf8",
 );
 const registry = JSON.parse(fs.readFileSync(root("../tools/knowledge/core/registry.json")));
-function open(doc, { anonymous = false, program = bundle, studio, deferReplies = false, fileExports=false } = {}) {
+function open(doc, { anonymous = false, program = bundle, studio, deferReplies = false, fileExports=false, lab="", position={} } = {}) {
   const context = vm.createContext({});
   vm.runInContext(program, context);
   if (studio) {
@@ -48,7 +48,7 @@ function open(doc, { anonymous = false, program = bundle, studio, deferReplies =
     article: "sample",
     section: "studio",
     editing: true,
-    share: anonymous ? "test-share" : "",
+    lab, share: anonymous ? "test-share" : "",
   });
   const [read] = reply(
     me,
@@ -56,7 +56,7 @@ function open(doc, { anonymous = false, program = bundle, studio, deferReplies =
     anonymous ? 401 : 200,
   );
   assert.equal(read.anonymous, anonymous);
-  const pending = reply(read, { id: "sample", version: 3, document: doc, fileExports });
+  const pending = reply(read, { id: "sample", version: 3, document: doc, fileExports, ...position });
   if (!deferReplies) for (const e of pending) reply(e, { items: [], revision: 0, text: "" });
   return {
     page: () => current,
@@ -252,4 +252,105 @@ test("anonymous exports bind the share, format, version and file to one cancella
   assert.equal(file.kind,"file");
   assert.match(file.path,/\/exports\/abc\/file\?/);
   assert.equal(r.reply(file,{})[0].method,"DELETE");
+});
+
+const labApi = await import("data:text/javascript;base64," +
+  fs.readFileSync(root("../tools/knowledge/core/lab.js")).toString("base64"));
+const electric = JSON.parse(fs.readFileSync(root("../docs/knowledge-studio/lessons/electric-work.json")))
+  .blocks.find(b => b.type === "interactive");
+const preset = { q: -1, d: 4, t: .5 };
+test("only permitted parameters cross revisions, article and experiment boundaries", () => {
+  const { encodeLab, restoreLab, withLab, motion } = labApi;
+  const b = block("controls", {controls: [
+    {key:"name", kind:"text", value:"private"},
+    {key:"factor", kind:"number", min:0, max:2, value:1},
+    {key:"mode", kind:"select", options:["first", "second"], value:"second"},
+    {key:"layers", kind:"multi", options:["first", "second"], value:["first"]},
+    {key:"enabled", kind:"switch", value:true},
+  ]});
+  const token = encodeLab("sample",1,b,{name:"student",notes:"private",factor:2});
+  assert.doesNotMatch(Buffer.from(token,"base64url").toString(), /student|private|second|first/);
+  const restore = (token, source=b) => restoreLab(token,"sample",[source]);
+  assert.deepEqual({...restore(token).values},{factor:2, mode:"second", layers:["first"], enabled:true});
+  assert.ok(restoreLab(token,"other",[b]).error);
+  assert.ok(restore(token+"!").error);
+  assert.ok(restore(token,{...b, props:{...b.props,unit:"kg"}}).error);
+  const tamper = JSON.parse(Buffer.from(token,"base64url").toString());
+  for (const value of [3,-1,"1",null,["2"]]) {
+    tamper[5][0] = value;
+    assert.ok(restore(Buffer.from(JSON.stringify(tamper)).toString("base64url")).error);
+  }
+  assert.throws(()=>withLab("x".repeat(1200),token), /离线/);
+  assert.throws(()=>encodeLab("sample",1,b,{factor:3}));
+  const swap=(a,b,t,reduced)=>motion(a,b,t,reduced).map(m=>m.from);
+  assert.deepEqual(swap([4,1,3,2],[1,4,3,2],500),[1,0,2,3]);
+  assert.deepEqual(swap([4,1,1],[1,4,1],500),[0,1,2]);
+  assert.deepEqual(swap([4,1],[1,4],80),[0,1]);
+  assert.deepEqual(swap([4,1],[1,4],500,true),[0,1]);
+});
+test("three native students open web links, step, cancel stale timers and share back to web", () => {
+  const { encodeLab, restoreLab } = labApi;
+  const lab=encodeLab("sample",1,electric,preset);
+  const variants=[
+    bundle,
+    fs.readFileSync(root("../../android-class-tools/app/src/main/assets/knowledge/reader.js"),"utf8"),
+    fs.readFileSync(root("../../harmony-class-tools/entry/src/main/ets/features/knowledge/runtime.js"),"utf8")
+      .replace("export const createReader = knowledgeNative.createReader;",""),
+  ];
+  for (const program of variants) {
+    const position={position:.3,positionVersion:3,blockId:"intro"};
+    const intro=block("markdown",{source:"## 标题"},"intro");
+    const doc=article([intro,electric]);
+    const r=open(doc,{lab,program,position,fileExports:true});
+    const panel=()=>r.page().cards.find(c=>c.anchor===electric.id);
+    assert.equal(panel().progress,.5);
+    assert.match(panel().lines.join(" "),/-4/);
+    const share=values=>{
+      const [access]=r.click("分享",values);
+      assert.match(access.path,/access/);
+      const [effect]=r.reply(access,{version:3,scope:"class"});
+      r.reply(effect,{});
+      return new URL(effect.text).searchParams.get("lab");
+    };
+    assert.equal(share({}),null);
+    const choices=r.page().cards[0].fields.find(f=>f.id==="labSource").options;
+    const token=share({labSource:choices[1]});
+    assert.deepEqual({...restoreLab(token,"sample",[electric]).values},{E:2,...preset});
+    const [job]=r.click("导出文章",{format:"PDF",labSource:choices[1]});
+    assert.equal(JSON.parse(job.body).lab,token);
+    const [cancel]=r.reply(job,{id:"old-server"});
+    assert.equal(cancel.method,"DELETE");
+    assert.match(r.page().message,/暂不支持/);
+    r.reply(cancel,{});
+    assert.equal(share({labSource:choices[0]}),null);
+    const [delay]=r.click("播放");
+    assert.equal(delay.kind,"delay");
+    assert.equal(r.page().loading,false);
+    const [late]=r.reply(delay,{});
+    assert.equal(panel().progress,.52);
+    r.click("暂停");
+    r.reply(late,{});
+    assert.equal(panel().progress,.52);
+    r.click("上一步");
+    assert.equal(panel().progress,.5);
+    r.click("回到起点");
+    assert.equal(panel().progress,0);
+    r.click("推进一个时间步");
+    assert.equal(panel().progress,.02);
+    r.send({type:"labInput",key:electric.id+"/t",values:{[electric.id+"/t"]:"1"}});
+    assert.match(panel().lines.join(" "),/-8/);
+    r.click("重置实验");
+    assert.equal(panel().progress,1);
+    assert.match(panel().lines.join(" "),/6/);
+    const [offscreen]=r.click("播放");
+    r.send({type:"viewport",key:"intro",visible:["intro"],manual:false});
+    r.reply(offscreen,{});
+    assert.equal(panel().progress,0);
+    assert.ok(panel().buttons.some(b=>b.label==="播放"));
+    r.click("从头阅读");
+    assert.equal(r.page().jump,"article-top");
+    const resumed=open(doc,{program,position,deferReplies:true});
+    assert.equal(resumed.page().jump,"intro");
+    assert.equal(open(doc,{program,position:{...position,positionVersion:2},deferReplies:true}).page().jump,"");
+  }
 });

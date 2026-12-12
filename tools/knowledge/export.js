@@ -1,3 +1,5 @@
+import { timeline, restoreLab, withLab } from "./core/lab.js";
+import { outline as studyOutline } from "./core/study.js";
 import { node, btn, dialog, copy, download, toast, icon } from "./ui.js";
 import { learningLabels } from "./core/learning-types.js";
 import { learningReader } from "./core/learning-reader.js";
@@ -52,7 +54,7 @@ function shareURL(entry) {
   const url = new URL("/knowledge/", location.origin);
   url.searchParams.set("article", doc.id);
   if (entry.scope === "public" && entry.share) url.searchParams.set("share", entry.share);
-  return url;
+  return new URL(withLab(url.href,entry.lab));
 }
 async function shareQR(url) {
   const { default: qrcode } = await import("./vendor/qrcode.mjs");
@@ -152,7 +154,7 @@ export async function shareArticle(entry, options = {}) {
     "aria-label": "分享链接",
     class: "wide share-link-input",
   });
-  const state = node("p", { role: "status", class: "share-state" }, "链接可直接复制，或选择下面的图片与 PDF 分享方式。");
+  const state = node("p", { role: "status", class: "share-state" }, options.lab ? "已附带实验参数，持有链接的人可以查看。" : "链接可直接复制，或选择下面的图片与 PDF 分享方式。");
   let running = false;
   const controls = [];
   async function run(task) {
@@ -195,7 +197,7 @@ export async function shareArticle(entry, options = {}) {
     if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
     state.textContent = "正在核验权限并准备多图…";
     const current = await options.authorizeExport("png");
-    const resources = exportImages(options.assets);
+    const resources = { ...exportImages(options.assets), lab: options.lab };
     const { bitmap, snapshot } = await renderBitmap(current, resources, state);
     try {
       const ranges = pageRanges(snapshot, bitmap);
@@ -225,7 +227,7 @@ export async function shareArticle(entry, options = {}) {
     if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
     state.textContent = "正在核验权限并准备 PDF…";
     const current = await options.authorizeExport("pdf");
-    const resources = exportImages(options.assets);
+    const resources = { ...exportImages(options.assets), lab: options.lab };
     const { bitmap, snapshot } = await renderBitmap(current, resources, state);
     try {
       download(name + ".pdf", await pdfBlob(bitmap, current.title, state));
@@ -239,7 +241,7 @@ export async function shareArticle(entry, options = {}) {
     if (!options.assets || !options.authorizeExport) throw Error("当前页面缺少导出资源，请刷新后重试。");
     state.textContent = "正在核验权限并生成长图…";
     const current = await options.authorizeExport("png");
-    const resources = exportImages(options.assets);
+    const resources = { ...exportImages(options.assets), lab: options.lab };
     const { bitmap, snapshot } = await renderBitmap(current, resources, state);
     try {
       download(name + ".png", await blobCanvas(bitmap));
@@ -387,7 +389,8 @@ async function mountSnapshot(doc, resources, withCover = false) {
         ),
       ),
     );
-  const stop = renderDocument(out, doc, { eager: true, staticLearning: true, resolveAsset: resources.resolveAsset });
+  const stop = renderDocument(out, doc, { eager: true, staticLearning: true,
+    lab: resources.lab, keyframes: true, resolveAsset: resources.resolveAsset });
   try {
     const cover = withCover && coverId(doc.cover);
     if (cover)
@@ -526,7 +529,7 @@ async function staticHTML(doc, resources) {
   const charts=hasChart(doc.blocks)?await trustedText("./core/vendor/echarts.js"):"";
   const script = (
     charts + "\n;" + runtime +
-    '\n;(()=>{const rows=JSON.parse(document.getElementById("experiments").textContent);for(const [id,b] of rows){const h=document.getElementById(id);if(window.knowledgeOffline.canRender(b)){window.knowledgeOffline.render(h,b).catch(()=>{});}}})();'
+    '\n;(()=>{const rows=JSON.parse(document.getElementById("experiments").textContent);for(const [id,b,values] of rows){const h=document.getElementById(id);if(window.knowledgeOffline.canRender(b)){window.knowledgeOffline.render(h,b,values).catch(()=>{});}}})();'
   )
     .replace(/<\/script/gi, "<\\/script")
     .replace(/\r\n?/g, "\n");
@@ -552,7 +555,7 @@ async function staticHTML(doc, resources) {
       "style",
       {},
       style +
-        "\nbody{font:18px/1.7 system-ui,sans-serif;max-width:820px;margin:auto;padding:20px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}details{margin:.75em 0}summary{cursor:pointer}",
+        "\nbody{overflow-wrap:anywhere}body>.ks-block{max-width:100%;box-sizing:border-box;overflow-x:auto}.ks-block>svg{max-width:100%;height:auto}body{font:18px/1.85 system-ui,sans-serif;max-width:760px;margin:auto;padding:clamp(16px,4vw,42px);background:#fffefa;color:#1b3043}h1,h2,h3{font-family:Georgia,STSong,SimSun,serif}h1{border-top:4px solid #0a7885;padding-top:1em}details{padding:.5em 1em;background:#f2f7fa;border-radius:14px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}details{margin:.75em 0}summary{cursor:pointer}",
     ),
   );
   page.body.append(node("h1", {}, doc.title), node("p", {}, doc.summary || ""));
@@ -569,7 +572,7 @@ async function staticHTML(doc, resources) {
     }
     if (
       doc.protocolVersion === 1 &&
-      doc.minRendererVersion <= 1 &&
+      (doc.minRendererVersion ?? 1) <= 1 &&
       b.version === 1 &&
       ["tabs", "comparison", "columns", "collapse", "cards", "callout"].includes(b.type)
     ) {
@@ -582,7 +585,7 @@ async function staticHTML(doc, resources) {
     }
     if (
       doc.protocolVersion === 1 &&
-      doc.minRendererVersion <= 1 &&
+      (doc.minRendererVersion ?? 1) <= 1 &&
       b.version === 1 &&
       [
         "function",
@@ -606,6 +609,7 @@ async function staticHTML(doc, resources) {
           alt: b.alt,
           fallback: b.fallback,
         },
+        resources.lab?.id === b.id ? resources.lab.values : null,
       ]);
     }
     if (Object.hasOwn(learningLabels,b.type)) {
@@ -706,7 +710,7 @@ async function staticHTML(doc, resources) {
     );
   return "<!doctype html>\n" + page.documentElement.outerHTML;
 }
-export function exportDialog({ authorizeExport, assets, file }) {
+export function exportDialog({ authorizeExport, assets, file, lab }) {
   const controller = new AbortController();
   let running = false;
   const state = node("p", { role: "status", class: "export-state" }, "选择格式后开始生成。");
@@ -736,7 +740,7 @@ export function exportDialog({ authorizeExport, assets, file }) {
           if(file)return file(format,"",controller.signal);
           const current = await authorizeExport(format);
           const name = fileLabel(current.title);
-          const resources = exportImages(assets);
+          const resources = { ...exportImages(assets), lab };
           if (format === "png" || format === "pdf") {
             const { bitmap, snapshot } = await renderBitmap(current, resources, state);
             try {
@@ -804,7 +808,7 @@ export function exportDialog({ authorizeExport, assets, file }) {
   );
   const modal=dialog(
     "导出文章",
-    node("p", { class: "muted export-intro" }, "静态格式使用实验的初始状态。离线 HTML 可继续操作记忆卡、分支、换算和实验。个人记录可在「我的实验记录」单独导出。"),
+    node("p", { class: "muted export-intro" }, "静态格式展示实验关键画面与读数。源文件保留课程原例。离线 HTML 可继续操作记忆卡、分支、换算和实验。个人记录可在「我的实验记录」单独导出。"),
     imageGroup,
     textGroup,
     state,
@@ -814,18 +818,21 @@ export function exportDialog({ authorizeExport, assets, file }) {
 
 // Called in a clean headless context with the immutable publication and its allowed assets.
 export async function renderFile(doc, format, block) {
+  const lab = doc._lab && restoreLab(doc._lab.token, doc._lab.article,
+    studyOutline(doc.blocks).map(row => row.block));
+  if (lab?.error) throw Error(lab.error);
   if (format==="qr" || format==="card") {
     const url = new URL("https://tool.furina.fun/knowledge/");
     url.searchParams.set("article", doc.id);
     if(doc.share)url.searchParams.set("share",doc.share);
-    const qr=await shareQR(url);
+    const qr=await shareQR(new URL(withLab(url.href,doc._lab?.token)));
     return (format==="card"?coverCard(doc,qr):qrCanvas(qr,512)).toDataURL().split(",")[1];
   }
   if (format === "md") return exportMarkdown(doc);
   if (format === "kmd") return exportKmd(doc);
   const images = new Map(doc.exchangeAssets.map(a=>[a.id,"data:"+a.mime+";base64,"+a.data]));
   const data=async key=>{ if(!images.has(key))throw Error("missing image");return images.get(key); };
-  const resources={data,resolveAsset:data,inline:async root=>{
+  const resources={data,lab,resolveAsset:data,inline:async root=>{
     for(const image of root.querySelectorAll("img")){image.loading="eager";await image.decode();}
   }};
   if(format==="html")return staticHTML(doc,resources);
@@ -842,7 +849,7 @@ export async function renderFile(doc, format, block) {
   }
   document.body.replaceChildren(view);
   const style=document.createElement("style");
-  style.textContent="body{margin:0;padding:0;background:white;min-height:0}body>article,body>section{width:100%;max-width:none;margin:0;box-shadow:none;border:0} .ks-block,figure,tr{break-inside:avoid}button,.ks-toolbar,.ks-figure-tools,.ks-chart-controls{display:none!important}pre{white-space:pre-wrap} .ks-figure,.ks-table-wrap{max-height:none;overflow:visible}";
+  style.textContent="body{margin:0;padding:0;background:white;min-height:0}body>article,body>section{width:100%;max-width:none;margin:0;box-shadow:none;border:0} .ks-block,figure,tr{break-inside:avoid}button,.ks-lab-inputs,.ks-toolbar,.ks-figure-tools,.ks-chart-controls{display:none!important}pre{white-space:pre-wrap} .ks-figure,.ks-table-wrap{max-height:none;overflow:visible}";
   document.head.append(style);
   await document.fonts.ready;
   return {width:840,height:Math.max(1,Math.ceil(view.getBoundingClientRect().bottom)),

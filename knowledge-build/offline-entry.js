@@ -21,7 +21,7 @@ export function dispose(host) {
   mounted.get(host)?.close();
   mounted.delete(host);
 }
-export async function render(host, block) {
+export async function render(host, block, values) {
   if (!(host instanceof Element) || !canRender(block)) return false;
   let scope;
   try {
@@ -42,7 +42,7 @@ export async function render(host, block) {
     if (block.type==="chart") await chart(view,block.props,scope);
     else if (block.type==="data-table") dataTable(view,block.props);
     else if (block.type==="code") await code(view,block.props,scope);
-    else if (experiments.has(block.type)) await experiment(view, block.props, scope);
+    else if (experiments.has(block.type)) await experiment(view, block.props, scope, false, values);
     else if (sequences.has(block.type)) await sequence(view, block.props, scope, block.type);
     else if (Object.hasOwn(learningLabels, block.type)) learningReader(view, block, {}, scope);
     else quiz(view, block.props);

@@ -92,6 +92,7 @@ function readerSkeleton() {
     node("p", { class: "reader-skeleton-label" }, "正在载入文章与互动内容…"),
   );
 }
+let readingSource;
 function card(item, view, covers, hide) {
   const url = route(view === "drafts" ? "edit" : "read", item.id);
   const key = coverId(item.cover);
@@ -168,7 +169,14 @@ function card(item, view, covers, hide) {
       assets.dispose();
     });
   }
+  story.dataset.article = item.id;
+  if (item.progress > 0) {
+    const bar = node("progress", {class:"story-progress", max:1, value:item.progress, "aria-label":"阅读进度"});
+    story.querySelector(".story-body").append(bar);
+  }
   story.addEventListener("click", (event) => {
+    if (!event.target.closest("button,input,select,textarea") && !event.ctrlKey && !event.metaKey && view !== "drafts")
+      readingSource = {id:item.id, rect:story.getBoundingClientRect()};
     if (event.target.closest("a,button,input,select,textarea")) return;
     if (window.getSelection()?.toString()) return;
     navigate(url);
@@ -347,9 +355,18 @@ async function plaza(ctx, studio = false) {
       list.removeAttribute("aria-busy");
       if (ranked) cursors.set(offset+24,data.nextCursor);
       list.replaceChildren(...data.items.map((i) => card(i, view, covers, ranked ? hide : null)));
-      if(restoreY){
-        const y=restoreY;restoreY=0;
-        requestAnimationFrame(()=>{if(ctx.alive()&&seq===thisSeq)window.scrollTo(0,y);});
+      if (!studio && (restoreY || readingSource)) {
+        const y=restoreY, source=readingSource;
+        restoreY=0;
+        readingSource=null;
+        requestAnimationFrame(()=>{
+          if(!ctx.alive() || seq!==thisSeq)return;
+          const item=[...list.querySelectorAll(".story")].find(el=>el.dataset.article===source?.id);
+          window.scrollTo({top:item ? window.scrollY+item.getBoundingClientRect().top-source.rect.top : y,behavior:"instant"});
+          item?.querySelector("a")?.focus({preventScroll:true});
+          if(item && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+            item.animate([{opacity:.65,transform:"scale(.985)"},{opacity:1,transform:"none"}],180);
+        });
       }
       state.textContent = data.total
         ? studio
@@ -576,7 +593,7 @@ async function openPage(to, replace = false) {
       read: "阅读",
     };
     document.title = (pageTitles[name] || "知识广场") + " · 知识工坊";
-    const ctx = { me, block:u.searchParams.get("block"), alive, navigate, aid, share, login, name, offline, article: articlePromise, slot: u.searchParams.get("slot") };
+    const ctx = { me, lab:u.searchParams.get("lab"), origin: readingSource?.id===aid ? readingSource.rect : null, block:u.searchParams.get("block"), alive, navigate, aid, share, login, name, offline, article: articlePromise, slot: u.searchParams.get("slot") };
     let close;
     if (name === "read" && aid) {
       if (!me && !share) throw Object.assign(Error("登录后会继续打开这篇文章。"), { status: 401 });

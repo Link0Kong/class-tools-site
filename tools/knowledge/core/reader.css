@@ -794,3 +794,41 @@
 .ks-learning-fields {display:flex;flex-wrap:wrap;gap:.7em}.ks-learning-fields label {display:grid;gap:.25em}
 .ks-learning input,.ks-learning select,.ks-learning textarea {font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.4em;padding:.4em}
 .ks-learning textarea {display:block;width:100%;box-sizing:border-box}.ks-learning pre {white-space:pre-wrap}.ks-learning output {padding:.4em}
+
+/* Interactive figures keep author colours on the plot and contrast on the stage. */
+:is(.ks-reader .ks-block,.ks-reader.ks-block):is([data-type="animation"],[data-type="steps"],[data-type="code-trace"],
+ [data-type="interactive"],[data-type="geometry"],[data-type="function"],[data-type="controls"]) {
+  border:1px solid color-mix(in srgb,currentColor 14%,transparent);
+  border-radius:18px;padding:clamp(12px,2.4vw,24px);margin-block:1.6em;
+  background:var(--surface-2,#eef5fa);min-width:0;box-sizing:border-box;
+}
+.ks-step-scene {min-width:0;overflow-wrap:anywhere}
+.ks-step-scene h4 {margin:.65em 0;font-size:1.04em}
+.ks-step-scene :is(.ks-array,.ks-bars) {
+  background:radial-gradient(circle,#a1cbe523 .75px,transparent 1px) center/15px 15px,#142d49;
+  padding:1.35em .85em;border-radius:14px;gap:.55em;min-height:4em;align-items:flex-end;
+  scrollbar-width:thin;color:#f0fbff;
+}
+.ks-step-scene :is(.ks-array,.ks-bars) li {
+  flex:1 0 2.2em;max-width:6em;min-height:1.9em;line-height:1.9;
+  color:#ecf8ff;background:#355578;font:600 .98em/1.9 ui-monospace,monospace;border-radius:7px;
+}
+.ks-step-scene :is(.ks-array,.ks-bars) .ks-active {color:#0b3346;background:#91f3dc;outline:2px solid #ddfff7}
+.ks-step-scene :is(.ks-array,.ks-bars) .ks-changed {box-shadow:inset 0 -4px #57ccec}
+.ks-reader .ks-scrub {display:flex;align-items:center;gap:12px;width:100%;min-width:0}
+.ks-scrub input {min-width:0;flex:1;accent-color:var(--accent,#13657b);min-height:42px}
+.ks-scrub output {font-variant-numeric:tabular-nums;min-width:4ch}
+.ks-reader .ks-outputs:not(:empty) {
+  color:#e7f6ff;background:#142d49;border:none;gap:.45em 1.1em;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:.9em 1.1em;
+}
+.ks-reader .ks-outputs:not(:empty) dt {color:#c8dcec;font-size:.87em}
+.ks-reader .ks-outputs:not(:empty) dd {color:#98f3d9;font-size:1em;font-weight:600;margin:0;text-align:end;font-variant-numeric:tabular-nums}
+.ks-reader .ks-keyframe {margin:1em 0;break-inside:avoid}
+.ks-keyframe figcaption {font-weight:700;color:#0a6973;border-top:1px solid #bed5da;padding-top:.6em}
+.ks-reader .ks-block:has(>.ks-keyframe) {break-inside:auto;print-color-adjust:exact}
+.ks-parameters {font-size:.9em;overflow-wrap:anywhere}
+@media (max-width:460px) {
+  .ks-reader .ks-toolbar {gap:.35em}
+  .ks-reader .ks-toolbar button {min-height:44px;white-space:normal}
+}

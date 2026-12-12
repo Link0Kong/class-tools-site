@@ -1,5 +1,6 @@
+import { restoreLab, encodeLab, shareable, withLab, labFormats } from "../../tools/knowledge/core/lab.js";
 import { formats, outline, visible, reveal, chooseGroup } from "../../tools/knowledge/core/study.js";
-import { renderBlock } from "./blocks.js";
+import { studentBlock } from "./student.js";
 import { htmlFile, pdfFile, posterFile } from "./export.js";
 import { exportKmd, exportMarkdown } from "../../tools/knowledge/core/protocol.js";
 
@@ -63,7 +64,7 @@ export class Reader {
   fx(kind, props, ok, fail, quiet = false) {
     const id = ++this.seq;
     this.effects.push({ id, kind, ...props });
-    this.pending.set(id, { epoch: this.epoch, ok, fail, quiet });
+    this.pending.set(id, { epoch: this.epoch, ok, fail, quiet, timer: kind === "delay" });
   }
   api(path, ok, method = "GET", body = null, fail = null, quiet = false) {
     this.fx(
@@ -81,6 +82,7 @@ export class Reader {
   }
   move(route, details = {}, push = true) {
     if(push)this.stack.push({route:this.route,details:{...this.details,anchor:this.anchor}});
+    this.pause();
     this.anchor=details.anchor||"";
     this.exporting=false;this.exportJob="";this.focusBlock="";
     this.jump="";
@@ -115,7 +117,7 @@ export class Reader {
     else this.editor?.load(this, route, details);
   }
   back() {
-    if(this.focusBlock){this.focusBlock="";return;}
+    if(this.focusBlock){this.pause();this.focusBlock="";this.jump=this.anchor;return;}
     if (this.editor?.back(this)) return;
     if (!this.stack.length) {
       this.fx("close", {});
@@ -127,7 +129,7 @@ export class Reader {
   start(e) {
     this.privateMode = !!e.editing;
     this.useSystemPdf = e.platform === "winui";
-    this.initial = { section: e.section || "home", article: e.article || "", share: e.share || "" };
+    this.initial = { lab:e.lab || "", block:e.block || "", section: e.section || "home", article: e.article || "", share: e.share || "" };
     this.route = "start";
     this.stack = [];
     this.active = true;
@@ -144,7 +146,7 @@ export class Reader {
           : editor && (i.section === "studio" || i.section === "admin")
             ? i.section
             : "home";
-      this.move(route, { id: i.article, share: shareOk(i.share) ? i.share : "" }, false);
+      this.move(route, { id: i.article, lab:i.lab, anchor:idOk(i.block)?i.block:"", share: shareOk(i.share) ? i.share : "" }, false);
     };
     this.api(
       "me",
@@ -211,9 +213,11 @@ export class Reader {
     return "articles/" + enc(d.id) + suffix + (query ? "?" + query : "");
   }
   loadArticle() {
+    this.pause();
     this.current = null;
     this.parts = [];
     this.blockStates = {};
+    this.labChoice="";
     this.related = [];
     this.noteData = {};
     this.positionLocked=false;this.reading=false;this.queued=null;this.groups=Object.create(null);
@@ -222,7 +226,16 @@ export class Reader {
       this.parts = outline(a.document.blocks);
       this.part = 0;
       this.limit=batch;
-      const initial=this.details.anchor||(a.positionVersion===a.version?a.blockId:"");
+      this.labs=this.parts.filter(r=>shareable(r.block));
+      const shared=restoreLab(this.details.lab,this.details.id,this.parts.map(r=>r.block));
+      if(shared){
+        this.message=shared.error||"已载入分享参数，可以继续调整实验。";
+        if(shared.values)this.blockStates[shared.id]=shared.values;
+      }
+      const position=a.position??a.progress??0;
+      const resume=position>0 && position<1 && a.positionVersion===a.version ? a.blockId : "";
+      const initial=this.details.anchor||shared?.id||resume;
+      this.autoTarget=initial||"";
       if(initial)this.seek(initial,false);
       if (this.me) {
         this.api(this.articlePath("/read"), () => {}, "POST", { progress: 0 }, null, true);
@@ -296,6 +309,7 @@ export class Reader {
         if(![401,403,404,410].includes(status))return true;
         this.epoch++;
         this.pending.clear();
+        this.pause();
         this.current = null;
         this.parts = [];
         this.fields = {};
@@ -336,15 +350,48 @@ export class Reader {
         return true;
       },true);
   }
+  pause(){
+    this.playback=null;
+  }
+  play(id,ms,step) {
+    if(this.playback?.id===id){this.pause();return;}
+    const run={id};
+    this.playback=run;
+    const advance=()=>this.fx("delay",{text:String(Math.round(ms))},()=>{
+      if(this.playback!==run)return;
+      if(!this.rows().some(r=>r.block.id===id) || (this.focusBlock && this.focusBlock!==id) || !step()){
+        this.pause();
+        return;
+      }
+      advance();
+    },()=>{this.pause();return true;});
+    advance();
+  }
+  labCode(){
+    const row=this.labs?.find(r=>r.block.id===this.labChoice);
+    if(!row)return "";
+    const b=row.block, values={...this.blockStates[b.id]};
+    for(const c of b.props.controls||[]){
+      const key=b.id+"/"+c.key;
+      if(this.fields[key]!==undefined)values[c.key]=this.fields[key];
+    }
+    return encodeLab(this.details.id,this.current.version,b,values);
+  }
   exportFile(format,block=""){
     if(this.exporting)return;
     const a=this.current;
     if(!a?.fileExports){this.message="知识服务尚未提供该导出格式";return;}
+    const lab=!block && labFormats.includes(format) ? this.labCode() : "";
     this.exporting=true;
     const fail=(msg)=>{this.exporting=false;this.exportJob="";this.message=msg;return true;};
     this.api(this.articlePath("/exports"),job=>{
       this.exportJob=job.id;
       const base="/exports/"+enc(job.id);
+      if(lab && job.labAccepted!==true){
+        fail("当前服务暂不支持带参数导出，请选择课程原例。");
+        this.api(this.articlePath(base),()=>{},"DELETE",null,()=>true,true);
+        return;
+      }
       let remaining=170;
       const poll=()=>{
         if(this.exportJob!==job.id)return;
@@ -362,7 +409,7 @@ export class Reader {
         },"GET",null,fail,true);
       };
       poll();
-    },"POST",{format,version:a.version,block},fail);
+    },"POST",{format,version:a.version,block,...(lab?{lab}:{})},fail);
   }
   loadNotes(more = false) {
     this.api("notes?limit=32&offset=" + (more ? this.notes.length : 0), (x) => {
@@ -417,7 +464,7 @@ export class Reader {
         share = /(?:^|&)share=([\w-]+)(?:&|$)/.exec(query);
       this.button(c, label, () => {
         if (id) {
-          this.goArticle(id[1], share?.[1] || "");
+          this.goArticle(id[1], share?.[1] || "", /(?:^|&)lab=([\w-]+)(?:&|$)/.exec(query)?.[1] || "");
           return;
         }
         this.move(this.me && ["notes", "preferences"].includes(local[2]) ? local[2] : "home");
@@ -451,8 +498,8 @@ export class Reader {
       { enabled },
     );
   }
-  goArticle(id, share = "") {
-    if (idOk(id)) this.move("article", { id, share: shareOk(share) ? share : "" });
+  goArticle(id, share = "", lab = "") {
+    if (idOk(id)) this.move("article", { id, lab, share: shareOk(share) ? share : "" });
   }
   tiles(list, dismiss = false) {
     for (const a of list) {
@@ -461,6 +508,7 @@ export class Reader {
         [a.summary, a.reason, [a.category, a.author].filter(Boolean).join(" · ")].filter(Boolean),
         "article",
       );
+      c.progress=a.progress||0;
       c.anchor=a.id;if(a.progress>0)c.lines.push("已读 "+Math.round(100*a.progress)+"%");
       const key = String(a.cover || "").replace(/^.*\/assets\/|^asset:/, "");
       if (idOk(a.id) && idOk(key))
@@ -483,7 +531,18 @@ export class Reader {
   renderHome() {
     const l = this.library,
       bar = this.card();
+    bar.style="library";
     this.field(bar, "search", "搜索文章", l.query);
+    if (this.useSystemPdf){
+      this.field(bar,"articleLink","知识工坊分享链接","");
+      this.button(bar,"打开链接",()=>{
+        const url=this.value("articleLink").trim();
+        if(url.length>1200 || !/^https:\/\/tool\.furina\.fun\/knowledge\/\?/.test(url))throw Error("请粘贴知识工坊文章链接");
+        const get=k=>new RegExp("[?&]"+k+"=([\\w-]+)(?:&|$)").exec(url)?.[1]||"";
+        if(!idOk(get("article")))throw Error("缺少文章编号");
+        this.goArticle(get("article"),get("share"),get("lab"));
+      });
+    }
     for(const [key,label] of [["category","学科"],["collection","专栏"],["tag","标签"]])this.field(bar,key,label,l[key]||"");
     this.button(
       bar,
@@ -516,7 +575,8 @@ export class Reader {
       );
     if(l.resume && !l.query && !l.tag && !l.category && !l.collection && l.mode!=="history"){
       const c=this.card("继续阅读",[l.resume.title]);
-      this.button(c,"继续阅读",()=>this.goArticle(l.resume.id));
+      c.anchor="resume/"+l.resume.id;c.style="resume";c.progress=l.resume.progress;
+      this.button(c,"继续阅读",()=>{this.anchor=c.anchor;this.goArticle(l.resume.id);},true);
     }
     this.tiles(l.items, l.mode === "for_you" && !!this.me);
     if (l.mode === "for_you" ? l.cursor : l.items.length < l.total)
@@ -541,16 +601,28 @@ export class Reader {
       this.button(info, a.bookmarked ? "取消收藏" : "收藏", () => this.toggle("bookmark", "bookmarked"));
       this.button(info, a.liked ? "取消点赞" : "点赞", () => this.toggle("like", "liked"));
     }
-    this.button(info, "分享", () =>
-      this.api(this.articlePath("/access"), (v) =>
-        this.fx("share", {
-          text:
-            "https://tool.furina.fun/knowledge/?article=" +
-            enc(a.id) +
-            (v.scope === "public" && v.share ? "&share=" + enc(v.share) : ""),
-        }),
-      ),
-    );
+    if(this.autoTarget || this.page.jump==="article-top")info.anchor="article-top";
+    const fromStart=()=>{
+      this.pause();
+      this.jump=this.anchor="article-top";
+      this.recordPosition(0);
+    };
+    if(this.autoTarget)this.button(info,"从头阅读",fromStart);
+    if(this.labs.length){
+      const choices=["课程原例",...this.labs.map((r,i)=>(i+1)+" · "+r.name)];
+      this.field(info,"labSource","分享与导出参数",choices[0],choices);
+      info.lines.push("选择实验后，链接将包含该实验的数值和选项。");
+      this.readChoice=()=>{this.labChoice=this.labs[choices.indexOf(this.value("labSource"))-1]?.block.id||"";};
+    } else this.readChoice=()=>{};
+    this.button(info, "分享", () => {
+      this.readChoice();
+      const token=this.labCode();
+      this.api(this.articlePath("/access"), (v) => {
+        if(v.version && v.version!==a.version)throw Error("课程已更新，请重新打开。");
+        this.fx("share", {text:withLab("https://tool.furina.fun/knowledge/?article="+enc(a.id)+
+          (v.scope === "public" && v.share ? "&share=" + enc(v.share) : ""),token)});
+      });
+    });
     this.button(info,"字号 −",()=>this.scale=Math.max(.9,(this.scale||1)-.1));
     this.button(info,"字号 ＋",()=>this.scale=Math.min(1.8,(this.scale||1)+.1));
     this.field(info, "format", "导出格式", "KMD", a.fileExports?Object.keys(formats):["KMD", "JSON", "Markdown", "HTML", "PDF", "PNG 长图"]);
@@ -562,7 +634,9 @@ export class Reader {
       });
     }
     this.button(info, "导出文章", () => {
+      this.readChoice();
       const f = this.value("format");
+      if(!a.fileExports && this.labChoice && labFormats.includes(formats[f]))throw Error("当前服务暂不支持带参数导出");
       if(a.fileExports)return this.exportFile(formats[f]);
       this.api(this.articlePath("/export", "format=json"), (v) => {
         const d = v.document,
@@ -606,11 +680,13 @@ export class Reader {
             chooseGroup(this.groups,b,i);this.loadBlockNotes();
           });
         });
-      }else renderBlock(this,row,(this.blockStates[b.id] ||= {}),render);
+      }else studentBlock(this,row,(this.blockStates[b.id] ||= {}),render);
       const c=this.page.cards[this.page.cards.length-1];
       c.anchor=b.id;
+      if(this.autoTarget===b.id && !this.focusBlock)
+        this.button(c,"从头阅读",fromStart);
       if(["chart","svg","drawing","mermaid","data-table","geometry","function","interactive"].includes(b.type)){
-        this.button(c,this.focusBlock?"退出全屏":"全屏",()=>{this.focusBlock=this.focusBlock?"":b.id;this.jump=b.id;});
+        this.button(c,this.focusBlock?"退出全屏":"全屏",()=>{this.pause();this.focusBlock=this.focusBlock?"":b.id;this.jump=this.anchor=b.id;});
         if(a.fileExports){
           const types=b.type==="data-table"?["csv"]:b.type==="chart"?["svg","png","csv"]:["chart","svg","drawing","mermaid"].includes(b.type)?["svg","png"]:["png"];
           for(const format of types)this.button(c,"下载 "+format.toUpperCase(),()=>this.exportFile(format,b.id));
@@ -655,7 +731,7 @@ export class Reader {
       title: { preferences: "阅读偏好", notes: "个人实验记录", note: "实验记录" }[this.route] || "知识工坊",
       cards: [],
       message: this.message,
-      loading: [...this.pending.values()].some((v) => !v.quiet),
+      loading: [...this.pending.values()].some((v) => !v.quiet && !v.timer),
       back: this.stack.length > 0,
       dirty: !!this.editor?.dirty,
       jump:this.jump||"", scale:this.scale||1,
@@ -724,10 +800,27 @@ export class Reader {
         this.editor.mode = "leave";
       }
       else if (e.type === "back") this.back();
+      else if (e.type==="pause") { this.pause(); }
+      else if (e.type==="labInput") {
+        const row=this.labs?.find(r=>e.key?.startsWith(r.block.id+"/"));
+        if(row && this.current){
+          this.pause();
+          const b=row.block, state=this.blockStates[b.id] ||= {};
+          for(const c of [...(b.props.controls||[]),b.props.clock].filter(Boolean)){
+            const id=b.id+"/"+c.key;
+            if(this.fields[id]!==undefined) state[c.key]=this.fields[id];
+          }
+        } else redraw=false;
+      }
       else if (e.type==="viewport") {
         redraw=false;
         if(this.route==="article" && this.current && !this.focusBlock){
-          if(e.key && this.anchor!==e.key){
+          if(this.playback && Array.isArray(e.visible) && !e.visible.includes(this.playback.id)){
+            this.pause();
+            redraw=true;
+          }
+          if(e.key && this.anchor!==e.key && e.manual!==false){
+            this.autoTarget="";
             this.anchor=e.key;
             this.recordPosition(this.parts.findIndex(r=>r.block.id===e.key));
           }

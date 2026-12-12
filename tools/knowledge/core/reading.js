@@ -1,3 +1,4 @@
+import { motion } from "./lab.js";
 import { el, button, figure, safeMarkdown } from "./surface.js";
 import { md } from "./vendor/text.js";
 const mathModule = () => import("./vendor/katex.js");
@@ -300,7 +301,7 @@ export function quiz(host, p) {
   }
   count();
 }
-export async function sequence(host, p, scope, type) {
+export async function sequence(host, p, scope, type, frameIndex = 0) {
   if (!p.steps?.length) throw Error("至少需要一个演示步骤");
   const steps = p.steps.slice(0, 256),
     area = el("div"),
@@ -316,8 +317,8 @@ export async function sequence(host, p, scope, type) {
   let i = 0,
     clock = 0;
   const play = button("播放", () => (clock ? stop() : start())),
-    prev = button("上一步", () => show(i - 1)),
-    next = button("下一步", () => show(i + 1));
+    prev = button("上一步", () => { stop(); show(i - 1); }),
+    next = button("下一步", () => { stop(); show(i + 1); });
   function stop() {
     clearInterval(clock);
     clock = 0;
@@ -360,7 +361,12 @@ export async function sequence(host, p, scope, type) {
     lines = [...box.querySelectorAll(".ks-code-line")];
   }
   host.append(area);
+  area.className = "ks-step-scene";
+  let lastTime = -Infinity, oldValues;
   function show(index) {
+    const now = performance.now(), elapsed = now - lastTime;
+    lastTime = now;
+    const before = [...area.querySelectorAll("ol > li")].map(cell => cell.getBoundingClientRect());
     i = Math.min(steps.length - 1, Math.max(0, index));
     const s = steps[i];
     area.replaceChildren(el("h4", i + 1 + " / " + steps.length + " · " + s.title), el("p", s.text ?? ""));
@@ -388,7 +394,24 @@ export async function sequence(host, p, scope, type) {
         row.append(cell);
       }
       area.append(row);
+      const changed = motion(oldValues, vals, elapsed, matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        navigator.connection?.saveData || navigator.hardwareConcurrency <= 2);
+      const cells = [...row.children], after = cells.map(cell => cell.getBoundingClientRect());
+      changed.forEach(({changed, from, duration}, j) => {
+        if (!changed) return;
+        const cell = cells[j], a = before[from], b = after[j];
+        cell.classList.add("ks-changed");
+        if (!duration || !cell.animate || !a) return;
+        const dx = a.left - b.left, dy = a.bottom - b.bottom;
+        cell.animate(from === j ? [{opacity:.5},{opacity:1}] : [
+          {transform:"translate("+dx+"px,"+dy+"px)"},
+          {transform:"translate("+dx*.5+"px,"+(dy*.5+(dx>0?12:-12))+"px)"},
+          {transform:"translate(0,0)"}], {duration,easing:"cubic-bezier(.25,.7,.2,1)"});
+      });
     }
+    oldValues = vals;
+    if (clock && i === steps.length - 1) stop();
+    if (s.line) area.setAttribute("data-line",s.line);
     if (s.svg) figure(area, s.svg, s.title);
   }
   const observer = new IntersectionObserver((e) => {
@@ -398,6 +421,9 @@ export async function sequence(host, p, scope, type) {
   scope.add(() => {
     stop();
     observer.disconnect();
+    document.removeEventListener("visibilitychange", hide);
   });
-  show(0);
+  const hide = () => { if(document.hidden) stop(); };
+  document.addEventListener("visibilitychange", hide);
+  show(frameIndex);
 }

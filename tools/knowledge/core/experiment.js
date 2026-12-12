@@ -1,3 +1,4 @@
+import { timeline, tick } from "./lab.js";
 import { el, sv, button, cleanSvg, safeColor, loadUmd } from "./surface.js";
 import { expression } from "./expression.js";
 import { compileSignals, createSignalRuntime, formatSignal } from "./signals.js";
@@ -109,7 +110,7 @@ export function supportsReadouts(p) {
     !p.curves?.length && !p.marks?.length && !p.bindings?.length;
 }
 
-export async function experiment(host, p, scope, readoutsOnly = false) {
+export async function experiment(host, p, scope, readoutsOnly = false, preset, register) {
   const teachingTable = joinTable(p.table);
   const plan = compileSignals(p), calculate = createSignalRuntime(plan);
   const state = Object.create(null),
@@ -121,6 +122,9 @@ export async function experiment(host, p, scope, readoutsOnly = false) {
     initial[key] = structuredClone(value);
     state[key] = structuredClone(value);
   }
+  const timer = timeline(p);
+  if (preset) Object.assign(state, structuredClone(preset));
+  register?.(state);
   const get = (v, s = state) => {
     if (!cache.has(v)) cache.set(v, expression(v));
     return cache.get(v)(s);
@@ -215,7 +219,11 @@ export async function experiment(host, p, scope, readoutsOnly = false) {
     visibility.observe(host);
     scope.add(() => visibility.disconnect());
   }
-  const controls = inputPanel(p, state, inputs, change);
+  const panel = timer ? { ...p, controls: (p.controls || []).filter(c => c.key !== timer.key) } : p;
+  const controls = inputPanel(panel, state, inputs, () => { stop(); change(); });
+  const visibilityChange = () => { if (document.hidden) stop(); };
+  document.addEventListener("visibilitychange", visibilityChange);
+  scope.add(() => document.removeEventListener("visibilitychange", visibilityChange));
   function reset() {
     stop();
     Object.keys(state).forEach((k) => delete state[k]);
@@ -235,34 +243,45 @@ export async function experiment(host, p, scope, readoutsOnly = false) {
   }
   const tools = el("div", undefined, "ks-toolbar"),
     play = button("播放", () => {
-      if (clock) {
-        stop();
-        return;
-      }
-      if (!validKey(p.clock?.key)) return;
-      const c = p.clock;
-      state[c.key] = Number(state[c.key]) || c.min || 0;
-      if (state[c.key] >= c.max) state[c.key] = Number(c.min) || 0;
+      if (clock) return stop();
+      if (!timer) return;
+      if (state[timer.key] >= timer.max) seek(timer.min);
       play.textContent = "暂停";
-      clock = setInterval(
-        () => {
-          state[c.key] += Number(c.step) || 1;
-          if (state[c.key] > c.max) {
-            stop();
-            state[c.key] = c.max;
-          }
-          inputs.forEach((fn) => fn());
-          change();
-        },
-        Math.max(40, Math.min(3000, c.ms || 100)),
-      );
+      clock = setInterval(() => {
+        seek(tick(timer, state[timer.key]));
+        if (state[timer.key] >= timer.max) stop();
+      }, timer.ms);
     });
+  function seek(value) {
+    state[timer.key] = value;
+    inputs.forEach(write => write());
+    change();
+  }
   function stop() {
     clearInterval(clock);
     clock = 0;
     play.textContent = "播放";
   }
-  if (p.clock) tools.append(play);
+  if (timer) {
+    const {key, min, max, step} = timer;
+    const bar = el("input"), position = el("output");
+    bar.type = "range";
+    Object.assign(bar,{min,max,step});
+    const label = p.controls?.find(c => c.key === key)?.label || "实验进度";
+    bar.setAttribute("aria-label", label);
+    const paint = () => {
+      bar.value = state[key];
+      position.textContent = Math.round((state[key]-min)*100/(max-min))+"%";
+    };
+    bar.oninput = () => {stop(); seek(bar.valueAsNumber);};
+    const scrub = el("div", undefined, "ks-scrub");
+    scrub.append(el("span", label), bar, position);
+    inputs.push(paint);
+    paint();
+    tools.append(play, button("上一步",()=>{stop();seek(tick(timer,state[key],-1));}),
+      button("下一步",()=>{stop();seek(tick(timer,state[key]));}),
+      button("回到起点",()=>{stop();seek(min);}),scrub);
+  }
   tools.append(button("重置", reset));
   const hasPlot = curves.length || drawables.length;
   if (hasPlot)
@@ -270,6 +289,7 @@ export async function experiment(host, p, scope, readoutsOnly = false) {
       button("放大坐标系", () => zoom(0.8)),
       button("缩小坐标系", () => zoom(1.25)),
     );
+  controls.classList.add("ks-lab-inputs");
   host.append(controls);
   if (hasPlot) host.append(canvas);
   if (curves.length) {

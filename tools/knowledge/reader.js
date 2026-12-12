@@ -1,3 +1,5 @@
+import { encodeLab, restoreLab, shareable, labFormats } from "./core/lab.js";
+import { outline as studyOutline } from "./core/study.js";
 import { root, layer, surface } from "./host.js";
 import { main, node, btn, dialog, field, toast, copy, route, dateLabel, safeLink, download, icon } from "./ui.js";
 import { activeToken, api, articlePath, loadArticle, forgetReading } from "./session.js";
@@ -41,6 +43,10 @@ export async function reader(ctx) {
   const doc = response.document,
     assets = articleAssets(aid, share);
   document.title = (doc.title || "阅读") + " · 知识工坊";
+  const rows = studyOutline(doc.blocks);
+  const labs = rows.filter(r=>shareable(r.block)), states = new Map();
+  const lab = restoreLab(ctx.lab, aid, rows.map(r=>r.block));
+  if (lab) toast(lab.error || "已载入分享参数，可以继续调节实验。");
   const body = node("div", { class: "reading-text" }),
     actions = node("div", { class: "reading-actions" }),
     feedback = node("section", { class: "reader-discuss" });
@@ -142,7 +148,7 @@ export async function reader(ctx) {
       class: "to-top",
       "aria-label": "回到顶部",
       hidden: true,
-      onclick: () => window.scrollTo({ top: 0, behavior: "smooth" }),
+      onclick: () => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }),
     },
     icon("arrowUp"),
     node("span", { class: "btn-label" }, "回到顶部"),
@@ -155,14 +161,15 @@ export async function reader(ctx) {
     return latest.document;
   }
   const tasks=new Set();
-  const file=response.fileExports ? async(format,block="",signal)=>{
+  const file=response.fileExports ? async(format,block="",signal,tokenLab)=>{
     const token=activeToken(), params=share?"?share="+encodeURIComponent(share):"";
     const path=articlePath(aid,"/exports");
-    const job=await api(path+params,"POST",{format,block,version:response.version});
+    const job=await api(path+params,"POST",{format,block,version:response.version,lab:tokenLab});
     const url=path+"/"+job.id;
     const cancel=()=>{ if(activeToken()===token)api(url+params,"DELETE",{}).catch(()=>{}); };
     tasks.add(cancel);
     try {
+      if(tokenLab && job.labAccepted!==true)throw Error("当前服务暂不支持带参数导出，请选择课程原例。");
       for(let attempt=0;attempt<240;attempt++){
         if(!alive()||signal?.aborted||activeToken()!==token)return;
         const row=await api(url+params,"GET",undefined,{signal});
@@ -181,7 +188,26 @@ export async function reader(ctx) {
       throw Error("生成时间较长，请稍后重试");
     } finally { if(tasks.delete(cancel))cancel(); }
   }:null;
+  const choice = node("select",{class:"lab-source","aria-label":"分享与导出参数"},
+    node("option",{value:""},"课程原例"),
+    ...labs.map(({block,name},i)=>node("option",{value:block.id},"附带参数 · "+(i+1)+" "+name)));
+  function outputOptions() {
+    const b = labs.find(r=>r.block.id===choice.value)?.block;
+    if (!b) return { file, authorizeExport, assets };
+    const token = encodeLab(aid,response.version,b,states.get(b.id) || (lab?.id===b.id ? lab.values : undefined));
+    const restored = restoreLab(token,aid,[b]);
+    if(restored.error)throw Error(restored.error);
+    return { assets,authorizeExport,token,lab:restored,file:file && ((format,block,signal)=>
+      file(format,block,signal,!block && labFormats.includes(format) ? token : undefined)) };
+  }
+  choice.onchange = () => {
+    try {
+      const values=outputOptions().lab?.values;
+      toast(values ? "链接将公开以下实验参数　"+Object.entries(values).map(([k,v])=>k+" = "+v).join(" · ") : "使用课程原例");
+    } catch(e) {choice.value="";toast(e.message);}
+  };
   const stop = renderDocument(body, doc, {
+    lab, onLab: (b,state)=>states.set(b.id,state),
     resolveAsset: assets.resolveAsset,
     authorizeExport: async (block,label)=>{
       if(file && block && ["svg","drawing","chart","mermaid","data-table"].includes(block.dataset.type)){
@@ -453,10 +479,13 @@ export async function reader(ctx) {
   const shareButton = btn(
     "分享",
     async () => {
+      const options = await outputOptions();
+      if (!options || !alive()) return;
       const fresh = await api(endpoint(""));
       if (!alive()) return;
       const module = await import("./export.js");
-      await module.shareArticle(fresh, { assets, authorizeExport, file });
+      if (fresh.version !== response.version) return toast("课程已更新，请重新打开后分享。");
+      await module.shareArticle({...fresh,lab:options.token}, options);
     },
     "share-action",
     "share",
@@ -477,16 +506,14 @@ export async function reader(ctx) {
       scaleLabel,
     ),
     node("span", { class: "reader-divider", "aria-hidden": "true" }),
+    labs.length ? choice : null,
     shareButton,
     btn(
       "导出",
       async () => {
         const mod = await import("./export.js");
-        mod.exportDialog({
-          file,
-          authorizeExport,
-          assets,
-        });
+        const options = await outputOptions();
+        if (options && alive()) mod.exportDialog(options);
       },
       "",
       "download",
@@ -545,6 +572,10 @@ export async function reader(ctx) {
     } catch(e){ if(e.status===409){positionLocked=true;toast("另一设备已更新阅读位置，重新打开文章后可继续同步");} }
     finally { savingPosition=false; if(pendingPosition!==null){const next=pendingPosition;pendingPosition=null;void savePosition(next);} }
   }
+  let manual = false;
+  const intent = () => { manual = true; };
+  const inputs = ["wheel","touchmove","keydown","pointerdown"];
+  inputs.forEach(name=>window.addEventListener(name,intent,{passive:true}));
   const scroll = (event) => {
     const max = document.documentElement.scrollHeight - innerHeight;
     const value = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 1;
@@ -552,7 +583,7 @@ export async function reader(ctx) {
     meterFill.style.width = value * 100 + "%";
     meterValue.textContent = Math.round(value * 100) + "%";
     toTop.hidden = scrollY < 520;
-    if (event && me && Math.abs(value - last) > 0.025) {
+    if (manual && event && me && Math.abs(value - last) > 0.025) {
       clearTimeout(readTimer);
       readTimer = setTimeout(() => {
         if (alive())
@@ -567,21 +598,20 @@ export async function reader(ctx) {
   };
   if (me) {
     api(endpoint("/read"), "POST", { progress: initialProgress }).catch(() => {});
-    if (initialProgress > 0 && initialProgress < 0.99)
-      actionsAside.prepend(
-        btn(
-          "继续上次阅读",
-          () => {
-            const target=response.blockId && response.positionVersion===response.version &&
-              stop.headings().find(h=>h.blockId===response.blockId);
-            if(!target||!stop.goToHeading(target))window.scrollTo(0,initialProgress*(document.documentElement.scrollHeight-innerHeight));
-          },
-          "",
-          "bookOpen",
-        ),
-      );
   }
+  const resume = me && initialProgress > 0 && initialProgress < 1 &&
+    response.positionVersion === response.version ? response.blockId : "";
+  const target = [lab?.id, ctx.block, resume].find(id => id && headings.some(h => h.blockId === id));
+  if (target) actionsAside.prepend(btn("从头阅读",()=>{
+    manual=true;
+    window.scrollTo({top:0,behavior:"instant"});
+    clearTimeout(readTimer);
+    if(me)void savePosition(0);
+    paperHead.querySelector("h1").tabIndex=-1;
+    paperHead.querySelector("h1").focus({preventScroll:true});
+  },"","bookOpen"));
   function dispose() {
+    inputs.forEach(name=>window.removeEventListener(name,intent));
     if (closed) return;
     closed = true;
     clearTimeout(readTimer);
@@ -639,11 +669,23 @@ export async function reader(ctx) {
   window.addEventListener("online", verify);
   document.addEventListener("visibilitychange", verify);
   scroll();
-  if(ctx.block)requestAnimationFrame(()=>{
-    if(!alive())return;
-    const row=headings.find(v=>v.blockId===ctx.block);
-    if(row)stop.goToHeading(row);
-    else [...paper.querySelectorAll("[data-block-id]")].find(e=>e.dataset.blockId===ctx.block)?.scrollIntoView();
+  const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (target) layout.style.opacity = "0";
+  requestAnimationFrame(()=>{
+    if(!alive() || closed)return;
+    if(target && !manual) {
+      const row=headings.find(v=>v.blockId===target);
+      if(row)stop.goToHeading(row);
+    }
+    layout.style.opacity="";
+    if(reduce || !layout.animate)return;
+    const rect=ctx.origin, box=layout.getBoundingClientRect();
+    if (!target && rect && rect.bottom>0 && rect.top<innerHeight && navigator.hardwareConcurrency>2 && !navigator.connection?.saveData) {
+      const inset=[rect.top-box.top,box.right-rect.right,box.bottom-rect.bottom,rect.left-box.left]
+        .map(v=>Math.max(0,v)+"px").join(" ");
+      layout.animate([{opacity:.35,clipPath:"inset("+inset+" round 20px)"},{opacity:1,clipPath:"inset(0 round 0px)"}],
+        {duration:330,easing:"cubic-bezier(.2,.74,.22,1)"});
+    } else layout.animate([{opacity:.1},{opacity:1}],150);
   });
   return dispose;
 }

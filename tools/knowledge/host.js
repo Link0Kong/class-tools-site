@@ -25,6 +25,7 @@ export function target(value) {
   const article = params.get("article");
   if (/^[\w-]{1,100}$/.test(article||"")) {
     q.set("article",article);
+    if (params.has("lab")) q.set("lab",/^[\w-]{1,1160}$/.test(params.get("lab")) ? params.get("lab") : "invalid");
     for(const key of ["share","block"]) if(/^[\w-]{1,200}$/.test(params.get(key)||"")) q.set(key,params.get(key));
   } else {
     const name = u.pathname==="/knowledge/" ? u.hash.slice(1) : params.get("view");

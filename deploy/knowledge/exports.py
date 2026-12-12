@@ -383,7 +383,23 @@ def register_exports(app, database, published, studio):
             if not SLOTS.acquire(blocking=False):
                 raise Problem(429, "busy", "当前导出较多，请稍后重试")
             try:
+                lab = body.get("lab", "")
+                if lab != "" and (
+                    block
+                    or fmt not in {"pages", "pdf", "png", "html", "card", "qr"}
+                    or not isinstance(lab, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,16384}", lab)
+                ):
+                    invalid("lab", "请检查附带的实验参数")
                 doc = snapshot(db, row, fmt, block)
+                if isinstance(doc, dict):
+                    doc.pop("_lab", None)
+                if lab:
+                    # Job-local input only. The renderer checks the current definition and
+                    # reconstructs values from allowed controls before producing any output.
+                    if fmt in {"qr", "card"}:
+                        doc["blocks"] = json.loads(row["document"])["blocks"]
+                    doc["_lab"] = {"article": aid, "token": lab}
                 name = re.sub(
                     r'[\\/:*?"<>|\x00-\x1f]', "_", json.loads(row["document"])["title"]
                 )[:60]
@@ -420,4 +436,4 @@ def register_exports(app, database, published, studio):
             except BaseException:
                 SLOTS.release()
                 raise
-            return jsonify(id=jid, state="working", name=name), 202
+            return jsonify(id=jid, state="working", name=name, labAccepted=bool(lab)), 202

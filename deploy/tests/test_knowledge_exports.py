@@ -73,6 +73,16 @@ class ExportTests(unittest.TestCase):
             self.client.get(job + "/file", headers=self.reader).status_code, 404
         )
 
+    def test_lab_parameters_are_bound_to_permitted_exports(self):
+        path = self.path + "/exports"
+        body = {"format": "html", "version": 1, "lab": "sample"}
+        self.assertEqual(self.client.post(path, headers=self.outside, json=body).status_code, 404)
+        for fields in ({"lab": []}, {"lab": "!"}, {"lab": "x"*16385},
+                       {"format": "json"}, {"block": "example", "format": "png"}):
+            with self.subTest(fields=list(fields)):
+                response = self.client.post(path, headers=self.reader, json={**body, **fields})
+                self.assertEqual(response.status_code, 422)
+
     def test_public_file_needs_the_same_share_and_version(self):
         self.client.post(
             self.path + "/withdraw", headers=self.admin, json={"baseRevision": 2}
